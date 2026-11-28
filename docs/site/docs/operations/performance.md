@@ -1,3 +1,7 @@
+---
+description: "Budget CPU and memory for HAPTIC controllers and HAProxy pods by route count, size HAProxy for your traffic, and tune reconciliation for large clusters."
+---
+
 # Resource sizing and performance
 
 For a default installation, reserve **about 1.85 CPU cores and 5.4 GiB of memory**

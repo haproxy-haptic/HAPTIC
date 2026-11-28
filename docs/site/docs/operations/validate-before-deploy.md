@@ -1,3 +1,7 @@
+---
+description: "Run haptic preflight to check your Helm values, templates, and HAProxy configuration before deployment, and add it as a gate in your delivery pipeline."
+---
+
 # Validate a configuration before you deploy it
 
 Run `haptic preflight` to check your chart values before deployment. Helm runs it

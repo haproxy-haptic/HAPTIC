@@ -1,3 +1,7 @@
+---
+description: "Route requests by hostname and path with Kubernetes Ingress resources on HAProxy: routing rules, TLS, status reporting, and extending Ingress routing."
+---
+
 # Route with Ingress
 
 <a id="ingress-library"></a>

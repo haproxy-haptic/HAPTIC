@@ -1,3 +1,7 @@
+---
+description: "Configure the haptic GatewayClass in Helm values, link it to the controller configuration, and run HAPTIC alongside other Gateway API controllers."
+---
+
 # GatewayClass
 
 A GatewayClass selects the controller that manages a Gateway. The default

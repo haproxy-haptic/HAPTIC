@@ -1,3 +1,7 @@
+---
+description: "Reference for HAProxyRoutePolicy: add IP filtering, JWT and API key authentication, rate limits, WAF, caching, or upstream credentials to Gateway API routes."
+---
+
 # HAProxyRoutePolicy reference
 
 Use `HAProxyRoutePolicy` to configure source-address filtering, authentication,

@@ -1,3 +1,7 @@
+---
+description: "Migrate from ingress-nginx with nginx.ingress.kubernetes.io annotations on HAProxy: check the migration report, supported annotations, and their limits."
+---
+
 # `nginx-ingress` library
 
 Use this library when migrating Ingresses with `nginx.ingress.kubernetes.io/*`

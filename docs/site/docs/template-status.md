@@ -1,3 +1,7 @@
+---
+description: "Write status conditions back to watched Kubernetes resources from your templates with statusPatch() and condition(), reporting render and deploy results."
+---
+
 # Report status from a template
 
 Report the result of a configuration change on a watched resource with

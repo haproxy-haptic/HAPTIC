@@ -1,3 +1,7 @@
+---
+description: "Write governance rules that require annotations, supply defaults, or constrain values on Ingress and other watched resources, in audit or reject mode."
+---
+
 # Set defaults and enforce routing policies
 
 Use governance rules to require annotations, supply defaults, or constrain values

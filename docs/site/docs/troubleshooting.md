@@ -1,3 +1,7 @@
+---
+description: "Diagnose and fix common HAPTIC problems by symptom: image pull errors, missing CRDs, controllers that don't start, and template or validation failures."
+---
+
 # Troubleshooting
 
 Find your symptom in the quick reference below, then follow its diagnosis and fix.

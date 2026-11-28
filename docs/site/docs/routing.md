@@ -1,3 +1,7 @@
+---
+description: "Choose between Kubernetes Ingress and Gateway API routing with HAPTIC, find the guide for TLS, timeouts, and policies, and check that a route works."
+---
+
 # Route traffic
 
 Use the bundled Ingress and Gateway API support to route traffic to your

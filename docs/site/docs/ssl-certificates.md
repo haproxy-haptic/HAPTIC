@@ -1,4 +1,5 @@
 ---
+description: "Serve HTTPS with HAProxy and HAPTIC: configure the default certificate, use cert-manager or your own Secrets, set HSTS and ciphers, and add ECDSA certificates."
 search:
   boost: 2
 ---

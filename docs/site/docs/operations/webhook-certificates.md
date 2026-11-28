@@ -1,3 +1,7 @@
+---
+description: "Manage the TLS certificate of the HAPTIC admission webhook: check the self-signed default, renew it with cert-manager, or supply your own CA bundle."
+---
+
 # Manage webhook certificates
 
 The admission webhook uses its own certificate, separate from the certificates

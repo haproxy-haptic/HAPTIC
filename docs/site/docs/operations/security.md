@@ -1,3 +1,7 @@
+---
+description: "Review HAPTIC's RBAC, pod hardening, network exposure, forwarded headers, secrets handling, and admission validation before serving production traffic."
+---
+
 # Security
 
 Configure permissions, credentials, pod security, and network access for your

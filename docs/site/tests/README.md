@@ -1,13 +1,14 @@
 # Documentation checks
 
-Run the Python packaging and search checks from the repository root:
+Run the Python packaging and audience checks from the repository root:
 
 ```bash
 make test-agent-skill-package
 ```
 
-The search check builds a Material site with generated ADRs and verifies that
-Development pages remain readable without appearing in the user search index.
+The audience check builds a Material site with generated ADRs and verifies that
+Development pages remain readable without appearing in the user search index,
+and that every user page declares a `description` in its front matter.
 
 The required docs CI job runs the embedded-playground browser regressions.
 Website publication runs them again in `make test-github-pages-browser`. To run them locally:

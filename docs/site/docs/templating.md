@@ -1,4 +1,5 @@
 ---
+description: "Add your own HAProxy configuration to HAPTIC with a template snippet in your Helm values, apply it, and check the result in the generated configuration."
 search:
   boost: 2
 ---

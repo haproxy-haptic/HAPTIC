@@ -1,3 +1,7 @@
+---
+description: "Find and fix a Kubernetes resource change HAPTIC rejected. Learn how HAProxy keeps its last validated revision while other valid changes still apply."
+---
+
 # Rejected resource changes
 
 HAPTIC validates watched resource changes before using them to update HAProxy. If

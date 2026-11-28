@@ -1,4 +1,5 @@
 ---
+description: "Read watched Kubernetes resources in templates with typed field access, filters, and cross-resource lookups to decide what HAProxy configuration to generate."
 search:
   boost: 2
 ---

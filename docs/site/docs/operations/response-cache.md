@@ -1,3 +1,7 @@
+---
+description: "Add a shared Varnish cache behind HAProxy to serve repeated GET and HEAD requests. Enable it, check cache hits, set cache keys, and size the cache pods."
+---
+
 # Shared response caching
 
 Use a shared [Varnish](https://varnish-cache.org/) cache to serve repeated GET and

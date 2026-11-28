@@ -1,3 +1,7 @@
+---
+description: "Review the NetworkPolicies the HAPTIC chart creates for the controller and HAProxy pods, harden them for production, and allow Prometheus scraping."
+---
+
 # Networking
 
 <a id="overview"></a>

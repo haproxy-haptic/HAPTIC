@@ -1,3 +1,7 @@
+---
+description: "Run a WAF policy in detect mode, find would-block rules with Prometheus metrics and access logs, exclude false positives, then switch to blocking."
+---
+
 # Tune WAF rules before blocking requests
 
 Start a [WAF policy](waf-policies.md) in `enforcement: detect` mode to observe

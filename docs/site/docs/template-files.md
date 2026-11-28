@@ -1,3 +1,7 @@
+---
+description: "Generate the HAProxy configuration, map files, auxiliary files, and TLS certificates from templates, with examples you can edit and run in your browser."
+---
+
 # Generate configuration and files
 
 Use these examples when writing your own configuration or auxiliary-file

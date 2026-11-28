@@ -1,3 +1,7 @@
+---
+description: "Learn which route changes HAProxy applies through its Runtime API without a reload, and use Backend() and RegisterMap() to keep custom templates reload-free."
+---
+
 # Reload-free route propagation
 
 HAProxy can change some running state through its Runtime API: map entries,

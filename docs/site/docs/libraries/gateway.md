@@ -1,3 +1,7 @@
+---
+description: "Look up HAPTIC's Gateway API support: HTTPRoute, GRPCRoute, TLSRoute, and TCPRoute matching, TLS policies, ReferenceGrant, status, and known limits."
+---
+
 # Gateway API library
 
 Route HTTP, gRPC, TLS, and TCP traffic with Gateway API resources. This library

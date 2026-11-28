@@ -1,3 +1,7 @@
+---
+description: "Attach a HAProxyRoutePolicy to Gateway API HTTPRoute or GRPCRoute rules to require API keys, restrict client networks, rate limit, add WAF, or cache."
+---
+
 # Protect Gateway routes
 
 Attach a `HAProxyRoutePolicy` to an HTTPRoute or GRPCRoute rule to restrict client

@@ -1,3 +1,7 @@
+---
+description: "Inspect the generated HAProxy configuration and active templates, check whether a change needs a reload, and trace a rejected configuration to its cause."
+---
+
 # Inspect configuration and deployment
 
 <a id="debugging"></a>

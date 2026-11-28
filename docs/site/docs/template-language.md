@@ -1,3 +1,7 @@
+---
+description: "Learn the HAPTIC template syntax with editable browser examples: variables, loops, conditions, helper functions, and whitespace control for HAProxy config."
+---
+
 # Template syntax
 
 Learn the syntax with small examples you can edit in your browser. These

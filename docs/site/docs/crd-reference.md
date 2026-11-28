@@ -1,3 +1,7 @@
+---
+description: "Look up every HAProxyTemplateConfig and HAProxyTemplateLibrary field: watched resources, templates, deployment settings, status, and validation tests."
+---
+
 # HAProxyTemplateConfig CRD reference
 
 <a id="overview"></a>

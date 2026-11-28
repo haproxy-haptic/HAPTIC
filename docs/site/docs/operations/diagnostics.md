@@ -1,3 +1,7 @@
+---
+description: "Run haptic doctor to check configuration validation, controller phases, and deployment state on every HAProxy pod, and save a support bundle."
+---
+
 # Diagnose a HAPTIC fleet
 
 `haptic doctor` requires HAPTIC 0.2.0 or a development build containing the

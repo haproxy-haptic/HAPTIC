@@ -6,20 +6,13 @@ every mkdocs build, so /docs/dev/ (built from main) always shows the current
 builds run from the release tag's checkout, where CHANGELOG.md is the released
 one — so they stay correct too.
 
-The full CHANGELOG.md (title, intro, releases) is used as-is; only the mkdocs
-front matter is prepended, and repo-relative links — which don't resolve on
+The full CHANGELOG.md (title, intro, releases) is used as-is; only the
+placeholder page's front matter is prepended, and repo-relative links — which don't resolve on
 the docs site — are rewritten to GitHub source URLs.
 """
 
 from pathlib import Path
 
-FRONT_MATTER = """\
----
-hide:
-  - navigation
----
-
-"""
 
 BLOB = "https://github.com/haproxy-haptic/HAPTIC/blob/main/"
 
@@ -31,4 +24,6 @@ def on_page_read_source(page, config):
     changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     changelog = changelog.replace("](./docs/", "](" + BLOB + "docs/")
     changelog = changelog.replace("](./charts/", "](" + BLOB + "charts/")
-    return FRONT_MATTER + changelog
+    placeholder = Path(page.file.abs_src_path).read_text(encoding="utf-8")
+    front_matter = placeholder.split("\n---\n", 1)[0]
+    return front_matter + "\n---\n\n" + changelog

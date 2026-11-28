@@ -1,3 +1,7 @@
+---
+description: "Reference for HAPTIC validation tests: fixture fields, HTTP fixtures, conditional tests, and every assertion type for checking rendered HAProxy output."
+---
+
 # Validation test reference
 
 Look up fixture fields, test requirements, and assertion types. For a first test

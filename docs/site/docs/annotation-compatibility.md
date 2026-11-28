@@ -1,3 +1,7 @@
+---
+description: "Compare which haproxy-ingress, haproxytech, and ingress-nginx annotations HAPTIC supports, and how each library differs from the original controller."
+---
+
 # Annotation compatibility
 
 Compare the annotations HAPTIC accepts from other ingress controllers.
