@@ -770,6 +770,7 @@ cd playground-local &amp;&amp; python3 -m http.server 8080</pre>
     import { configMapSectionHTML, inlineMarkdownHTML } from './migration-report.mjs';
     import { escapeHTML as esc } from './html.mjs';
     import { buildTryoutScript } from './tryout.js';
+    import { PRESETS } from './presets.mjs';
 
     const $ = (id) => document.getElementById(id);
 
@@ -1983,22 +1984,7 @@ backend {{ e }}
 {%- end %}`;
 
     /* ---------- presets ---------- */
-    // Each bundled preset is one `helm template` render enabling a specific set
-    // of template libraries, so the config demonstrates that library's snippets.
     const migrationAssets = createMigrationAssetLoader(fetchText);
-    const bundled = (id) => ({ config: `./presets/${id}.config.yaml`, resources: `./presets/${id}.resources.yaml`, schemas: './schemas.json' });
-    const PRESETS = [
-      { id: 'starter', label: 'Minimal starter', config: './starter.config.yaml', resources: './starter.resources.yaml', schemas: './schemas.json' },
-      { id: 'crd', label: 'Custom CRD (any resource)', config: './crd.config.yaml', resources: './crd.resources.yaml', schemas: null },
-      { id: 'ingress', label: 'Ingress', ...bundled('ingress') },
-      { id: 'extend', label: 'Ingress · Custom snippet', ...bundled('extend') },
-      { id: 'haptic-annotations', label: 'Ingress · HAPTIC', ...bundled('haptic-annotations') },
-      { id: 'haproxytech', label: 'Ingress · HAProxyTech', ...bundled('haproxytech') },
-      { id: 'haproxy-ingress', label: 'Ingress · HAProxy-Ingress', ...bundled('haproxy-ingress') },
-      { id: 'nginx-ingress', label: 'Ingress · NGINX-Ingress', ...bundled('nginx-ingress') },
-      { id: 'gateway', label: 'Gateway API', ...bundled('gateway') },
-      { id: 'all', label: 'All libraries', ...bundled('all') },
-    ];
     const presetEl = $('preset');
     for (const p of PRESETS) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; presetEl.appendChild(o); }
     // A hidden "Modified" entry the dropdown shows once the config diverges from a

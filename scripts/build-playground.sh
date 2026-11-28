@@ -2,7 +2,7 @@
 # Build the self-contained, per-version browser-playground bundle into <output-dir>.
 #
 # Produces everything the /playground/<version>/ page needs, all relative-linked:
-#   index.html  playground.worker.js  migration-assets.mjs  migration-report.mjs  html.mjs
+#   index.html  playground.worker.js  migration-assets.mjs  migration-report.mjs  presets.mjs  html.mjs
 #   starter.config.yaml
 #   wasm_exec.js  playground.wasm(+.br)  schemas.json(+.br)  presets/*.yaml
 #   migration/*.json
@@ -27,7 +27,7 @@ command -v go >/dev/null || { echo "go not found" >&2; exit 1; }
 mkdir -p "$OUT"
 
 echo "==> shell -> $OUT"
-cp "$WEB/index.html" "$WEB/editor.js" "$WEB/migration-assets.mjs" "$WEB/migration-report.mjs" "$WEB/html.mjs" "$WEB/tryout.js" "$WEB/tryout-template.sh" \
+cp "$WEB/index.html" "$WEB/editor.js" "$WEB/migration-assets.mjs" "$WEB/migration-report.mjs" "$WEB/presets.mjs" "$WEB/html.mjs" "$WEB/tryout.js" "$WEB/tryout-template.sh" \
    "$WEB/playground.worker.js" "$WEB/starter.config.yaml" "$WEB/starter.resources.yaml" \
    "$WEB/crd.config.yaml" "$WEB/crd.resources.yaml" "$OUT/"
 cp -r "$WEB/vendor" "$OUT/vendor"   # committed CodeMirror bundle (no CDN at runtime)

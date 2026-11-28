@@ -75,6 +75,9 @@ lint: vendor ## Run all linters (YAML, JSON, Markdown, Go)
 	$(MAKE) check-no-lua
 	@echo "Checking template libraries parse as YAML..."
 	./scripts/check-library-yaml.sh
+	@echo "Checking template libraries declare every incremental group they read..."
+	python3 -m unittest scripts/tests/test_check_incremental_groups.py
+	python3 scripts/check-incremental-groups.py
 	@echo "Checking no comment fuses the lines around it..."
 	./scripts/check-comment-fusion.sh
 	@echo "Checking migration-coverage drift (declared vs. annotations read)..."
@@ -454,6 +457,11 @@ PLAYGROUND_TEST_BUNDLE ?= $(CURDIR)/build/playground-test
 test-playground-tryout: ## Download, validate, and run browser exports (requires npm, Docker or Podman; ports 80, 443, 8080, 8404)
 	./scripts/build-playground.sh "$(PLAYGROUND_TEST_BUNDLE)" local
 	$(MAKE) test-playground-tryout-bundle
+
+.PHONY: test-playground-presets
+test-playground-presets: ## Render every playground preset through a built bundle's wasm engine
+	./scripts/build-playground.sh "$(PLAYGROUND_TEST_BUNDLE)" local
+	node scripts/tests/test_playground_presets.mjs "$(PLAYGROUND_TEST_BUNDLE)"
 
 .PHONY: test-playground-tryout-bundle
 test-playground-tryout-bundle: ## Verify browser exports from an existing PLAYGROUND_TEST_BUNDLE
