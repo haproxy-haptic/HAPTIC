@@ -4,6 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HAPTIC Playground</title>
+  <meta name="description" content="Edit HAPTIC templates and Kubernetes resources in your browser and see the HAProxy configuration they render, validated by the same engine as the controller." />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
   <style>
     :root {
       /* ===== HAPTIC docs-landing tokens (dark-first, "terminal" aesthetic) =====
@@ -618,12 +620,12 @@
 
   <main>
     <section class="col config">
-      <h2 class="bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Templates <code>HAProxyTemplateConfig</code><span class="nav-tools"><button class="navback" id="config-back" type="button" title="Back to position before the jump (Alt+← or mouse back button)" aria-label="Back">↩</button><button class="navback" id="config-fwd" type="button" title="Forward (Alt+→ or mouse forward button)" aria-label="Forward">↪</button></span><button class="maxbtn" data-panel="config" type="button" title="Maximize panel" aria-label="Maximize Templates panel" aria-pressed="false">⤢</button></h2>
+      <h2 class="bar" id="ed-config-title"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Templates <code>HAProxyTemplateConfig</code><span class="nav-tools"><button class="navback" id="config-back" type="button" title="Back to position before the jump (Alt+← or mouse back button)" aria-label="Back">↩</button><button class="navback" id="config-fwd" type="button" title="Forward (Alt+→ or mouse forward button)" aria-label="Forward">↪</button></span><button class="maxbtn" data-panel="config" type="button" title="Maximize panel" aria-label="Maximize Templates panel" aria-pressed="false">⤢</button></h2>
       <div class="editor" id="ed-config"><div class="loading">loading editor…</div></div>
     </section>
     <div class="gutter" id="gutter1" title="Drag to resize · double-click to reset" role="separator" aria-orientation="vertical" aria-hidden="true"></div>
     <section class="col res">
-      <h2 class="bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Resources <span class="badge" id="res-hint">or paste kubectl -o yaml</span><span class="nav-tools"><button class="navback" id="res-back" type="button" title="Back to position before the jump (Alt+← or mouse back button)" aria-label="Back">↩</button><button class="navback" id="res-fwd" type="button" title="Forward (Alt+→ or mouse forward button)" aria-label="Forward">↪</button></span><button class="maxbtn" data-panel="res" type="button" title="Maximize panel" aria-label="Maximize Resources panel" aria-pressed="false">⤢</button></h2>
+      <h2 class="bar" id="ed-res-title"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>Resources <span class="badge" id="res-hint">or paste kubectl -o yaml</span><span class="nav-tools"><button class="navback" id="res-back" type="button" title="Back to position before the jump (Alt+← or mouse back button)" aria-label="Back">↩</button><button class="navback" id="res-fwd" type="button" title="Forward (Alt+→ or mouse forward button)" aria-label="Forward">↪</button></span><button class="maxbtn" data-panel="res" type="button" title="Maximize panel" aria-label="Maximize Resources panel" aria-pressed="false">⤢</button></h2>
       <div class="editor" id="ed-res"><div class="loading">loading editor…</div></div>
       <div class="anno-cycler" id="anno-cycler" hidden>
         <span class="ac-key" id="ac-key"></span>

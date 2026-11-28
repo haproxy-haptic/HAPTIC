@@ -345,7 +345,8 @@ export async function makeEditors(onConfigChange, onResChange, onNav, onGotoDef,
       parent.innerHTML = '';
       const view = new EditorView({
         parent, doc: '',
-        extensions: [...base, ...extra, EditorView.updateListener.of((u) => { if (u.docChanged) cb(); })],
+        extensions: [...base, ...extra, EditorView.contentAttributes.of({ 'aria-labelledby': `${parent.id}-title` }),
+          EditorView.updateListener.of((u) => { if (u.docChanged) cb(); })],
       });
       // Cursor+scroll history with browser-style back/forward: a jump (goto)
       // pushes where we were onto `back` and clears `fwd` (a new branch); back
@@ -402,6 +403,7 @@ export async function makeEditors(onConfigChange, onResChange, onNav, onGotoDef,
       parent.innerHTML = '';
       const ta = document.createElement('textarea');
       ta.className = 'fallback'; ta.spellcheck = false; ta.placeholder = ph;
+      ta.setAttribute('aria-labelledby', `${parent.id}-title`);
       ta.addEventListener('input', cb); parent.appendChild(ta);
       const back = [], fwd = [];
       const snapshot = () => ({ start: ta.selectionStart, scrollTop: ta.scrollTop });

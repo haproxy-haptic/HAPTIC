@@ -757,14 +757,11 @@
 }
 .landing .version-list a.version-badge.alias {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: #79c0ff;
   border-color: var(--border-strong);
 }
 [data-md-color-scheme="slate"] .landing .version-list a.version-badge {
   background: linear-gradient(135deg, #2a6fae, #15487e);
-}
-[data-md-color-scheme="slate"] .landing .version-list a.version-badge.alias {
-  color: var(--accent-2);
 }
 
 /* ============================== FOOTER ============================ */
