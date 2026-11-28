@@ -48,11 +48,12 @@ case "$PILOT_SUITE" in
     wasm)
         scripts/build-playground.sh "$PWD/public/playground/dev" dev
         base=public/playground/dev
-        for file in index.html editor.js migration-assets.mjs migration-report.mjs html.mjs playground.worker.js wasm_exec.js \
+        for file in index.html editor.js migration-assets.mjs migration-report.mjs presets.mjs html.mjs playground.worker.js wasm_exec.js \
             playground.wasm playground.wasm.br playground.wasm.gz schemas.json migration/presets.json vendor/codemirror.js; do
             test -s "$base/$file"
         done
         test "$(find "$base/presets" -name '*.config.yaml' | wc -l)" -ge 6
+        node scripts/tests/test_playground_presets.mjs "$base"
         sha256sum "$base"/playground.wasm* > .pilot/wasm-sha256.txt
         du -sb "$base" > .pilot/wasm-size.txt
         jq --null-input --arg commit "$PILOT_SOURCE_SHA" --arg pipeline "$GITHUB_RUN_ID" --arg job "$GITHUB_JOB" \

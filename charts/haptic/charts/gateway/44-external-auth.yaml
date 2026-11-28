@@ -3,6 +3,13 @@
 # txn.policy_id (gateway/<rule id>), so the shared check-auth flow in spoa-hub
 # runs the subrequest and denies on failure.
 templateSnippets:
+  jwt-resource-metadata-000-gateway-empty:
+    incremental:
+      bindingsTemplate: '{}'
+      group: jwt-resource-metadata
+      effects: [publishValue]
+    template: '{{- "" -}}'
+
   util-gateway-external-auth-settings:
     template: |-
       {%- var GatewayExternalAuthSettings = func() map[string]any {

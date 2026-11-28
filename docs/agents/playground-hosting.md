@@ -16,6 +16,7 @@ Everything is relative-linked, with no absolute paths:
     editor.js             # CodeMirror setup (YAML palette, template overlay, autocomplete)
     migration-assets.mjs  # preset manifest and coverage asset loader
     migration-report.mjs  # migration-tab rendering helpers
+    presets.mjs           # bundled preset list
     html.mjs              # shared HTML escaping
     playground.worker.js  # wasm worker
     wasm_exec.js          # MUST match the Go toolchain that built the wasm

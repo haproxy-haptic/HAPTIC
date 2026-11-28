@@ -33,3 +33,17 @@ templateSnippets:
       group: features-900-haptic-fragment-865-cache-route-items
       effects: [publishValue]
     template: '{{- "" -}}'
+
+  features-003-policy-empty-upstream-auth:
+    incremental:
+      bindingsTemplate: '{}'
+      group: haptic-upstream-auth
+      effects: [publishValue]
+    template: '{{- "" -}}'
+
+  jwt-resource-metadata-000-policy-empty:
+    incremental:
+      bindingsTemplate: '{}'
+      group: jwt-resource-metadata
+      effects: [publishValue]
+    template: '{{- "" -}}'

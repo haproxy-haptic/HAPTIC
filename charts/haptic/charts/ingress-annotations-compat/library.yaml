@@ -27,6 +27,13 @@ _helm_load: {enable: '{{ .Values.controller.templateLibraries.ingressAnnotations
 
 templateSnippets:
 
+  backends-000-compat-empty-ssl-passthrough:
+    incremental:
+      bindingsTemplate: '{}'
+      group: ingress-ssl-passthrough
+      effects: [publishValue]
+    template: '{{- "" -}}'
+
   util-auth-validate-header-name:
     template: |-
       {%- import "util-webhook-reject-or-warn" for WebhookOutcomeMessage, WebhookRejectOrWarn -%}
