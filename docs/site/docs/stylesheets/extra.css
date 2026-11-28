@@ -6,9 +6,11 @@
 }
 
 /* Map brand colors to MkDocs Material variables */
-/* Light mode: light blue header */
+/* Light mode: blue header */
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: #4a8bc2;
+  --md-primary-fg-color: #2d6ba3;
+  --md-typeset-a-color: var(--brand-primary-light);
+  --md-default-fg-color--light: rgba(0, 0, 0, 0.62);
   --md-primary-fg-color--light: var(--brand-primary-light);
   --md-primary-fg-color--dark: var(--brand-primary-dark);
 }
@@ -17,6 +19,20 @@
 [data-md-color-scheme="slate"] {
   --md-primary-fg-color: #0b3a66;
   --md-typeset-a-color: #6ba3d6;
+}
+
+/* These rules and the light-scheme colors above keep WCAG AA contrast (4.5:1). */
+[data-md-color-scheme] {
+  --md-footer-fg-color--lighter: rgba(255, 255, 255, 0.6);
+}
+.md-tabs__link,
+.md-source__facts {
+  opacity: 0.9;
+}
+.md-typeset :is(p, li, td) > a,
+.hx-feedback a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 /* Logo sizing */
