@@ -1,3 +1,7 @@
+---
+description: "Check which Kubernetes versions HAPTIC supports and tests. HAPTIC requires Kubernetes 1.35 or newer and runs its full test matrix on 1.35 and 1.37."
+---
+
 # Kubernetes versions
 
 HAPTIC requires Kubernetes 1.35 or newer, the oldest release the Kubernetes

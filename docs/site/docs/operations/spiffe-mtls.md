@@ -1,3 +1,7 @@
+---
+description: "Give HAProxy automatic backend mTLS with SPIFFE/SPIRE: deliver rotating workload certificates to HAProxy and enable mTLS for a Kubernetes Ingress backend."
+---
+
 # Backend mTLS with SPIFFE/SPIRE
 
 Use [SPIFFE/SPIRE](https://spiffe.io/) to give HAProxy automatic mutual TLS (mTLS) to backend services: SPIRE issues and rotates short-lived X.509 certificates, and HAPTIC wires them into the backend configuration.

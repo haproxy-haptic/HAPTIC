@@ -1,3 +1,7 @@
+---
+description: "See which HAProxy configuration changes HAPTIC applies through the Runtime API, which update files only, and which require a reload of HAProxy."
+---
+
 # Supported HAProxy configuration
 
 Your templates can generate any directive supported by the HAProxy version you

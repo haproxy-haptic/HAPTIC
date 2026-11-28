@@ -1,3 +1,7 @@
+---
+description: "Test your HAPTIC templates with fixtures and assertions, run them with haptic validate locally or in CI, and debug failures with rendered output and traces."
+---
+
 # Test your templates
 
 <a id="validation-tests"></a>

@@ -1,3 +1,7 @@
+---
+description: "Check the configuration changes and steps required for each HAPTIC release before you upgrade, so your existing Ingress and Gateway routes keep working."
+---
+
 # Upgrade notes
 
 Check the notes for every version between your installed version and the version

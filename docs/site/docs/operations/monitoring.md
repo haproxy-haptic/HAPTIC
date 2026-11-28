@@ -1,3 +1,7 @@
+---
+description: "Monitor HAPTIC and HAProxy with Prometheus: enable the bundled PodMonitors and alerting rules, add Grafana dashboards, and troubleshoot missing metrics."
+---
+
 # Monitoring
 
 Use Prometheus to check whether HAPTIC is applying configuration changes and

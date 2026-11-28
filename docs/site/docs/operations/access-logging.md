@@ -1,3 +1,7 @@
+---
+description: "Read HAProxy access logs as JSON from the Vector sidecar, add your own fields, drop unneeded records, and change where logs go or how they're formatted."
+---
+
 # Access logging
 
 Read request logs from the `vector` container in a default installation. If you

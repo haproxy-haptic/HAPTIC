@@ -1,3 +1,7 @@
+---
+description: "Configure Kubernetes Ingress routes with HAPTIC annotations, or keep annotations from ingress-nginx and other HAProxy ingress controllers during a migration."
+---
+
 # Ingress annotations
 
 <a id="overview"></a>

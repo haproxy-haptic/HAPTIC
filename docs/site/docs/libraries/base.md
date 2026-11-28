@@ -1,3 +1,7 @@
+---
+description: "Extend the base HAProxy configuration with template snippets: add global settings, frontends, and map files without replacing the bundled routing."
+---
+
 # Base library
 
 The base library provides the main HAProxy configuration and the places where

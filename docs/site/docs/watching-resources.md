@@ -1,3 +1,7 @@
+---
+description: "Make any Kubernetes resource, including your own custom resources, available to HAPTIC templates: indexing, filtering, and field trimming."
+---
+
 # Watching resources
 
 Make a Kubernetes resource available to your templates by adding it to

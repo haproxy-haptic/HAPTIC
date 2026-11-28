@@ -1,3 +1,7 @@
+---
+description: "Look up every native haproxy-haptic.org Ingress annotation for routing, authentication, and responses, with live examples of the generated HAProxy config."
+---
+
 # Native Ingress annotations
 
 <a id="haptic-annotations-library"></a>

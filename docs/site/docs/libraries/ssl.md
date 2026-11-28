@@ -1,3 +1,7 @@
+---
+description: "Serve HTTPS from certificates in Kubernetes Secrets: choose certificates per hostname, set up TLS passthrough and OCSP stapling, and change TLS defaults."
+---
+
 # SSL library
 
 Serve HTTPS with certificates stored in Kubernetes Secrets. The SSL library

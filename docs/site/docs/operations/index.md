@@ -1,3 +1,7 @@
+---
+description: "Find the guide for operating HAPTIC: diagnostics, access logs, monitoring, high availability, sizing, networking, GitOps, security, and traffic services."
+---
+
 # Operate HAPTIC
 
 Use these guides after [installing HAPTIC](../getting-started.md). Start with

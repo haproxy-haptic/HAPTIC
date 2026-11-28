@@ -1,3 +1,7 @@
+---
+description: "Configure the HAProxy pods HAPTIC manages: Services and ports, replicas and autoscaling, resource limits, readiness, termination, and pod requirements."
+---
+
 # Configure HAProxy pods and access
 
 <a id="overview"></a>

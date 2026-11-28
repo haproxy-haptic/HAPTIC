@@ -1,3 +1,7 @@
+---
+description: "Enable HAPTIC's load-balancer-ready readiness gate so a Deployment rollout keeps old pods until HAProxy routes to the new ones, avoiding 503 errors."
+---
+
 # Roll out without dropped requests
 
 A Deployment deletes an old pod as soon as its replacement is Ready. Kubernetes

@@ -1,3 +1,7 @@
+---
+description: "Choose which Kubernetes Ingresses HAPTIC manages: change the haptic IngressClass, watch all Ingresses, or run it next to another ingress controller."
+---
+
 # IngressClass
 
 Use an IngressClass to select which Ingresses HAPTIC manages. The [Helm chart](deploying-with-helm.md)

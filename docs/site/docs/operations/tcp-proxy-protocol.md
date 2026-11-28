@@ -1,3 +1,7 @@
+---
+description: "Accept TCP connections from a trusted PROXY-protocol load balancer with HAPTIC and forward the client address to a PROXY v2 backend through HAProxy."
+---
+
 # Forward TCP with PROXY protocol
 
 Use platform-owned template snippets to accept TCP connections from a trusted

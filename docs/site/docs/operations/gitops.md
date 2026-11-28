@@ -1,3 +1,7 @@
+---
+description: "Install and upgrade HAPTIC with Argo CD or Flux. Keep credentials in stable Secrets and let the chart's validation hooks stop a bad release before rollout."
+---
+
 # Install and operate HAPTIC with GitOps
 
 Manage HAPTIC through Argo CD or Flux with the examples below. Stable Secrets

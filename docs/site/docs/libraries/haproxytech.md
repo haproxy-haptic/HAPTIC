@@ -1,3 +1,7 @@
+---
+description: "Migrate from the HAProxy Technologies Kubernetes Ingress Controller with haproxy.org annotations: supported settings, caveats, and conflicts to avoid."
+---
+
 # haproxytech library
 
 Use this library when migrating Ingresses with `haproxy.org/*` annotations from

@@ -1,3 +1,7 @@
+---
+description: "Look up every Prometheus metric HAPTIC's controller and agent export, from reconciliation and deployment to validation, leader election, and webhooks."
+---
+
 # Controller and agent metrics
 
 Use this reference to build queries and investigate configuration delivery. For

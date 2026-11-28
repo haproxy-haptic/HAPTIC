@@ -1,3 +1,7 @@
+---
+description: "Enable HAPTIC's SPOA hub plugins for WAF inspection, authentication, rate limits, geolocation, and OpenID Connect sign-in, and tune the HAProxy connection."
+---
+
 # Add request-processing plugins
 
 <a id="spoa-hub"></a>

@@ -1,3 +1,7 @@
+---
+description: "Choose the HAProxy series that HAPTIC deploys, pin a patch release, use HAProxy Enterprise images, and upgrade to a new LTS series."
+---
+
 # HAProxy versions
 
 <a id="overview"></a>

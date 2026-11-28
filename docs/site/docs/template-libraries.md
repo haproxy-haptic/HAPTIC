@@ -1,3 +1,7 @@
+---
+description: "See which bundled template libraries HAPTIC provides for Ingress, Gateway API, and TLS, how to enable them, and how extension points combine your snippets."
+---
+
 # Template libraries
 
 A template library is a set of text templates that turns Kubernetes resource

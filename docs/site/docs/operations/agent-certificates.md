@@ -1,3 +1,7 @@
+---
+description: "Manage the CA and certificates between the HAPTIC controller and its agents: default renewal, cert-manager, external identities, and CA rotation."
+---
+
 # Manage agent certificates
 
 The default chart creates and automatically renews the certificate authority (CA)

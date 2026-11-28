@@ -1,3 +1,7 @@
+---
+description: "Migrate from haproxy-ingress with its haproxy-ingress.github.io annotations: supported settings for paths, backends, affinity, TLS, CORS, and auth."
+---
+
 # `haproxy-ingress` library
 
 Use this library when migrating Ingresses with `haproxy-ingress.github.io/*`

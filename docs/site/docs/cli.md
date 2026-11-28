@@ -1,3 +1,7 @@
+---
+description: "Install the haptic command-line tool on Linux or run it in a container to inspect generated HAProxy configuration and test changes before deployment."
+---
+
 # Install the HAPTIC CLI
 
 The `haptic` command inspects generated configuration and tests changes before

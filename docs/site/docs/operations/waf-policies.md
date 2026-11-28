@@ -1,3 +1,7 @@
+---
+description: "Define Coraza WAF policies with the Core Rule Set once and let teams select them with an Ingress annotation. Tune, extend, and require policies."
+---
+
 # Share WAF policies across applications
 
 Define a web application firewall (WAF) policy once, then let application teams

@@ -1,3 +1,7 @@
+---
+description: "Run HAPTIC controllers and HAProxy pods across nodes, see how leader election handles a controller failure, and monitor and troubleshoot leadership."
+---
+
 # High availability
 
 The chart starts two controller replicas and two HAProxy replicas by default.

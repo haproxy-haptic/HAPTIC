@@ -1,3 +1,7 @@
+---
+description: "Look up template context variables, HAPTIC functions and filters, file path helpers, HAProxy capability checks, and status-patch helpers for your templates."
+---
+
 # Template reference
 
 Look up template context variables, HAPTIC functions, file paths, and status-patch

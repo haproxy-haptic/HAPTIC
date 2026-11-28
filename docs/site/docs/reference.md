@@ -1,3 +1,7 @@
+---
+description: "Look up every HAPTIC Helm chart value with its type, default, and behavior, from CRD upgrades and images to WAF, rate limiting, and leader election."
+---
+
 # Chart values reference
 
 Look up a Helm value's type, default, and behavior. Put these values in the file
