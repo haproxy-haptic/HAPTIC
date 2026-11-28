@@ -1,16 +1,16 @@
-#!/bin/bash
-# Block direct invocation of linting/security tools.
-# Rule: Use "make lint" or "make check-all" instead (CLAUDE.md)
+#!/usr/bin/env bash
+# Block direct invocation of linting/security tools so the Makefile's pinned versions are used.
 INPUT=$(cat)
 COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command')
+INVOKES='(^|[;&|(]|\$\()\s*'
 
-if echo "$COMMAND" | grep -qE '\bgolangci-lint\b'; then
+if echo "$COMMAND" | grep -qE "${INVOKES}golangci-lint\b"; then
   echo "Blocked: Do not run golangci-lint directly. Use 'make lint' instead." >&2
   exit 2
 fi
 
-if echo "$COMMAND" | grep -qE '\bgovulncheck\b'; then
-  echo "Blocked: Do not run govulncheck directly. Use 'make check-all' instead." >&2
+if echo "$COMMAND" | grep -qE "${INVOKES}govulncheck\b"; then
+  echo "Blocked: Do not run govulncheck directly. Use 'make audit' instead." >&2
   exit 2
 fi
 

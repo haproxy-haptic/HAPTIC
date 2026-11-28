@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Block --no-verify on git commands.
 # Rule: "NEVER use git commit --no-verify" (CLAUDE.md)
 INPUT=$(cat)

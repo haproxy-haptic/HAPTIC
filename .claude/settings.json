@@ -6,37 +6,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/block-no-verify.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-no-verify.sh"
           },
           {
             "type": "command",
-            "command": ".claude/hooks/block-interactive-git.sh"
-          },
-          {
-            "type": "command",
-            "command": ".claude/hooks/block-direct-lint.sh"
-          },
-          {
-            "type": "command",
-            "command": ".claude/hooks/block-direct-go-test.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-direct-lint.sh"
           }
         ]
       },
       {
-        "matcher": "Edit",
+        "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": ".claude/hooks/block-nolint-edit.sh"
-          }
-        ]
-      },
-      {
-        "matcher": "Write",
-        "hooks": [
-          {
-            "type": "command",
-            "command": ".claude/hooks/block-nolint-write.sh"
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-nolint.sh"
           }
         ]
       }
