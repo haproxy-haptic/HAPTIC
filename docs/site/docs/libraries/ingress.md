@@ -395,7 +395,7 @@ The equivalent `haproxy.org/backend-config-snippet` requires the opt-in
 
 The Ingress library automatically propagates LoadBalancer addresses to Ingress `.status.loadBalancer` fields. This enables DNS controllers (like external-dns) and `kubectl get ingress` to display the correct external address.
 
-Addresses are discovered from the HAProxy LoadBalancer Service. Once an address is available, each Ingress processed by the controller receives its `status.loadBalancer.ingress` entries. If deployment fails, the status is cleared to empty.
+Addresses are discovered from the HAProxy LoadBalancer Service. Once an address is available, each Ingress processed by the controller receives its `status.loadBalancer.ingress` entries. If deployment fails, the status is cleared to empty. A HAProxy pod leaving the fleet during a deployment doesn't count as a failure, so the status stays in place.
 
 ### Degraded backend events
 

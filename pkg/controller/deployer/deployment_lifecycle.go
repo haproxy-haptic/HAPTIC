@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
 )
@@ -36,6 +37,14 @@ func cancelCause(reason string) error {
 // superseded reports whether err is the deliberate cancellation of a superseded deploy.
 func superseded(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) && errors.Is(context.Cause(ctx), errDeploymentSuperseded)
+}
+
+// onlyAbandonedBySupersede reports whether every failed pod is one a superseding
+// cancel cut off, so the deploy's failures are no verdict on the render.
+func (s *deploymentState) onlyAbandonedBySupersede(ctx context.Context) bool {
+	abandoned := atomic.LoadInt32(&s.abandonedCount)
+	return abandoned > 0 && abandoned == atomic.LoadInt32(&s.failureCount) &&
+		errors.Is(context.Cause(ctx), errDeploymentSuperseded)
 }
 
 func (c *Component) flushPendingCancellationRequests() {

@@ -319,6 +319,8 @@ func (c *Component) handleResourcesApplied(ctx context.Context, event *events.Re
 // Outcome mapping:
 //   - Total == 0: nothing was deployed (no HAProxy pods yet). No-op — not a
 //     failure; leave the status where it is.
+//   - Superseded: no-op. The remaining pods still serve the last deployed
+//     config; deployFailed would withdraw its status (#781).
 //   - Succeeded == Total: every instance runs the config, so "deployed"
 //     (Programmed=True) is true of the whole data plane.
 //   - Failed > 0: apply "deployFailed". Gateway API defines Programmed as the
@@ -333,7 +335,7 @@ func (c *Component) handleDeploymentCompleted(ctx context.Context, event *events
 	// Zero-endpoint deployment (no HAProxy pods discovered yet) doesn't actually
 	// put any HAProxy on the new config — that's "nothing deployed", not a
 	// failure, so leave the status where it is.
-	if event.Total == 0 {
+	if event.Total == 0 || event.Superseded {
 		return
 	}
 	if !c.leaderRLocked() {

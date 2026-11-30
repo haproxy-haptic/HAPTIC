@@ -189,6 +189,7 @@ func (c *Component) deployToEndpoints(
 	}
 	wg.Wait()
 	settling := time.Now()
+	state.superseded = state.onlyAbandonedBySupersede(ctx)
 
 	c.retainFleet(event.Endpoints)
 	c.recordFleetAck(plan, atomic.LoadInt32(&state.ackCount))
@@ -360,6 +361,7 @@ type deploymentState struct {
 	ackCount         int32 // pods that accepted the apply
 	convergedCount   int32 // pods now running the render
 	failureCount     int32
+	abandonedCount   int32 // failures that are pods a cancelled deploy never reached
 	reloadsTriggered int32
 	pendingReloads   int32 // pods holding the render behind a paced reload
 
@@ -368,6 +370,7 @@ type deploymentState struct {
 	totalOperations    int
 	operationBreakdown map[string]int
 	stoodDown          bool
+	superseded         bool
 	pendingReloadUntil time.Time
 	running            map[string]runningRender // pod → exact render its worker runs, from its ACK
 	slowest            *events.DeployPhases     // the accepted pod whose apply took longest
@@ -493,6 +496,7 @@ func (c *Component) deployToPod(
 func (c *Component) abandonEndpoint(ctx context.Context, endpoint *dataplane.Endpoint, state *deploymentState) {
 	c.Logger().Debug("Endpoint deployment cancelled", "pod", endpoint.PodName, "cause", context.Cause(ctx))
 	atomic.AddInt32(&state.failureCount, 1)
+	atomic.AddInt32(&state.abandonedCount, 1)
 }
 
 // standDown stops dispatching: another controller holds a higher leader epoch,

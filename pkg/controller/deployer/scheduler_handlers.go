@@ -564,6 +564,8 @@ func (s *DeploymentScheduler) handleDeploymentCompleted(event *events.Deployment
 	// armed retry (the config converged). Both branches gate on Total>0 so the
 	// zero-endpoint "nothing deployed" completion is a no-op.
 	switch {
+	case event.Superseded:
+		// performPodsDiscovered already scheduled the replacement deploy.
 	case event.Total > 0 && event.Failed > 0:
 		s.scheduleFailureRetry(event)
 	case event.Total > 0 && event.PendingReloads > 0:

@@ -136,6 +136,7 @@ func TestInFlightDeploymentCancellationReporting(t *testing.T) {
 			}
 
 			assert.Equal(t, 1, completed.Failed, "a cancelled pod did not take the render and must be retried")
+			assert.Equal(t, !tt.reported, completed.Superseded)
 			if tt.reported {
 				assert.Equal(t, 1, failures)
 				assert.NotEmpty(t, logs.errorLines())
@@ -145,4 +146,49 @@ func TestInFlightDeploymentCancellationReporting(t *testing.T) {
 			assert.Empty(t, logs.errorLines())
 		})
 	}
+}
+
+// A pod that failed for real keeps its failure when the deploy is superseded later.
+func TestSupersededDeploymentKeepsGenuineFailure(t *testing.T) {
+	bus := newTestBus(t)
+	c := New(bus.EventBus, slog.New(slog.DiscardHandler), 0, metrics.NewMetrics(prometheus.NewRegistry()))
+	hanging, requested := hangingAgent(t)
+	failingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(failingServer.Close)
+	failing := dataplane.Endpoint{URL: failingServer.URL, PodName: "haproxy-1", PodNamespace: "haptic", PodUID: "haproxy-1-uid"}
+
+	plan, config, aux := renderFor("plan-1", "10.0.0.1", mapEntry)
+	event, err := events.NewDeploymentScheduledEventWithCycle(
+		mustOccurrenceFor(plan, config, aux, nil), []dataplane.Endpoint{hanging, failing},
+		"rt-cfg-1", "haptic", "pod_discovery", true,
+	)
+	require.NoError(t, err)
+
+	go c.performDeployment(t.Context(), event)
+	<-requested
+	cancelled := false
+	var completed *events.DeploymentCompletedEvent
+	for completed == nil {
+		select {
+		case e := <-bus.Events:
+			switch e := e.(type) {
+			case *events.InstanceDeploymentFailedEvent:
+				if !cancelled {
+					cancelled = true
+					c.handleDeploymentCancelRequest(events.NewDeploymentCancelRequestEvent(
+						event.EventID(), events.DeploymentCancelReasonEndpointAuthorityChanged))
+				}
+			case *events.DeploymentCompletedEvent:
+				completed = e
+			}
+		case <-t.Context().Done():
+			t.Fatal("deployment never completed")
+		}
+	}
+
+	require.True(t, cancelled, "the failing pod must report before the cancel")
+	assert.Equal(t, 2, completed.Failed)
+	assert.False(t, completed.Superseded)
 }

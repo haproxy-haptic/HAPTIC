@@ -145,6 +145,19 @@ func TestDeployFailureRetry_ReschedulesAfterFullFailure(t *testing.T) {
 		"the retry must fire on the fast backoff (tens of ms), not the 60s drift backstop")
 }
 
+// A superseded deploy's replacement is already queued by pod discovery, so its
+// abandoned pods must not arm a second, redundant dispatch.
+func TestDeployFailureRetry_SupersededDeployArmsNoRetry(t *testing.T) {
+	const checksum = "superseded-render"
+	s, scheduledCh, cancel := newFailureRetryScheduler(t, 5*time.Millisecond, checksum)
+	defer cancel()
+
+	s.handleDeploymentCompleted(completionForActiveDeployment(s, &events.DeploymentResult{
+		Total: 3, Succeeded: 2, Failed: 1, Superseded: true, ContentChecksum: checksum,
+	}))
+	testutil.AssertNoEvent[*events.DeploymentScheduledEvent](t, scheduledCh, 200*time.Millisecond)
+}
+
 // TestDeployFailureRetry_StopsAfterMaxRetries pins the cap: repeated identical
 // failing completions reschedule at most maxDeployFailureRetries times, then hand
 // off to the 60s drift backstop — a permanently-wedged deploy must not spin.
