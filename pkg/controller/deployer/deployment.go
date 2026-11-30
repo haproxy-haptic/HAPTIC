@@ -189,9 +189,7 @@ func (c *Component) deployToEndpoints(
 	}
 	wg.Wait()
 	settling := time.Now()
-	abandoned := atomic.LoadInt32(&state.abandonedCount)
-	state.superseded = abandoned > 0 && abandoned == atomic.LoadInt32(&state.failureCount) &&
-		errors.Is(context.Cause(ctx), errDeploymentSuperseded)
+	state.superseded = state.onlyAbandonedBySupersede(ctx)
 
 	c.retainFleet(event.Endpoints)
 	c.recordFleetAck(plan, atomic.LoadInt32(&state.ackCount))
