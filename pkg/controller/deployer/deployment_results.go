@@ -270,6 +270,7 @@ func (c *Component) publishCompleted(
 	result.Failed = int(atomic.LoadInt32(&state.failureCount))
 	result.PendingReloads = int(atomic.LoadInt32(&state.pendingReloads))
 	result.PendingReloadUntil = pendingUntil
+	result.Superseded = state.superseded
 	result.DurationMs = durationMs
 	result.ReloadsTriggered = int(atomic.LoadInt32(&state.reloadsTriggered))
 	result.TotalAPIOperations = operations

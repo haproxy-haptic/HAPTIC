@@ -136,6 +136,7 @@ func TestInFlightDeploymentCancellationReporting(t *testing.T) {
 			}
 
 			assert.Equal(t, 1, completed.Failed, "a cancelled pod did not take the render and must be retried")
+			assert.Equal(t, !tt.reported, completed.Superseded)
 			if tt.reported {
 				assert.Equal(t, 1, failures)
 				assert.NotEmpty(t, logs.errorLines())

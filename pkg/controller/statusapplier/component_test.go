@@ -583,6 +583,34 @@ func TestHandleDeploymentCompleted_FullFailureAppliesDeployFailedVariant(t *test
 	assert.Equal(t, 1, completedEvent.AppliedCount)
 }
 
+// A deploy cancelled because a HAProxy pod left the fleet is not a failure: the
+// remaining pods serve the last deployed config, and writing deployFailed would
+// clear the status that external-dns publishes from (#781).
+func TestHandleDeploymentCompleted_SupersededAppliesNoVariant(t *testing.T) {
+	bus := testutil.NewTestBus()
+	fakeClient := newFakeDynamicClientWithPatchSuccess()
+	comp := newTestComponent(bus, fakeClient, newTestResolver())
+
+	eventChan := bus.Subscribe("test", 50)
+	bus.Start()
+
+	setLeader(comp)
+
+	patches := newTestPatches(map[string]map[string]any{
+		"deployed":     {"loadBalancer": map[string]any{"ingress": []any{map[string]any{"ip": "192.0.2.10"}}}},
+		"deployFailed": {"loadBalancer": map[string]any{"ingress": []any{}}},
+	})
+	result, err := events.NewDeploymentResultWithOccurrence(newTestRenderOccurrence(t, patches))
+	require.NoError(t, err)
+	result.Total, result.Succeeded, result.Failed, result.Superseded = 3, 0, 3, true
+	event, err := events.NewDeploymentCompletedEventWithCycle(result)
+	require.NoError(t, err)
+
+	comp.handleDeploymentCompleted(context.Background(), event)
+
+	testutil.AssertNoEvent[*events.StatusUpdateCompletedEvent](t, eventChan, testutil.NoEventTimeout)
+}
+
 // TestHandleDeploymentSkipped_AppliesDeployedVariant exercises the converged
 // no-op path: the deployer publishes DeploymentSkippedEvent when every
 // endpoint already serves the latest rendered config. The status-applier

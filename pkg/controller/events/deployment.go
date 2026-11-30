@@ -111,6 +111,9 @@ type DeploymentCompletedEvent struct {
 	Failed             int // Number of failed deployments
 	PendingReloads     int // Pods holding the render behind a paced reload
 	PendingReloadUntil time.Time
+	// Superseded marks a deploy cancelled because its pod set changed; the
+	// replacement deploy reports the fleet's outcome, so Failed is no verdict.
+	Superseded         bool
 	DurationMs         int64 // Total deployment duration in milliseconds
 	ReloadsTriggered   int   // Count of instances that triggered HAProxy reload
 	TotalAPIOperations int   // Sum of API operations across all instances
@@ -209,6 +212,8 @@ type DeploymentResult struct {
 	// paced reload; PendingReloadUntil is when the latest of them fires.
 	PendingReloads     int
 	PendingReloadUntil time.Time
+	// Superseded: see DeploymentCompletedEvent.Superseded.
+	Superseded bool
 
 	// OperationBreakdown provides a generic breakdown of operations performed.
 	// Keys are formatted as "section_type" (e.g., "backend_create", "server_update", "global_update").
@@ -327,6 +332,7 @@ func newDeploymentCompletedEvent(result *DeploymentResult, opts ...CorrelationOp
 		Failed:              result.Failed,
 		PendingReloads:      result.PendingReloads,
 		PendingReloadUntil:  result.PendingReloadUntil,
+		Superseded:          result.Superseded,
 		DurationMs:          result.DurationMs,
 		ReloadsTriggered:    result.ReloadsTriggered,
 		TotalAPIOperations:  result.TotalAPIOperations,

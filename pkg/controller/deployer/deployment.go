@@ -189,6 +189,8 @@ func (c *Component) deployToEndpoints(
 	}
 	wg.Wait()
 	settling := time.Now()
+	state.superseded = atomic.LoadInt32(&state.failureCount) > 0 &&
+		errors.Is(context.Cause(ctx), errDeploymentSuperseded)
 
 	c.retainFleet(event.Endpoints)
 	c.recordFleetAck(plan, atomic.LoadInt32(&state.ackCount))
@@ -368,6 +370,7 @@ type deploymentState struct {
 	totalOperations    int
 	operationBreakdown map[string]int
 	stoodDown          bool
+	superseded         bool
 	pendingReloadUntil time.Time
 	running            map[string]runningRender // pod → exact render its worker runs, from its ACK
 	slowest            *events.DeployPhases     // the accepted pod whose apply took longest

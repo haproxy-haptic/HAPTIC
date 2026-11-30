@@ -49,7 +49,7 @@ expecting a new status condition on that resource.
 | Event | Action |
 |-------|--------|
 | `ResourcesAppliedEvent` | Read the authenticated occurrence and apply its `rendered` variant if leader |
-| `DeploymentCompletedEvent` | Read the authenticated occurrence and apply `deployed` when every pod runs it or `deployFailed` when a pod failed |
+| `DeploymentCompletedEvent` | Read the authenticated occurrence and apply `deployed` when every pod runs it or `deployFailed` when a pod failed; nothing when the deploy was superseded by a pod-set change |
 | `DeploymentSkippedEvent` | Read the authenticated occurrence and apply `deployed` if leader |
 | `ReconciliationFailedEvent` | Apply `renderFailed` or `deployFailed` variant (depending on which phase failed) if leader |
 | `BecameLeaderEvent` | Flip the leader flag on; clear the status apply cache so the next reconciliation writes the new leader's status |

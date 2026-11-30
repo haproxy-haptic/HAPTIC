@@ -88,6 +88,7 @@ func completionForActiveDeployment(s *DeploymentScheduler, result *events.Deploy
 	completed.TotalAPIOperations = result.TotalAPIOperations
 	completed.PendingReloads = result.PendingReloads
 	completed.PendingReloadUntil = result.PendingReloadUntil
+	completed.Superseded = result.Superseded
 	completed.OperationBreakdown = result.OperationBreakdown
 	completed.BackendDiffFields = result.BackendDiffFields
 	completed.PodSetHash = result.PodSetHash
