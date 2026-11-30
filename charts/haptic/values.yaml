@@ -2187,7 +2187,7 @@ rateLimit:
       # matching grant cannot be applied and the controller retries it forever.
       enabled: true
       # renovate: datasource=docker depName=valkey/valkey
-      image: valkey/valkey:9.2-alpine
+      image: valkey/valkey:9.2.1-alpine
       imagePullPolicy: IfNotPresent  # @schema enum: [Always, IfNotPresent, Never]
       port: 6379
       # One writable primary with Sentinel failover. Three replicas gives
