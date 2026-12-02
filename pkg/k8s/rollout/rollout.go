@@ -36,6 +36,8 @@ type Plan struct {
 	ReadIdentity IdentityReader
 	owners       map[types.UID]bool
 	pods         map[types.UID]bool
+	// unreachable is the last identity read that failed on a not-ready Pod; nil once read.
+	unreachable error
 }
 
 func (p *Plan) Run(ctx context.Context) error {
@@ -148,20 +150,24 @@ func (p *Plan) wait(ctx context.Context, unchangedImage bool) error {
 		if container == nil || (replicas(deployment) > 0 && !p.imagesMatch(container, &deployment.Spec.Template.Spec)) {
 			return false, errors.New("controller Deployment images changed during upgrade preparation")
 		}
-		ready, err := p.podsReady(ctx, deployment, owners, unchangedImage)
-		if err != nil || !ready {
+		prepared, err := p.podsPrepared(ctx, deployment, owners, unchangedImage)
+		if err != nil || !prepared {
 			return false, err
 		}
+		// Not availability: a controller its current config keeps unready needs the incoming one (#783).
 		desired := replicas(deployment)
-		return deployment.Status.ObservedGeneration >= deployment.Generation && deployment.Status.UpdatedReplicas == desired && deployment.Status.Replicas == desired && deployment.Status.AvailableReplicas == desired, nil
+		return deployment.Status.ObservedGeneration >= deployment.Generation && deployment.Status.UpdatedReplicas == desired && deployment.Status.Replicas == desired, nil
 	})
 	if err != nil {
+		if p.unreachable != nil {
+			err = fmt.Errorf("%w; last attempt: %w", err, p.unreachable)
+		}
 		return fmt.Errorf("controller preparation did not complete; incoming templates remain unapplied: %w", err)
 	}
 	return nil
 }
 
-func (p *Plan) podsReady(ctx context.Context, deployment *appsv1.Deployment, owners map[types.UID]bool, unchangedImage bool) (bool, error) {
+func (p *Plan) podsPrepared(ctx context.Context, deployment *appsv1.Deployment, owners map[types.UID]bool, unchangedImage bool) (bool, error) {
 	options := metav1.ListOptions{}
 	sets, err := p.Client.AppsV1().ReplicaSets(deployment.Namespace).List(ctx, options)
 	if err != nil {
@@ -188,23 +194,34 @@ func (p *Plan) podsReady(ctx context.Context, deployment *appsv1.Deployment, own
 			continue
 		}
 		count++
-		ready, err := p.podReady(ctx, pod, unchangedImage)
-		if err != nil || !ready {
+		prepared, err := p.podPrepared(ctx, pod, unchangedImage)
+		if err != nil || !prepared {
 			return false, err
 		}
 	}
 	return count == replicas(deployment), nil
 }
 
-func (p *Plan) podReady(ctx context.Context, pod *corev1.Pod, unchangedImage bool) (bool, error) {
+// podPrepared proves the Pod runs the validated build; readiness is not required.
+func (p *Plan) podPrepared(ctx context.Context, pod *corev1.Pod, unchangedImage bool) (bool, error) {
 	if pod.DeletionTimestamp != nil {
 		return false, nil
 	}
 	container := Container(pod.Spec.Containers, p.Container)
-	if container == nil || container.Image != p.Image || !p.validatorMatches(&pod.Spec) || !podReady(pod) {
+	if container == nil || container.Image != p.Image || !p.validatorMatches(&pod.Spec) {
 		return false, nil
 	}
-	if err := p.requireIdentity(ctx, pod, unchangedImage); err != nil {
+	identity, err := p.readIdentity(ctx, pod)
+	if err != nil && !podReady(pod) {
+		// A starting or restarting process does not serve its identity yet.
+		p.unreachable = err
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	p.unreachable = nil
+	if err := p.checkIdentity(pod, identity, unchangedImage); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -8,7 +8,10 @@ It does not inspect watched routing resources or accept configuration verdicts.
 Capture ownership before mutation. Pods are traced through ReplicaSet ownership,
 with observed Pod UIDs retained even if labels change or the ReplicaSet is pruned.
 Neither Deployment availability nor image-tag equality proves the old watchers
-have exited. Build identity reads use the public, metadata-only health endpoint;
+have exited, and readiness is not required either: a controller its current config
+keeps unready must still receive the incoming config (#783). An unready Pod's
+identity read may fail while its process starts; keep waiting, and report the last
+failure on timeout. Build identity reads use the public, metadata-only health endpoint;
 never expose or proxy loopback-only `/debug/*` as part of this utility.
 
 Release the image patch's managedFields entry right after patching; a retained owner
