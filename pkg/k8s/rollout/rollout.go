@@ -36,7 +36,7 @@ type Plan struct {
 	ReadIdentity IdentityReader
 	owners       map[types.UID]bool
 	pods         map[types.UID]bool
-	// unreachable is the last identity read that failed on a not-ready Pod; nil once read.
+	// unreachable is the identity read that failed on a not-ready Pod in the latest poll.
 	unreachable error
 }
 
@@ -136,6 +136,7 @@ func (p *Plan) wait(ctx context.Context, unchangedImage bool) error {
 		owners = make(map[types.UID]bool)
 	}
 	err := wait.PollUntilContextCancel(ctx, time.Second, true, func(ctx context.Context) (bool, error) {
+		p.unreachable = nil
 		deployment, err := p.Client.AppsV1().Deployments(p.Deployment.Namespace).Get(ctx, p.Deployment.Name, metav1.GetOptions{})
 		if err != nil {
 			return false, err
@@ -220,7 +221,6 @@ func (p *Plan) podPrepared(ctx context.Context, pod *corev1.Pod, unchangedImage 
 	if err != nil {
 		return false, err
 	}
-	p.unreachable = nil
 	if err := p.checkIdentity(pod, identity, unchangedImage); err != nil {
 		return false, err
 	}
