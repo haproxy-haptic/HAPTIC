@@ -64,10 +64,10 @@ func TestPlanPreservesSidecarAndUsesDeploymentCAS(t *testing.T) {
 	require.ErrorContains(t, plan.Run(t.Context()), "concurrent change")
 }
 
-func TestPodsReadyKeepsTerminatingWatchersAndIgnoresForeignOwners(t *testing.T) {
+func TestPodsPreparedKeepsTerminatingWatchersAndIgnoresForeignOwners(t *testing.T) {
 	plan, client, pod := rolloutFixture()
 	owners := map[types.UID]bool{}
-	ready, err := plan.podsReady(t.Context(), plan.Deployment, owners, false)
+	ready, err := plan.podsPrepared(t.Context(), plan.Deployment, owners, false)
 	require.NoError(t, err)
 	require.True(t, ready)
 	old := pod.DeepCopy()
@@ -76,7 +76,7 @@ func TestPodsReadyKeepsTerminatingWatchersAndIgnoresForeignOwners(t *testing.T) 
 	old.Finalizers = []string{"test"}
 	_, err = client.CoreV1().Pods("test").Create(t.Context(), old, metav1.CreateOptions{})
 	require.NoError(t, err)
-	ready, err = plan.podsReady(t.Context(), plan.Deployment, owners, false)
+	ready, err = plan.podsPrepared(t.Context(), plan.Deployment, owners, false)
 	require.NoError(t, err)
 	assert.False(t, ready, "terminating old processes can still watch templates")
 	require.NoError(t, client.CoreV1().Pods("test").Delete(t.Context(), old.Name, metav1.DeleteOptions{}))
@@ -86,7 +86,7 @@ func TestPodsReadyKeepsTerminatingWatchersAndIgnoresForeignOwners(t *testing.T) 
 	foreign.Spec.Containers[0].Image = "old"
 	_, err = client.CoreV1().Pods("test").Create(t.Context(), foreign, metav1.CreateOptions{})
 	require.NoError(t, err)
-	ready, err = plan.podsReady(t.Context(), plan.Deployment, owners, false)
+	ready, err = plan.podsPrepared(t.Context(), plan.Deployment, owners, false)
 	require.NoError(t, err)
 	assert.True(t, ready)
 }
@@ -108,15 +108,53 @@ func TestPlanRejectsReplacedDeployment(t *testing.T) {
 	require.ErrorContains(t, plan.Run(t.Context()), "replaced")
 }
 
-func TestPlanUsesDesiredAvailabilityAndGeneration(t *testing.T) {
-	plan, client, _ := rolloutFixture()
+func notReadyFixture(t *testing.T) (*Plan, *fake.Clientset) {
+	t.Helper()
+	plan, client, pod := rolloutFixture()
 	deployment := plan.Deployment.DeepCopy()
 	deployment.Status.AvailableReplicas = 0
 	_, err := client.AppsV1().Deployments("test").Update(t.Context(), deployment, metav1.UpdateOptions{})
 	require.NoError(t, err)
-	ctx, cancel := context.WithCancel(t.Context())
-	client.PrependReactor("list", "pods", func(ktesting.Action) (bool, runtime.Object, error) { cancel(); return false, nil, nil })
-	require.ErrorIs(t, plan.Run(ctx), context.Canceled)
+	pod.Status.Conditions[0].Status = corev1.ConditionFalse
+	_, err = client.CoreV1().Pods("test").Update(t.Context(), pod, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	return plan, client
+}
+
+func TestPlanDoesNotRequireAControllerItsCurrentConfigKeepsUnready(t *testing.T) {
+	plan, _ := notReadyFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.NoError(t, plan.Run(ctx), "the incoming config is what lets this controller become ready")
+}
+
+func TestPlanWaitsForAnUnreadyControllerToServeItsIdentity(t *testing.T) {
+	plan, _ := notReadyFixture(t)
+	plan.ReadIdentity = func(context.Context, *corev1.Pod) (buildinfo.Identity, error) {
+		return buildinfo.Identity{}, errors.New("connection refused")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+	defer cancel()
+	err := plan.Run(ctx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorContains(t, err, "connection refused")
+}
+
+func TestPlanRejectsAnUnreadyControllerOnAnotherBuild(t *testing.T) {
+	plan, client := notReadyFixture(t)
+	plan.Image = "new-candidate"
+	pods, err := client.CoreV1().Pods("test").List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	pod := &pods.Items[0]
+	pod.Spec.Containers[0].Image = "new-candidate"
+	_, err = client.CoreV1().Pods("test").Update(t.Context(), pod, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	plan.ReadIdentity = func(context.Context, *corev1.Pod) (buildinfo.Identity, error) {
+		return buildinfo.Identity{Version: "0.6.0", SourceHash: "old", HAProxyVersion: "3.3"}, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	require.ErrorContains(t, plan.Run(ctx), "different controller build")
 }
 
 func TestPlanRejectsSameImageDeploymentMutation(t *testing.T) {
@@ -137,7 +175,7 @@ func TestPlanRetainsOldPodIdentityAfterReplicaSetDeletion(t *testing.T) {
 	pod.DeletionTimestamp = ptr.To(metav1.Now())
 	_, err := client.CoreV1().Pods("test").Update(t.Context(), pod, metav1.UpdateOptions{})
 	require.NoError(t, err)
-	ready, err := plan.podsReady(t.Context(), plan.Deployment, plan.owners, false)
+	ready, err := plan.podsPrepared(t.Context(), plan.Deployment, plan.owners, false)
 	require.NoError(t, err)
 	assert.False(t, ready, "an old watcher cannot disappear through ReplicaSet pruning or relabeling")
 }
@@ -202,7 +240,7 @@ func TestExitedControllerPodsAreNotWatchers(t *testing.T) {
 			return candidateIdentity, nil
 		}
 		require.NoError(t, plan.VerifyUnchangedImage(t.Context()), phase)
-		ready, err := plan.podsReady(t.Context(), plan.Deployment, map[types.UID]bool{}, false)
+		ready, err := plan.podsPrepared(t.Context(), plan.Deployment, map[types.UID]bool{}, false)
 		require.NoError(t, err, phase)
 		assert.True(t, ready, phase)
 	}
@@ -297,11 +335,11 @@ func TestPlanPreparesValidatorImage(t *testing.T) {
 			plan.Image = controllerImage
 			pod.Spec.Containers[0].Image = controllerImage
 			pod.Spec.InitContainers = []corev1.Container{old}
-			ready, err := plan.podReady(t.Context(), pod, false)
+			ready, err := plan.podPrepared(t.Context(), pod, false)
 			require.NoError(t, err)
 			assert.False(t, ready)
 			pod.Spec.InitContainers[0] = *plan.Validator
-			ready, err = plan.podReady(t.Context(), pod, false)
+			ready, err = plan.podPrepared(t.Context(), pod, false)
 			require.NoError(t, err)
 			assert.True(t, ready)
 			_, err = client.CoreV1().Pods("test").Update(t.Context(), pod, metav1.UpdateOptions{})

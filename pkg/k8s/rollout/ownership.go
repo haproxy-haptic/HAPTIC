@@ -8,6 +8,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/haproxy-haptic/HAPTIC/pkg/buildinfo"
 )
 
 const replicaSetKind = "ReplicaSet"
@@ -100,10 +102,22 @@ func (p *Plan) VerifyUnchangedImage(ctx context.Context) error {
 }
 
 func (p *Plan) requireIdentity(ctx context.Context, pod *corev1.Pod, unchangedImage bool) error {
+	identity, err := p.readIdentity(ctx, pod)
+	if err != nil {
+		return err
+	}
+	return p.checkIdentity(pod, identity, unchangedImage)
+}
+
+func (p *Plan) readIdentity(ctx context.Context, pod *corev1.Pod) (buildinfo.Identity, error) {
 	identity, err := p.ReadIdentity(ctx, pod)
 	if err != nil {
-		return fmt.Errorf("read controller build identity from Pod %s: %w", pod.Name, err)
+		return identity, fmt.Errorf("read controller build identity from Pod %s: %w", pod.Name, err)
 	}
+	return identity, nil
+}
+
+func (p *Plan) checkIdentity(pod *corev1.Pod, identity buildinfo.Identity, unchangedImage bool) error {
 	if identity == p.Identity {
 		return nil
 	}
