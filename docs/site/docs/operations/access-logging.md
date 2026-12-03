@@ -70,7 +70,8 @@ that feature is in use: `waf_action`, `waf_rule_id` and `waf_score`;
 `tls_group` names the key exchange group that the client and HAProxy negotiated,
 as the SSL library reports it, for TLS 1.2 and 1.3 alike: for example `X25519`,
 `prime256v1` or `X25519MLKEM768`. TLS 1.3 cipher suites don't include the key
-exchange, so this is the field that tells connections apart by it.
+exchange, so this is the field that tells connections apart by it. It needs
+HAProxy 3.2 or later; with 3.0 the field is left out.
 
 Use `denied_by` to identify why HAPTIC rejected a request. Values include
 `rate_limit_local`, `rate_limit_shared`, `rate_limit_shared_unavailable`, `waf`,
