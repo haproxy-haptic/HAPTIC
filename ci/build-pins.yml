@@ -80,6 +80,7 @@ variables:
   HAPROXY_IMAGE_32: "haproxytech/haproxy-debian:3.2.27@sha256:1e38455c97c8beed8b39ef738109fcac1c8507bedcfc00692917f78bab018329"
   HAPROXY_IMAGE_33: "haproxytech/haproxy-debian:3.3.18@sha256:fb840d71845287571308b0cc6b4d09ed9c9a13dc7fe96878d0a714d217dd1380"
   HAPROXY_IMAGE_34: "haproxytech/haproxy-debian:3.4.8@sha256:b00c81e1e463acfb93ea3e800682ef6c8b8302e186605c15fc87bbc84cb74fec"
+  HAPROXY_IMAGE_35: "haproxytech/haproxy-debian:3.5.0@sha256:7db42d309b53460cdf938ca347a2bd2978680e10cfd20cd2ea4e0bb1b3a1594b"
   CHART_TESTING_IMAGE: "quay.io/helmpack/chart-testing:v3.14.0@sha256:425ff3058dfc192fffb94e471e732b9bc995c375df963eba417ff01aea594e83"
   HELM_UNITTEST_IMAGE: "helmunittest/helm-unittest:4.2.3-1.1.2@sha256:e9909f7bc32be541c5ed2f3303badbb2633ffa926566aeac386c946288164d2d"
   KUBECONFORM_IMAGE: "ghcr.io/yannh/kubeconform:v0.8.0-alpine@sha256:6b90a5f23d846140ce0194fe050b1995e546eba938f3a6bf10c039dd5e24588f"

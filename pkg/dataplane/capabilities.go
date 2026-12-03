@@ -27,6 +27,7 @@ type Capabilities struct {
 	SupportsSslCrlFiles    bool // CRL files (3.2+)
 
 	// Configuration capabilities
+	SupportsJWTVerifyCert    bool // accepts a public-key file (3.5+)
 	SupportsHTTP2            bool // HTTP/2 (3.0+)
 	SupportsQUIC             bool // QUIC/HTTP3 (3.0+)
 	SupportsQUICInitialRules bool // quic-initial rules (3.1+)
@@ -75,6 +76,7 @@ func CapabilitiesFromVersion(v *Version) Capabilities {
 		SupportsSslCrlFiles:    isV32OrLater,
 
 		// Configuration capabilities
+		SupportsJWTVerifyCert:    v.Major > 3 || (v.Major == 3 && v.Minor >= 5),
 		SupportsHTTP2:            v.Major >= 3,
 		SupportsQUIC:             v.Major >= 3,
 		SupportsQUICInitialRules: isV31OrLater,

@@ -115,7 +115,10 @@ class ToolchainSelectionTests(unittest.TestCase):
         recorder.reset_mock()
         publish(self.inventory, run=recorder, output=Mock(side_effect=lambda command, **kwargs: (
             self.current if command[0] == "bash" else self.image(self.current))))
-        self.assertFalse([call for call in recorder.call_args_list if "push" in call.args[0]])
+        pushed = [call.args[0][-1] for call in recorder.call_args_list if "push" in call.args[0]]
+        expected = [selection(self.inventory, ref, self.current)["published"]
+                    for ref, entry in self.inventory["images"].items() if entry["build_input_hash"] != self.current]
+        self.assertCountEqual(pushed, expected)
 
     def test_canonical_container_jobs_all_have_recorded_build_inputs(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci-speed-proof.yml").read_text())

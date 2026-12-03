@@ -127,7 +127,7 @@ func matchBatch(raw string, cmds []Command) []CommandResult {
 		case cmd.Expect == "":
 			results[i] = matchQuiet(segments, &seg, cmds[i+1:])
 		default:
-			results[i] = matchAnchor(segments, &seg, cmd.Expect)
+			results[i] = matchAnchor(segments, &seg, cmd)
 		}
 		if results[i].Err == nil {
 			continue
@@ -140,7 +140,12 @@ func matchBatch(raw string, cmds []Command) []CommandResult {
 	return results
 }
 
-func matchAnchor(segments []string, seg *int, expect string) CommandResult {
+func (c Command) matches(out string) bool {
+	lower := strings.ToLower(out)
+	return strings.Contains(lower, strings.ToLower(c.Expect)) || (c.Alternate != "" && strings.Contains(lower, strings.ToLower(c.Alternate)))
+}
+
+func matchAnchor(segments []string, seg *int, cmd Command) CommandResult {
 	if *seg >= len(segments) {
 		return CommandResult{Err: ErrUnreadableResponse}
 	}
@@ -149,7 +154,7 @@ func matchAnchor(segments []string, seg *int, expect string) CommandResult {
 	if err := classify(out); err != nil {
 		return CommandResult{Output: out, Err: err}
 	}
-	if !strings.Contains(strings.ToLower(out), strings.ToLower(expect)) {
+	if !cmd.matches(out) {
 		return CommandResult{Output: out, Err: ErrUnreadableResponse}
 	}
 	return CommandResult{Output: out}
@@ -189,7 +194,7 @@ func isNextAnchor(seg string, rest []Command) bool {
 		if c.Expect == "" {
 			continue
 		}
-		return strings.Contains(strings.ToLower(seg), strings.ToLower(c.Expect))
+		return c.matches(seg)
 	}
 	return false
 }

@@ -59,6 +59,21 @@ func TestFleetCapabilities_LowestVersionWins(t *testing.T) {
 	assert.Equal(t, "fleet_capabilities_changed", trigger.Reason)
 }
 
+func TestPublicKeyJWTVerifierFollowsRolloutAndRollback(t *testing.T) {
+	bus := testutil.NewTestBus()
+	bus.Start()
+	scheduler := newDeploymentScheduler(bus, testutil.NewTestLogger(), 0, 30*time.Second)
+	sink := &recordingPlanSink{}
+	scheduler.capabilities = sink
+	scheduler.publishFleetCapabilities(fleetOf("3.4.8", "3.5.0"))
+	scheduler.publishFleetCapabilities(fleetOf("3.5.0", "3.5.0"))
+	scheduler.publishFleetCapabilities(fleetOf("3.5.0", "3.4.8"))
+	require.Len(t, sink.capabilities, 3)
+	assert.False(t, sink.capabilities[0].SupportsJWTVerifyCert)
+	assert.True(t, sink.capabilities[1].SupportsJWTVerifyCert)
+	assert.False(t, sink.capabilities[2].SupportsJWTVerifyCert)
+}
+
 // An unchanged fleet must not re-render: the capability set is the same, and a
 // reconcile per discovery pass would be a render per drift tick.
 func TestFleetCapabilities_UnchangedFleetSaysNothing(t *testing.T) {

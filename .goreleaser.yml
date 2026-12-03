@@ -145,6 +145,25 @@ dockers_v2:
       - "--target=runtime"
       - "--build-context=binary=."
 
+  # HAProxy 3.5
+  - id: haproxy35
+    ids: [controller]
+    dockerfile: Dockerfile
+    extra_files: [charts/haptic]
+    images:
+      - "ghcr.io/haproxy-haptic/haptic"
+    tags:
+      - "{{ .Version }}-haproxy3.5"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+      - linux/arm/v7
+    build_args:
+      HAPROXY_IMAGE: "{{ .Env.HAPROXY_IMAGE_35 }}"
+    flags:
+      - "--target=runtime"
+      - "--build-context=binary=."
+
   - id: varnish
     ids: [controller]
     dockerfile: Dockerfile.varnish

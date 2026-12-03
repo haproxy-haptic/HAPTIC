@@ -34,7 +34,7 @@ validationTests:
       - {type: contains, target: map:haptic-jwt-routes.map, pattern: 'default/jwks RS256 [0-9a-f]+ jwks'}
       - {type: contains, target: map:haptic-jwks.map, pattern: '[0-9a-f]+\.6f6c64 haptic-jwks-[0-9a-f]+\.pem'}
       - {type: contains, target: map:haptic-jwks.map, pattern: '[0-9a-f]+\.6e6577 haptic-jwks-[0-9a-f]+\.pem'}
-      - {type: contains, target: haproxy.cfg, pattern: 'jwt_verify\(RS256,"[^" ]*haptic-jwks-[0-9a-f]+\.pem"\)'}
+      - {type: contains, target: haproxy.cfg, pattern: 'jwt_verify(_cert)?\(RS256,"[^" ]*haptic-jwks-[0-9a-f]+\.pem"\)'}
       - {type: contains, target: haproxy.cfg, pattern: 'deny deny_status 401 if .*jwt_state.*jwks.*jwt_selected_key.*found'}
   test-haptic-jwks-pending:
     extraContext:

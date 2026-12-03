@@ -158,6 +158,8 @@ const (
 	OpBackendPublish       = "backend_publish"    // Backend
 	OpBackendUnpublish     = "backend_unpublish"  // Backend
 	OpBackendDel           = "backend_del"        // Backend
+	OpBackendPurge         = "backend_purge"      // Backend, including its servers
+	OpServerPurge          = "server_purge"       // Backend, Server
 	OpBackendWaitRemovable = "wait_be_removable"  // Backend, TimeoutMs
 	OpServerAdd            = "server_add"         // Backend, Server, Address, Port, Keywords
 	OpServerEnable         = "server_enable"      // Backend, Server, Health

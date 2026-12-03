@@ -17,9 +17,12 @@
 package agent
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -214,9 +217,12 @@ func TestServerOpsRunAtRuntime(t *testing.T) {
 		{Kind: api.OpServerWaitRemovable, Backend: "be-1", Server: "srv2", TimeoutMs: 3000},
 		{Kind: api.OpServerDel, Backend: "be-1", Server: "srv2"},
 	}
+	if nativePurge() {
+		removed.Ops = []api.Op{{Kind: api.OpServerPurge, Backend: "be-1", Server: "srv2"}}
+	}
 	result = s.apply(removed, nil)
 	require.True(t, result.OK, "the delete sequence was rejected: %+v", result.Error)
-	waitFor(t, "the deferred server delete", time.Second, func() error {
+	waitFor(t, "server removal", time.Second, func() error {
 		state, err := e.client.State(t.Context(), api.StateRead{})
 		if err != nil {
 			return err
@@ -339,6 +345,119 @@ func TestDynamicBackendLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, state.PendingDeletes.Servers)
 	assert.Empty(t, state.PendingDeletes.Backends)
+}
+
+func nativePurge() bool {
+	major, minor, ok := api.ParseSeries(haproxyVersion())
+	return ok && (major > 3 || major == 3 && minor >= 5)
+}
+
+func TestNativePurgeDrainsBeforeNameReuse(t *testing.T) {
+	if !nativePurge() {
+		t.Skip("background deletion requires HAProxy 3.5")
+	}
+	e := newEnv(t)
+	s := newSession(e)
+	config := strings.Replace(renderedConfig, "    bind *:9000", "    bind *:9000\n    http-request wait-for-body time 15s at-least 2 if { path /hold }", 1)
+	config = strings.Replace(config, "    timeout server 30s", "    timeout server 30s\n    default-server no-check weight 17 maxconn 31", 1)
+	s.set(configPath, config)
+	require.True(t, s.apply(s.next(api.ModeReload), s.allParts()).OK)
+	worker := e.workerPID()
+	const host = "purge.example"
+	const backend = "draining"
+	added := []api.Op{
+		{Kind: api.OpBackendAdd, Backend: backend, Profile: defaultsProfile, Mode: "http"},
+		{Kind: api.OpServerAdd, Backend: backend, Server: "endpoint", Address: "127.0.0.1", Port: upstreamPort,
+			Keywords: []api.KeywordArg{{Name: "from", Args: []string{"be:"}}}},
+		{Kind: api.OpServerEnable, Backend: backend, Server: "endpoint"},
+		{Kind: api.OpBackendPublish, Backend: backend},
+		{Kind: api.OpMapAdd, Path: hostMapPath, Key: host, Value: backend},
+	}
+	apply := func(ops []api.Op, mapped string) {
+		t.Helper()
+		s.set(hostMapPath, hostMapContent+host+" "+mapped+"\n")
+		m := s.next(api.ModeAuto)
+		m.Ops = ops
+		result := s.apply(m, s.allParts())
+		require.True(t, result.OK)
+		require.Equal(t, api.ResultRuntime, result.Mode, "%+v", result.OpResults)
+	}
+	apply(added, backend)
+	row, ok := e.statRow(backend, "endpoint")
+	require.True(t, ok)
+	assert.Equal(t, "17", row["weight"])
+	assert.Equal(t, "31", row["slim"])
+
+	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(e.httpURL(""), "http://"), time.Second)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(15*time.Second)))
+	_, err = fmt.Fprintf(conn, "POST /hold HTTP/1.1\r\nHost: %s\r\nContent-Length: 2\r\nConnection: close\r\n\r\na", host)
+	require.NoError(t, err)
+	waitFor(t, "the request to reach the endpoint", 5*time.Second, func() error {
+		row, _ := e.statRow(backend, "endpoint")
+		if row["scur"] != "1" {
+			return errors.New("request has not reached the endpoint")
+		}
+		return nil
+	})
+	apply([]api.Op{
+		{Kind: api.OpMapSet, Path: hostMapPath, Key: host, Value: "be-2"},
+		{Kind: api.OpBackendUnpublish, Backend: backend},
+		{Kind: api.OpBackendPurge, Backend: backend},
+	}, "be-2")
+	status, _, body := e.requestWithHost(host, "/")
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, "be-2", body)
+	_, err = io.WriteString(conn, "b")
+	require.NoError(t, err)
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	content, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	require.Equal(t, "upstream-ok", string(content))
+	added[len(added)-1].Kind = api.OpMapSet
+	apply(added, backend)
+	require.Equal(t, worker, e.workerPID())
+}
+
+func TestNativePurgeAboveLegacyQueueLimits(t *testing.T) {
+	if !nativePurge() {
+		t.Skip("background deletion requires HAProxy 3.5")
+	}
+	e, s := converged(t)
+	worker := e.workerPID()
+	const objects = (api.MaxPendingServerDeletes + 1) + (api.MaxPendingBackendDeletes + 1)
+	adds := make([]api.Op, 0, objects)
+	removals := make([]api.Op, 0, objects)
+	for i := range api.MaxPendingServerDeletes + 1 {
+		name := "extra-" + strconv.Itoa(i)
+		adds = append(adds, api.Op{Kind: api.OpServerAdd, Backend: "be-1", Server: name, Address: "127.0.0.1", Port: upstreamPort})
+		removals = append(removals, api.Op{Kind: api.OpServerPurge, Backend: "be-1", Server: name})
+	}
+	for i := range api.MaxPendingBackendDeletes + 1 {
+		name := "bulk-" + strconv.Itoa(i)
+		adds = append(adds, api.Op{Kind: api.OpBackendAdd, Backend: name, Profile: defaultsProfile, Mode: "http"})
+		removals = append(removals, api.Op{Kind: api.OpBackendPurge, Backend: name})
+	}
+	for _, ops := range [][]api.Op{adds, removals} {
+		m := s.next(api.ModeAuto)
+		m.Ops, m.OpBatches = ops[:api.MaxOpsPerApply], [][]api.Op{ops[api.MaxOpsPerApply:]}
+		result, elapsed := s.timedApply(m, nil)
+		require.True(t, result.OK)
+		require.Equal(t, api.ResultRuntime, result.Mode, "%+v", failedOpResult(result.OpResults))
+		s.absorb(result)
+		t.Logf("%d operations took %s", len(ops), elapsed)
+	}
+	state, err := e.client.State(t.Context(), api.StateRead{})
+	require.NoError(t, err)
+	assert.Empty(t, state.PendingDeletes.Servers)
+	assert.Empty(t, state.PendingDeletes.Backends)
+	stats := e.worker("show stat")
+	assert.NotContains(t, stats, "be-1,extra-")
+	assert.NotContains(t, stats, "bulk-")
+	assert.Equal(t, worker, e.workerPID())
 }
 
 func TestBackendDeletionWithSaturatedHAProxyMessages(t *testing.T) {
@@ -487,7 +606,11 @@ func TestNameCollisionFallsBackToReload(t *testing.T) {
 	failed := failedOpResult(result.OpResults)
 	require.NotNil(t, failed, "the ACK carried no failed op result:\n%+v", result.OpResults)
 	assert.Equal(t, api.OpBackendAdd, failed.Kind)
-	assert.Contains(t, strings.ToLower(failed.Output), "already used by other proxy")
+	expected := "already used by other proxy"
+	if nativePurge() {
+		expected = "backend not scheduled for purge"
+	}
+	assert.Contains(t, strings.ToLower(failed.Output), expected)
 
 	// The fallback reloads the desired set: the worker is re-executed.
 	waitFor(t, "the fallback reload", convergeBudget, func() error {

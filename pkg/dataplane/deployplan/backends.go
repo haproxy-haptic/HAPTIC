@@ -106,6 +106,16 @@ func (b *builder) backendRemoved(be *renderplan.Backend) {
 		b.failf("backend %s removed: %s", be.Name, shapeReason(be))
 	case !b.caps.DynamicBackends:
 		b.failf("backend %s removed: this HAProxy has no del backend", be.Name)
+	case b.caps.PurgeBackends:
+		for i := range be.Servers {
+			if be.Servers[i].Template > 0 {
+				b.failf("backend %s: %s", be.Name, errServerTemplate)
+				return
+			}
+		}
+		b.push(groupBackendUnpublish, api.Op{Kind: api.OpBackendUnpublish, Backend: be.Name})
+		b.push(groupBackendDel, api.Op{Kind: api.OpBackendPurge, Backend: be.Name})
+		b.deletedByOps[be.Name] = true
 	case b.pendingBackendDeletes >= api.MaxPendingBackendDeletes:
 		b.failf("backend %s removed: %d backend deletes already pending", be.Name, b.pendingBackendDeletes)
 	default:

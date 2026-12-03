@@ -64,11 +64,10 @@ func (c *composer) addServer(be *renderplan.Backend, srv *renderplan.Server) (op
 	if reason := endpointReason(srv.Address, srv.Port); reason != "" {
 		return nil, reason
 	}
-	keywords := mergeKeywords(be.DefaultServer, srv.Extra)
-	if bad := c.ineligibleKeyword(keywords); bad != "" {
-		return nil, fmt.Sprintf("keyword %s cannot be set on a dynamic server", bad)
+	keywords, health, reason := c.serverAddKeywords(be, srv)
+	if reason != "" {
+		return nil, reason
 	}
-	keywords = c.withRuntimeKeywords(keywords, srv)
 	add := api.Op{
 		Kind:     api.OpServerAdd,
 		Backend:  be.Name,
@@ -85,7 +84,7 @@ func (c *composer) addServer(be *renderplan.Backend, srv *renderplan.Server) (op
 		Kind:    api.OpServerEnable,
 		Backend: be.Name,
 		Server:  srv.Name,
-		Health:  hasKeyword(keywords, keywordCheck),
+		Health:  health,
 	}}, ""
 }
 
@@ -160,10 +159,12 @@ func (c *composer) removeServer(backend string, srv *renderplan.Server) (ops []a
 		return nil, "this HAProxy has no del server"
 	case srv.Template > 0:
 		return nil, errServerTemplate
-	case c.pendingServerDeletes >= api.MaxPendingServerDeletes:
-		return nil, fmt.Sprintf("%d server deletes already pending", c.pendingServerDeletes)
 	case !api.SafeToken(srv.Name):
 		return nil, "the name is not a safe runtime token"
+	case c.caps.PurgeServers:
+		return []api.Op{{Kind: api.OpServerPurge, Backend: backend, Server: srv.Name}}, ""
+	case c.pendingServerDeletes >= api.MaxPendingServerDeletes:
+		return nil, fmt.Sprintf("%d server deletes already pending", c.pendingServerDeletes)
 	}
 	c.pendingServerDeletes++
 	return []api.Op{
@@ -173,18 +174,14 @@ func (c *composer) removeServer(backend string, srv *renderplan.Server) (ops []a
 	}, ""
 }
 
-// withRuntimeKeywords adds what the record expresses outside the keyword list:
-// the server's weight and GUID and, where HAProxy takes it, an immediately
-// usable server. add server inherits no default-server, so a nil weight leaves
-// HAProxy's default of 1; a weight of 0 is a real weight that must be emitted.
-func (c *composer) withRuntimeKeywords(keywords []api.KeywordArg, srv *renderplan.Server) []api.KeywordArg {
+func withRuntimeKeywords(keywords []api.KeywordArg, srv *renderplan.Server, initializeHealth bool) []api.KeywordArg {
 	if srv.Weight != nil && !hasKeyword(keywords, keywordWeight) {
 		keywords = append(keywords, api.KeywordArg{Name: keywordWeight, Args: []string{strconv.Itoa(*srv.Weight)}})
 	}
 	if srv.GUID != "" && !hasKeyword(keywords, keywordGUID) {
 		keywords = append(keywords, api.KeywordArg{Name: keywordGUID, Args: []string{srv.GUID}})
 	}
-	if c.caps.ServerInitState && hasKeyword(keywords, keywordCheck) && !hasKeyword(keywords, keywordInitState) {
+	if initializeHealth {
 		keywords = append(keywords, api.KeywordArg{Name: keywordInitState, Args: []string{"up"}})
 	}
 	return keywords

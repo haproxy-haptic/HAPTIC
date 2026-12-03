@@ -368,6 +368,34 @@ func TestDiffServerAddedMergesDefaultServer(t *testing.T) {
 		{Name: "maxconn", Args: []string{"50"}},
 		{Name: "init-state", Args: []string{"up"}},
 	}, got.Ops[0].Keywords)
+
+	baseline := on34(basePlan(withBackend(before)))
+	baseline.Caps = deployplan.CapsFor("3.5.0", []string{api.OpServerAdd, api.OpServerEnable})
+	got = deployplan.Diff(basePlan(withBackend(after)), baseline)
+	require.Equal(t, deployplan.VerdictRuntime, got.Verdict, got.Reasons)
+	require.Len(t, got.Ops, 2)
+	assert.Equal(t, []api.KeywordArg{
+		{Name: "from", Args: []string{"be:"}},
+		{Name: "maxconn", Args: []string{"50"}},
+		{Name: "init-state", Args: []string{"up"}},
+	}, got.Ops[0].Keywords)
+	assert.True(t, got.Ops[1].Health)
+}
+
+func TestServerInheritsNoCheckOn35(t *testing.T) {
+	before := dynBackend("be-a")
+	before.DefaultServer = []renderplan.KeywordArg{{Name: "no-check"}}
+	after := dynBackend("be-a", srv("new", "10.0.0.2", 8080))
+	after.DefaultServer = before.DefaultServer
+	base := on34(basePlan(withBackend(before)))
+	next := basePlan(withBackend(after))
+	require.Equal(t, deployplan.VerdictReload, deployplan.Diff(next, base).Verdict)
+	base.Caps = deployplan.CapsFor("3.5.0", deployplan.ComposedOps())
+	got := deployplan.Diff(next, base)
+	require.Equal(t, deployplan.VerdictRuntime, got.Verdict, got.Reasons)
+	require.Len(t, got.Ops, 2)
+	assert.Equal(t, []api.KeywordArg{{Name: "from", Args: []string{"be:"}}}, got.Ops[0].Keywords)
+	assert.False(t, got.Ops[1].Health)
 }
 
 // TestDiffServerAddedCarriesWeight guards weighted routing: an add server must
@@ -452,6 +480,27 @@ func TestDiffBackendDeletesCrossTheCapMidDiff(t *testing.T) {
 
 	require.Equal(t, deployplan.VerdictReload, got.Verdict)
 	reasonsContain(t, got.Reasons, "100 backend deletes already pending")
+}
+
+func TestNativePurgeIgnoresLegacyQueueLimits(t *testing.T) {
+	keep := srv("keep", "10.0.0.1", 8080)
+	remove := srv("remove", "10.0.0.2", 8080)
+	base := on34(basePlan(withBackend(dynBackend("be-a", keep, remove)), withBackend(dynBackend("be-b", remove))))
+	base.PendingBackendDeletes = api.MaxPendingBackendDeletes
+	base.PendingServerDeletes = api.MaxPendingServerDeletes
+	base.Caps = deployplan.CapsFor("3.5.0", deployplan.ComposedOps())
+	next := basePlan(withBackend(dynBackend("be-a", keep)))
+	got := deployplan.Diff(next, base)
+	require.Equal(t, deployplan.VerdictRuntime, got.Verdict, got.Reasons)
+	assert.Equal(t, []string{api.OpBackendUnpublish, api.OpServerPurge, api.OpBackendPurge}, kinds(got.Ops))
+	assert.Equal(t, "be-a", got.Ops[1].Backend)
+	assert.Equal(t, "remove", got.Ops[1].Server)
+	assert.Equal(t, "be-b", got.Ops[2].Backend)
+
+	base.Caps = deployplan.CapsFor("3.5.0", []string{api.OpServerDel, api.OpBackendDel})
+	got = deployplan.Diff(next, base)
+	require.Equal(t, deployplan.VerdictReload, got.Verdict)
+	reasonsContain(t, got.Reasons, "already pending")
 }
 
 func TestDiffServerNameMustBeASafeToken(t *testing.T) {

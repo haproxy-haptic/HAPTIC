@@ -64,7 +64,11 @@ func (c *Client) openWorker(ctx context.Context, worker api.HAProxyInfo) (*worke
 }
 
 func (s *workerSession) identify(worker api.HAProxyInfo) error {
-	for _, command := range []string{"prompt", "set severity-output number", experimentalPrefix} {
+	setup := []string{"prompt", "set severity-output number"}
+	if !stableBackendCLI(worker.Version) {
+		setup = append(setup, experimentalPrefix)
+	}
+	for _, command := range setup {
 		raw, err := s.execute(command)
 		if err != nil {
 			return err

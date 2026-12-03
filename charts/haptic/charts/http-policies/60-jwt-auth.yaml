@@ -52,12 +52,14 @@ templateSnippets:
       http-request set-var(txn.haptic_jwt_alg) http_auth_bearer,jwt_header_query('$.alg') if { var(txn.jwt_state) -m str ok }
       http-request set-var(txn.denied_by) str(jwt_algorithm) if { var(txn.jwt_state) -m str ok } !{ var(txn.haptic_jwt_alg),strcmp(txn.jwt_alg) -m int 0 }
       {{- Refusal(`deny deny_status 401`, `{ var(txn.jwt_state) -m str ok } !{ var(txn.haptic_jwt_alg),strcmp(txn.jwt_alg) -m int 0 }`) }}
+      {%- var verify = "jwt_verify" %}
+      {%- if capabilities["supports_jwt_verify_cert"] == true %}{% verify = "jwt_verify_cert" %}{% end %}
       {%- for _, k := range sort_strings(keys) %}
         {%- var pair = split(tostring(k), "|") %}
         {%- var pemPath, pe = pathResolver.GetPath(pair[1], "file") %}
         {%- if pe != nil %}{{ fail(tostring(pe)) }}{% end %}
-      http-request set-var(txn.denied_by) str(jwt_signature) if { var(txn.jwt_state) -m str ok } { var(txn.jwt_alg) -m str {{ pair[0] }} } { var(txn.jwt_key) -m str {{ pair[1] }} } !{ http_auth_bearer,jwt_verify({{ pair[0] }},"{{ pemPath }}") -m int 1 }
-      {{- Refusal(`deny deny_status 401`, `{ var(txn.jwt_state) -m str ok } { var(txn.jwt_alg) -m str ` + tostring(pair[0]) + ` } { var(txn.jwt_key) -m str ` + tostring(pair[1]) + ` } !{ http_auth_bearer,jwt_verify(` + tostring(pair[0]) + `,"` + tostring(pemPath) + `") -m int 1 }`) }}
+      http-request set-var(txn.denied_by) str(jwt_signature) if { var(txn.jwt_state) -m str ok } { var(txn.jwt_alg) -m str {{ pair[0] }} } { var(txn.jwt_key) -m str {{ pair[1] }} } !{ http_auth_bearer,{{ verify }}({{ pair[0] }},"{{ pemPath }}") -m int 1 }
+      {{- Refusal(`deny deny_status 401`, `{ var(txn.jwt_state) -m str ok } { var(txn.jwt_alg) -m str ` + tostring(pair[0]) + ` } { var(txn.jwt_key) -m str ` + tostring(pair[1]) + ` } !{ http_auth_bearer,` + verify + `(` + tostring(pair[0]) + `,"` + tostring(pemPath) + `") -m int 1 }`) }}
       {%- end %}
       http-request set-var(txn.haptic_jwt_now) date() if { var(txn.jwt_state) -m str ok }
       http-request set-var(txn.haptic_jwt_exp) http_auth_bearer,jwt_payload_query('$.exp','int') if { var(txn.jwt_state) -m str ok }

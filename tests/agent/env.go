@@ -100,7 +100,7 @@ func (e *env) createVolumes() {
 // seedBootstrap writes the bootstrap config and the directory skeleton the
 // haproxy container's start script creates in the chart.
 func (e *env) seedBootstrap() {
-	script := "set -e; mkdir -p " + baseDir + "/maps " + baseDir + "/ssl " + baseDir + "/general; cat > " + baseDir + "/" + configPath
+	script := "set -e; mkdir -p " + baseDir + "/maps " + baseDir + "/ssl " + baseDir + "/general; cat > " + baseDir + "/" + configPath + "; chown -R 99:99 " + baseDir + "/."
 	mustDockerInput(e.t, bootstrapConfig, append(e.runArgs("--rm", "-i"),
 		"--entrypoint", "sh", e.image, "-c", script)...)
 }
@@ -116,7 +116,7 @@ func (e *env) runArgs(extra ...string) []string {
 }
 
 func (e *env) startHAProxy() {
-	mustDocker(e.t, append(e.runArgs("-d", "--name", e.haproxy,
+	mustDocker(e.t, append(e.runArgs("-d", "--user", "99:99", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--name", e.haproxy,
 		"-p", publishAddress()+"::"+strconv.Itoa(statsPort),
 		"-p", publishAddress()+"::"+strconv.Itoa(httpPort),
 		"-p", publishAddress()+"::"+strconv.Itoa(httpsPort)),
@@ -142,7 +142,7 @@ func (e *env) waitForWorker() {
 }
 
 func (e *env) startAgent() {
-	mustDocker(e.t, append(e.runArgs("-d", "--name", e.agent,
+	mustDocker(e.t, append(e.runArgs("-d", "--user", "99:99", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--name", e.agent,
 		"-p", publishAddress()+"::"+strconv.Itoa(agentPort),
 		"-p", publishAddress()+"::"+strconv.Itoa(metricsPort),
 		"-e", "DATAPLANE_USERNAME="+agentUsername,
