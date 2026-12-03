@@ -75,7 +75,7 @@ class ReleaseImageTests(unittest.TestCase):
             return self.raw() if args[0] == "docker" else b"verified"
 
         identity = "https://github.com/owner/repo/.github/workflows/release.yml@refs/tags/v1.2.3"
-        series = ["3.0", "3.2", "3.3", "3.4"]
+        series = ["3.0", "3.2", "3.3", "3.4", "3.5"]
         result = resolve_images("ghcr.io/owner/haptic", "1.2.3", series, identity, run)
         digest = index_digest(self.raw())
         self.assertEqual(result, {"version": "1.2.3", "digests": dict.fromkeys(series, digest)})
@@ -109,7 +109,7 @@ class ReleaseImageTests(unittest.TestCase):
             shutil.copytree(root / "charts/haptic", chart)
             metadata = {"version": (root / "VERSION").read_text().strip(),
                         "digests": {series: "sha256:" + str(i) * 64
-                                    for i, series in enumerate(("3.0", "3.2", "3.3", "3.4"))}}
+                                    for i, series in enumerate(("3.0", "3.2", "3.3", "3.4", "3.5"))}}
             (chart / "release-images.json").write_text(json.dumps(metadata) + "\n")
             subprocess.run(["helm", "package", str(chart), "--destination", str(directory)],
                            check=True, capture_output=True)

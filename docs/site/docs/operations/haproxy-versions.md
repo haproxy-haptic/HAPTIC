@@ -23,6 +23,7 @@ change both; use `haproxy.image.tag` only to pin a patch within that series.
 | 3.2 | Supported (LTS) | `haproxytech/haproxy-debian:3.2.x` | `...:3.2r1` |
 | 3.3 | Supported (non-LTS) | `haproxytech/haproxy-debian:3.3.x` | — |
 | 3.4 | Supported (LTS, default) | `haproxytech/haproxy-debian:3.4.x` | — |
+| 3.5 | Supported (non-LTS) | `haproxytech/haproxy-debian:3.5.x` | — |
 
 The chart rejects any other `haproxyVersion`. HAProxy's even-numbered series (3.0, 3.2, 3.4) are LTS with about five years of support; odd-numbered series such as 3.3 get a shorter maintenance window. This chart defaults to 3.4. HAPTIC 0.6 removed HAProxy 3.1, which no longer receives upstream fixes; see [Upgrading to 0.6](../upgrade-notes.md#upgrading-to-06) to move off it. Check [HAProxy's maintenance table](https://www.haproxy.org/) when choosing a series.
 
@@ -40,6 +41,9 @@ Most chart features work on every supported series. A few require a minimum HAPr
 | Runtime server creation (`add server`) | 3.0 | Not applicable — all supported series provide it |
 | Initial health state on runtime server creation (`init-state`) | 3.1 | HAPTIC omits `init-state`; health checks establish readiness |
 | Reload-free route adds and removals (`add backend` / `del backend`) | 3.4 | Routes still work, but adding or removing one reloads the pod |
+| Background server and backend removal | 3.5 | The agent queues deletions and can close sessions after its drain wait expires. |
+| Inherit server defaults during runtime creation | 3.5 | The controller expands shared server keywords in each add command. |
+| Dedicated public-key JWT verifier | 3.5 | The bundled policy uses `jwt_verify` with its configured algorithm and key. |
 | [Shared-memory stats persistence](../libraries/base.md#shared-memory-stats-haproxy-33) (`shm-stats-file`) | 3.3 | Silently omitted; stats counters reset on every reload |
 
 Runtime server creation works on every supported series. Runtime backend creation requires 3.4 and an eligible backend shape; see [Reload-free routing](../libraries/reload-free.md).
@@ -47,14 +51,49 @@ Runtime server creation works on every supported series. Runtime backend creatio
 ## Selecting a version
 
 Set `haproxyVersion` in your [complete Helm values file](../deploying-with-helm.md#change-settings).
-For example, to select the 3.2 series:
+For example, to select the 3.5 series:
 
 ```yaml
-haproxyVersion: "3.2"
+haproxyVersion: "3.5"
 ```
 
 Use these values when installing HAPTIC. For an existing release, follow
 [upgrading to a new series](#upgrading-to-a-new-series) below.
+
+### Upgrading from 3.4 to 3.5
+
+Set `haproxyVersion: "3.5"` and upgrade the chart with your existing values.
+During the rollout, each 3.5 pod uses background deletion once its agent
+reports support for the purge commands. The JWT policy
+switches to `jwt_verify_cert` once the last older pod has left the fleet.
+
+See the [HAProxy 3.5 release announcement](https://www.haproxy.com/blog/announcing-haproxy-3-5) for upstream changes.
+
+Review custom templates that select HTTP parser exceptions or set QUIC tuning.
+HAProxy 3.5 chooses its default HTTP hardening profile from the peer address.
+An ingress behind a load balancer can see a private peer address even for
+public traffic. Select an explicit profile on that listener when your policy
+depends on the trust boundary. Changes made directly with `set http-hardening`
+last until the worker reloads. Put the desired policy in the template.
+
+HAProxy 3.5 attempts filesystem isolation where its startup privileges allow it.
+If you mount custom Unix sockets or issuer files, verify access from the
+HAProxy container after startup and reload. The internal HTTP client now
+uses the configured server TLS defaults for automated certificate issuance
+and revocation checks. For client mTLS,
+`do-ocsp-request` contacts the responder from the client certificate and
+returns a status to the request rules. Enforcing revocation requires issuer
+trust, responder connectivity and an explicit decision for unavailable
+responses. The bundled certificate stapling setting covers server certificates.
+
+The Community image also picks up low-latency forwarding for
+`text/event-stream` and TCP retry for truncated DNS answers. The DNS change
+applies to backends resolved by HAProxy. HAPTIC reads ordinary Service
+endpoints from EndpointSlices.
+
+See the [HAProxy 3.5 release announcement](https://www.haproxy.com/blog/announcing-haproxy-3-5)
+and the [3.5 configuration manual](https://docs.haproxy.org/3.5/configuration.html)
+for custom template changes.
 
 ## Patch version pinning
 

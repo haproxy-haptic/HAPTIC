@@ -47,7 +47,8 @@ type Command struct {
 	// Expect is the substring HAProxy answers on success, matched
 	// case-insensitively. Empty means success is any response that is not an
 	// error.
-	Expect string
+	Expect    string
+	Alternate string
 	// Capture marks the command whose response carries the map version the rest
 	// of the program substitutes into VersionPlaceholder.
 	Capture bool
@@ -63,6 +64,8 @@ type Command struct {
 // to run when one of its commands fails. An open `set ssl cert` transaction
 // wedges that certificate until a reload, so the abort is not optional.
 type Program struct {
+	backend  string
+	server   string
 	Kind     string
 	Commands []Command
 	Abort    []Command
@@ -92,7 +95,7 @@ func Compile(op *api.Op, content Content) (Program, error) {
 			return Program{}, fmt.Errorf("op %s: %w", op.Kind, err)
 		}
 	}
-	return Program{Kind: op.Kind, Commands: cmds, Abort: abort}, nil
+	return Program{Kind: op.Kind, Commands: cmds, Abort: abort, backend: op.Backend, server: op.Server}, nil
 }
 
 // Content supplies the on-disk bytes of a manifest path for the ops that push
@@ -105,6 +108,8 @@ type compiler func(*api.Op, Content) (cmds, abort []Command, err error)
 // knows HAProxy command strings.
 var compilers = map[string]compiler{
 	api.OpBackendAdd:           compileBackendAdd,
+	api.OpBackendPurge:         compilePurgeBackend,
+	api.OpServerPurge:          compilePurgeServer,
 	api.OpBackendPublish:       compileBackendVerb("publish backend", "Backend published"),
 	api.OpBackendUnpublish:     compileBackendVerb("unpublish backend", ""),
 	api.OpBackendDel:           compileBackendVerb("del backend", "Backend deleted"),
@@ -165,6 +170,24 @@ func compileBackendVerb(verb, expect string) compiler {
 		}
 		return []Command{{Text: verb + " " + op.Backend, Expect: expect}}, nil, nil
 	}
+}
+
+func compilePurgeBackend(op *api.Op, _ Content) (cmds, abort []Command, err error) {
+	if err := validateToken("backend", op.Backend); err != nil {
+		return nil, nil, err
+	}
+	return []Command{
+		{Text: "purge all servers " + op.Backend, Expect: ", 0 skipped."},
+		{Text: "purge backend " + op.Backend, Expect: "Backend deleted.", Alternate: "Backend scheduled for purge."},
+	}, nil, nil
+}
+
+func compilePurgeServer(op *api.Op, _ Content) (cmds, abort []Command, err error) {
+	ref, err := serverRef(op)
+	if err != nil {
+		return nil, nil, err
+	}
+	return []Command{{Text: "purge server " + ref, Expect: "Server deleted.", Alternate: "Server scheduled for purge."}}, nil, nil
 }
 
 func compileServerVerb(verb, expect string) compiler {

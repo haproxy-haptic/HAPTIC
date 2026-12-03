@@ -52,7 +52,7 @@ workflows too.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `controller.replicaCount` | int | `2` | Number of controller replicas (2+ recommended for HA with leader election) |
-| `haproxyVersion` | string | `"3.4"` | HAProxy major.minor series: `3.0`, `3.2`, `3.3`, or `3.4`. Selects the controller release digest or tag suffix and, with `haproxyPatchVersions`, the HAProxy pod image tag |
+| `haproxyVersion` | string | `"3.4"` | HAProxy major.minor series: `3.0`, `3.2`, `3.3`, `3.4`, or `3.5`. Selects the controller release digest or tag suffix and, with `haproxyPatchVersions`, the HAProxy pod image tag |
 | `haproxyPatchVersions` | map | See values.yaml | Tested Community Edition patch versions for each HAProxy series. |
 | `haproxyEnterprisePatchVersions` | map | See values.yaml | Per-`haproxyVersion` enterprise revision pins (for example `"3.2": "3.2r1"`). Used when `haproxy.enterprise.enabled=true` |
 | `controller.image.repository` | string | `ghcr.io/haproxy-haptic/haptic` | Controller image repository |
@@ -452,7 +452,7 @@ HAProxy's built-in Prometheus exporter answers on the `stats` port (`8404`, `/me
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `controller.config.templatingSettings.extraContext.prometheusExporter.excludeMaintServers` | bool | `true` | Omit individual servers in maintenance state using HAProxy's `no-maint` filter. The backend aggregate still counts them. Set `false` if you monitor individual drained servers. Supported on HAProxy 3.0–3.4 |
+| `controller.config.templatingSettings.extraContext.prometheusExporter.excludeMaintServers` | bool | `true` | Omit individual servers in maintenance state using HAProxy's `no-maint` filter. The backend aggregate still counts them. Set `false` if you monitor individual drained servers. Supported on all HAPTIC HAProxy series |
 | `controller.config.templatingSettings.extraContext.prometheusExporter.excludeMetrics` | map | eight exclusions, seven on | Named exclusions with required `enabled` and `families` (exact metric names). Optional `requires` gates an entry on a dotted `extraContext` path. Disable an entry or add a new key without replacing the map. Defaults omit host maxima, redundant check aggregates, and unused cache/backup families; compression metrics remain. When request metrics are enabled, exclusions also remove overlapping HTTP counters and rolling time averages. Per-server HTTP responses and the backend server-state census remain. See [HAProxy data-plane metrics](operations/monitoring.md#haproxy-data-plane-metrics) |
 
 ## Webhook configuration

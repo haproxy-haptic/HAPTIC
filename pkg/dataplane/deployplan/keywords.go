@@ -74,8 +74,35 @@ func algorithm(setting string) string {
 	return name
 }
 
+func (c *composer) serverAddKeywords(be *renderplan.Backend, srv *renderplan.Server) (keywords []api.KeywordArg, health bool, reason string) {
+	effective := mergeKeywords(be.DefaultServer, srv.Extra)
+	keywords = effective
+	inherit := c.caps.ServerDefaults && len(be.DefaultServer) > 0
+	if inherit {
+		defaults := apiKeywords(be.DefaultServer)
+		if !hasKeyword(defaults, keywordCheck) {
+			defaults = slices.DeleteFunc(defaults, func(kw api.KeywordArg) bool {
+				return kw.Name == "no-check" && len(kw.Args) == 0
+			})
+		}
+		if bad := c.ineligibleKeyword(defaults); bad != "" {
+			return nil, false, "keyword " + bad + " cannot be inherited by a dynamic server"
+		}
+		keywords = apiKeywords(srv.Extra)
+	}
+	if bad := c.ineligibleKeyword(keywords); bad != "" {
+		return nil, false, "keyword " + bad + " cannot be set on a dynamic server"
+	}
+	if inherit {
+		keywords = append([]api.KeywordArg{{Name: "from", Args: []string{"be:"}}}, keywords...)
+	}
+	health = hasKeyword(effective, keywordCheck)
+	initializeHealth := c.caps.ServerInitState && health && !hasKeyword(effective, keywordInitState)
+	return withRuntimeKeywords(keywords, srv, initializeHealth), health, ""
+}
+
 // mergeKeywords folds the backend's default-server keywords into the server's
-// own, server level winning, because add server inherits no default-server.
+// own to determine the effective settings. Server-level keywords take precedence.
 func mergeKeywords(defaults, extra []renderplan.KeywordArg) []api.KeywordArg {
 	merged := make([]api.KeywordArg, 0, len(defaults)+len(extra))
 	merged = append(merged, apiKeywords(defaults)...)

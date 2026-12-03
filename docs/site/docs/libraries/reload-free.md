@@ -25,7 +25,7 @@ worker or reloads HAProxy to read the new configuration.
 | Entries in an already loaded routing map | Runtime map commands. |
 | An existing server's address, port, weight, or maintenance state | Runtime server commands. |
 | Certificate or CA contents | Runtime certificate commands, when the loaded configuration supports the update. |
-| A new backend using an already loaded settings profile | Runtime backend commands on HAProxy 3.4; a reload on 3.0–3.3. |
+| A new backend using an already loaded settings profile | Runtime backend commands on HAProxy 3.4 and later; a reload on 3.0–3.3. |
 | A listener, request-processing rule, or new settings profile | Reload. |
 
 For example, changing `shop.example.com` to `store.example.com` in an existing
@@ -208,9 +208,22 @@ which changes HAPTIC can apply at runtime.
 | `body` | Directives that must stay in this section: `stick-table`, `filter`, `use-server`, raw operator injections | Makes the backend structural — create/delete/body change reload |
 
 The bundled libraries put shared server settings in `default-server` and
-backend settings in a named defaults profile. The controller copies those
-server defaults into runtime `add server` commands, which don't inherit them
-from the backend.
+backend settings in a named defaults profile. HAProxy 3.5 copies the running backend's server defaults when HAPTIC sends
+`add server … from be:`. Endpoint-specific overrides follow the inherited
+settings. A loaded profile with `default-server no-check` can therefore serve
+new endpoints without a reload. On older versions the controller expands the
+defaults in each command, and a profile containing `no-check` requires a
+reload to add endpoints.
+
+On 3.5 a removed endpoint enters maintenance immediately. HAProxy completes
+its deletion after existing connections drain. When an entire eligible backend
+disappears, HAPTIC moves routing away, sends `unpublish backend` and requests background
+purge of its servers. If HAProxy reports that any servers are still draining,
+the agent queues the parent backend for deletion on the same worker. This
+releases the backend name only after the servers have released their global identifiers. An
+empty backend can be purged immediately. A subsequent add can wait up to two
+seconds for the same name to become available. If the name stays occupied,
+HAPTIC recovers through the usual reload of the desired configuration.
 
 Keep per-route values in maps when HAProxy can read them at request time.
 Reserve `body` for directives that must appear in the backend itself.

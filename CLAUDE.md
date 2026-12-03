@@ -815,7 +815,7 @@ The source hash covers all `.go` files in `pkg/` and `cmd/`, `go.mod`, `go.sum`,
 
 **Build-time** (what CI builds):
 
-- `versions.env` defines supported versions (`HAPROXY_VERSIONS="3.0 3.2 3.3 3.4"`)
+- `versions.env` defines supported versions (`HAPROXY_VERSIONS="3.0 3.2 3.3 3.4 3.5"`)
 - `Dockerfile` uses `DEFAULT_HAPROXY` for local builds
 - CI builds one controller image per version: `<version>-haproxy3.0` … `<version>-haproxy3.4` (for example `0.2.0-alpha.1-haproxy3.4`)
 

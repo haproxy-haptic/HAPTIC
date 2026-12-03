@@ -18,7 +18,8 @@ validationTests:
           data:
             pubkey.pem: LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUF1NlJodWp4Vi8xSG41dmF5bjA2Wgpubzhid0NIOFdTb05KTGRaWGJIYVBHM1doYnB5WGdVdk1IKzU1dWRiVGVwcVl3dTl5TmlINHNtQVVsNFJsanNGClZvVVE2VnBFK043dmJqM2FZMUdLWnV5MHhrUzM1ZjVLcW9VVGora3JjdEVEVStKSnJnamU3VHZRZEpRT3JGV0kKbnlVdHNhalF2a3RNdjVVSkVyazJuVmQwZTRJci9TWWQ4Y0tOeHdEejY4SDNXOWdnbWZLSm9Xd2xqUGJsUTJCOQpaVWdDNUZlZWpkaS9TYXZBWUNPcGpzSGNlRm80QXlZd25PVDhqMEdVTzF2Uk02M1NMUGdHUk5tclQ0SFFva0tSCi9LZFprRDVDWHZEdFBJZ1RsQTlvR25XdWVIQk5wWlB1SmpibWV5N2IyRS9wWmRhd0pyVjd3U25HL1FQSkoxMlgKd1FJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==
       ingresses:
-        - apiVersion: networking.k8s.io/v1
+        - &jwt-ingress
+          apiVersion: networking.k8s.io/v1
           kind: Ingress
           metadata:
             namespace: default
@@ -72,7 +73,7 @@ validationTests:
       - type: match_order
         target: haproxy.cfg
         patterns:
-          - 'http-request deny deny_status 401 if \{ var\(txn\.jwt_state\) -m str ok \} \{ var\(txn\.jwt_alg\) -m str RS256 \} \{ var\(txn\.jwt_key\) -m str haptic-jwt-default_jwt-keys\.pem \} !\{ http_auth_bearer,jwt_verify\('
+          - 'http-request deny deny_status 401 if \{ var\(txn\.jwt_state\) -m str ok \} \{ var\(txn\.jwt_alg\) -m str RS256 \} \{ var\(txn\.jwt_key\) -m str haptic-jwt-default_jwt-keys\.pem \} !\{ http_auth_bearer,jwt_verify(_cert)?\('
           - 'http-request deny deny_status 401 if \{ var\(txn\.jwt_state\) -m str ok \} \{ var\(txn\.haptic_jwt_nbf\) -m found \}'
           - 'http-request set-var\(txn\.haptic_consumer\) http_auth_bearer,jwt_payload_query\(''\$\.sub''\)'
       - type: contains
@@ -84,7 +85,7 @@ validationTests:
         pattern: 'http-request deny deny_status 401 if \{ var\(txn\.jwt_state\) -m str ok \} !\{ var\(txn\.haptic_jwt_alg\),strcmp\(txn\.jwt_alg\) -m int 0 \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'jwt_verify\(RS256,"[^"]*haptic-jwt-default_jwt-keys\.pem"\) -m int 1'
+        pattern: 'jwt_verify(_cert)?\(RS256,"[^"]*haptic-jwt-default_jwt-keys\.pem"\) -m int 1'
       - type: contains
         target: haproxy.cfg
         pattern: 'jwt_payload_query\(''\$\.iss''\),strcmp\(txn\.jwt_iss\) -m int 0'
@@ -109,6 +110,16 @@ validationTests:
       - {type: contains, target: events, pattern: "JWTSecretMissing"}
       # The chain lives on the frontend; the backend section stays plain (dynamic on 3.4).
       - {type: contains, target: haproxy.cfg, pattern: '(?ms)^backend default_jwt-ingress_svc_echo_80 from haptic-be-\w+$\n[ \t]+guid [^\n]+\n(?:[ \t]+#[^\n]*\n)*[ \t]+server '}
+
+  test-haptic-jwt-public-key-verifier:
+    minHAProxyVersion: "3.5"
+    fixtures:
+      secrets: [*jwt-public-key]
+      ingresses: [*jwt-ingress]
+    assertions:
+      - {type: haproxy_valid}
+      - {type: contains, target: haproxy.cfg, pattern: 'jwt_verify_cert\(RS256,"[^"]*haptic-jwt-default_jwt-keys\.pem"\)'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'jwt_verify\('}
 
   test-haptic-jwt-underscore-claims:
     description: An underscore issuer or audience remains a required claim value.

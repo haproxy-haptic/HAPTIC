@@ -2033,6 +2033,7 @@ func CapabilitiesToMap(caps *dataplane.Capabilities) map[string]any {
 		"supports_ssl_crl_files":   caps.SupportsSslCrlFiles,
 
 		// Configuration capabilities
+		"supports_jwt_verify_cert":    caps.SupportsJWTVerifyCert,
 		"supports_http2":              caps.SupportsHTTP2,
 		"supports_quic":               caps.SupportsQUIC,
 		"supports_quic_initial_rules": caps.SupportsQUICInitialRules,

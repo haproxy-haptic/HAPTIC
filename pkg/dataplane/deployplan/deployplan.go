@@ -84,6 +84,8 @@ var composedOps = []string{
 	api.OpBackendPublish,
 	api.OpBackendUnpublish,
 	api.OpBackendDel,
+	api.OpBackendPurge,
+	api.OpServerPurge,
 	api.OpBackendWaitRemovable,
 	api.OpServerAdd,
 	api.OpServerEnable,

@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/haproxytech/client-native/v6/runtime"
@@ -30,8 +31,7 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
 )
 
-// experimentalPrefix opens every worker session: `add backend`, `publish` and
-// `del backend` are documented experimental and the setting is per connection.
+// HAProxy 3.4 requires experimental mode on each connection for backend commands.
 const experimentalPrefix = "experimental-mode on"
 
 // PayloadTerminator ends a payload block. HAProxy's default terminator is an
@@ -53,12 +53,13 @@ type Config struct {
 
 // Client is the agent's runtime plumbing.
 type Client struct {
-	ctx      context.Context
-	cfg      Config
-	worker   *runtime.SingleRuntime
-	masterRT *runtime.SingleRuntime
-	master   func() (runtime.Runtime, error)
-	logger   *slog.Logger
+	stableBackendCLI atomic.Bool
+	ctx              context.Context
+	cfg              Config
+	worker           *runtime.SingleRuntime
+	masterRT         *runtime.SingleRuntime
+	master           func() (runtime.Runtime, error)
+	logger           *slog.Logger
 }
 
 // New wires both sockets without probing them: readiness is the server's job,
@@ -92,7 +93,16 @@ func (c *Client) Info() (api.HAProxyInfo, error) {
 	if err != nil {
 		return api.HAProxyInfo{}, fmt.Errorf("show info: %w", err)
 	}
-	return parseInfo(raw)
+	info, err := parseInfo(raw)
+	if err == nil {
+		c.stableBackendCLI.Store(stableBackendCLI(info.Version))
+	}
+	return info, err
+}
+
+func stableBackendCLI(version string) bool {
+	major, minor, ok := api.ParseSeries(version)
+	return ok && (major > 3 || (major == 3 && minor >= 5))
 }
 
 func parseInfo(raw string) (api.HAProxyInfo, error) {
@@ -142,9 +152,12 @@ func (c *Client) Reload() (string, error) {
 	return master.Reload()
 }
 
-// Raw runs one command on the worker socket with the experimental prefix.
+// Raw runs one command on the worker socket.
 func (c *Client) Raw(command string) (string, error) {
-	return c.worker.ExecuteRaw(experimentalPrefix + ";" + command)
+	if !c.stableBackendCLI.Load() {
+		command = experimentalPrefix + ";" + command
+	}
+	return c.worker.ExecuteRaw(command)
 }
 
 // Execute runs the programs of one apply in the order the controller composed
@@ -155,13 +168,13 @@ func (c *Client) Execute(programs []Program) ([]api.OpResult, error) {
 	if len(programs) > api.MaxOpsPerApply {
 		return nil, fmt.Errorf("%d ops exceed the %d-op limit", len(programs), api.MaxOpsPerApply)
 	}
-	run := &execution{client: c, results: make([]api.OpResult, len(programs)), failed: -1}
+	run := &execution{client: c, results: make([]api.OpResult, len(programs)), failed: -1, stableBackendCLI: c.stableBackendCLI.Load()}
 	for i, p := range programs {
 		run.results[i] = api.OpResult{Kind: p.Kind, OK: true}
 	}
 	err := run.all(programs)
 	if err != nil && run.failed >= 0 {
-		c.abort(programs[run.failed])
+		c.abort(&programs[run.failed])
 	}
 	return run.results, err
 }
@@ -189,7 +202,7 @@ func commandTarget(text string) string {
 	return strings.Join(fields[:keep], " ")
 }
 
-func (c *Client) abort(p Program) {
+func (c *Client) abort(p *Program) {
 	for _, cmd := range p.Abort {
 		if _, err := c.Raw(cmd.Text); err != nil {
 			c.logger.Warn("cleanup command failed", "command", cmd.Text, "error", err)
@@ -200,12 +213,13 @@ func (c *Client) abort(p Program) {
 // execution carries the state of one Execute call: the pending line, the map
 // version a `prepare map` allocated, and the per-op verdicts.
 type execution struct {
-	client  *Client
-	results []api.OpResult
-	pending []pendingCommand
-	length  int
-	version string
-	failed  int
+	stableBackendCLI bool
+	client           *Client
+	results          []api.OpResult
+	pending          []pendingCommand
+	length           int
+	version          string
+	failed           int
 }
 
 type pendingCommand struct {
@@ -214,15 +228,69 @@ type pendingCommand struct {
 }
 
 func (e *execution) all(programs []Program) error {
-	for i, p := range programs {
-		if err := e.program(i, p); err != nil {
+	if e.stableBackendCLI {
+		if err := e.waitForNames(programs); err != nil {
+			return err
+		}
+	}
+	for i := range programs {
+		if err := e.program(i, &programs[i]); err != nil {
 			return err
 		}
 	}
 	return e.flush()
 }
 
-func (e *execution) program(index int, p Program) error {
+// A name still held by a purge must clear before any command can target the
+// replacement. Collect the checks on separate CLI lines from all mutations.
+func (e *execution) waitForNames(programs []Program) error {
+	newBackends := make(map[string]bool)
+	for i, p := range programs {
+		var condition string
+		switch p.Kind {
+		case api.OpBackendAdd:
+			condition = "be-unknown " + p.backend
+			newBackends[p.backend] = true
+		case api.OpServerAdd:
+			if newBackends[p.backend] {
+				continue
+			}
+			condition = "srv-unknown " + p.backend + "/" + p.server
+		default:
+			continue
+		}
+		if err := e.add(i, Command{Text: "wait 2000 " + condition, Expect: expectDone}); err != nil {
+			return err
+		}
+	}
+	return e.flush()
+}
+
+// A backend can have idle server connections even after its last stream has
+// ended. HAProxy 3.5.0 may delete such a backend while a server still owns its
+// GUID. Only send the parent purge after HAProxy confirms every child is gone.
+func (e *execution) purgeBackend(index int, p *Program) error {
+	if err := e.flush(); err != nil {
+		return err
+	}
+	result, err := e.once(index, p.Commands[0])
+	if err != nil {
+		return err
+	}
+	if result.Err != nil {
+		return e.record(index, result)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(result.Output), ", 0 scheduled, 0 skipped.") {
+		e.results[index].DrainingBackend = p.backend
+		return nil
+	}
+	return e.add(index, p.Commands[1])
+}
+
+func (e *execution) program(index int, p *Program) error {
+	if p.Kind == api.OpBackendPurge {
+		return e.purgeBackend(index, p)
+	}
 	for _, cmd := range p.Commands {
 		cmd.Text = strings.ReplaceAll(cmd.Text, VersionPlaceholder, e.version)
 		var err error
@@ -271,11 +339,11 @@ func (e *execution) repeat(index int, cmd Command) error {
 }
 
 func (e *execution) once(index int, cmd Command) (CommandResult, error) {
-	raw, err := e.client.worker.ExecuteRaw(joinLine([]pendingCommand{{program: index, Command: cmd}}))
+	results, err := e.send([]pendingCommand{{program: index, Command: cmd}})
 	if err != nil {
-		return CommandResult{}, fmt.Errorf("runtime socket: %w", err)
+		return CommandResult{}, err
 	}
-	result := matchBatch(raw, []Command{{Text: experimentalPrefix, Optional: true}, cmd})[1]
+	result := results[0]
 	e.client.logCommand(cmd, result)
 	return result, nil
 }
@@ -306,16 +374,10 @@ func (e *execution) flush() error {
 	pending := e.pending
 	e.pending, e.length = nil, 0
 
-	raw, err := e.client.worker.ExecuteRaw(joinLine(pending))
+	results, err := e.send(pending)
 	if err != nil {
-		return fmt.Errorf("runtime socket: %w", err)
+		return err
 	}
-	commands := make([]Command, 0, len(pending)+1)
-	commands = append(commands, Command{Text: experimentalPrefix, Optional: true})
-	for _, p := range pending {
-		commands = append(commands, p.Command)
-	}
-	results := matchBatch(raw, commands)[1:]
 	var first error
 	for i, r := range results {
 		e.client.logCommand(pending[i].Command, r)
@@ -327,6 +389,22 @@ func (e *execution) flush() error {
 		}
 	}
 	return first
+}
+
+func (e *execution) send(pending []pendingCommand) ([]CommandResult, error) {
+	commands := make([]Command, 0, len(pending)+1)
+	if !e.stableBackendCLI {
+		commands = append(commands, Command{Text: experimentalPrefix, Optional: true})
+	}
+	offset := len(commands)
+	for _, p := range pending {
+		commands = append(commands, p.Command)
+	}
+	raw, err := e.client.worker.ExecuteRaw(joinLine(commands))
+	if err != nil {
+		return nil, fmt.Errorf("runtime socket: %w", err)
+	}
+	return matchBatch(raw, commands)[offset:], nil
 }
 
 // record marks an op failed. Every command after the first failure is recorded
@@ -345,11 +423,12 @@ func (e *execution) record(program int, r CommandResult) error {
 // joinLine renders one worker line: the experimental prefix, the commands
 // joined by ';' and, when the last one carries a payload, its heredoc. The
 // caller's transport appends the newline that ends the terminator line.
-func joinLine(pending []pendingCommand) string {
+func joinLine(pending []Command) string {
 	var b strings.Builder
-	b.WriteString(experimentalPrefix)
-	for _, p := range pending {
-		b.WriteByte(';')
+	for i, p := range pending {
+		if i > 0 {
+			b.WriteByte(';')
+		}
 		b.WriteString(p.Text)
 	}
 	last := pending[len(pending)-1]

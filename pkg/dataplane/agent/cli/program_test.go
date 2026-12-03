@@ -40,7 +40,7 @@ func intPtr(v int) *int { return &v }
 func TestCompileCoversEveryOpKind(t *testing.T) {
 	declared := []string{
 		api.OpBackendAdd, api.OpBackendPublish, api.OpBackendUnpublish, api.OpBackendDel,
-		api.OpBackendWaitRemovable, api.OpServerAdd, api.OpServerEnable, api.OpServerDisable,
+		api.OpBackendPurge, api.OpServerPurge, api.OpBackendWaitRemovable, api.OpServerAdd, api.OpServerEnable, api.OpServerDisable,
 		api.OpServerSetAddr, api.OpServerSetWeight, api.OpServerSetMaxconn, api.OpServerSetState, api.OpServerWaitRemovable,
 		api.OpShutdownSessions, api.OpServerDel, api.OpMapAdd, api.OpMapSet, api.OpMapDel,
 		api.OpMapReplace, api.OpCertSet, api.OpCertNew, api.OpCASet, api.OpCANew,

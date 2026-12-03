@@ -56,7 +56,7 @@ tests:
       haproxyVersion: "3.1"
     asserts:
       - failedTemplate:
-          errorPattern: "at '/haproxyVersion': value must be one of '3.0', '3.2', '3.3', '3.4'"
+          errorPattern: "at '/haproxyVersion': value must be one of '3.0', '3.2', '3.3', '3.4', '3.5'"
 
   - it: accepts any key in free-form maps
     documentSelector:

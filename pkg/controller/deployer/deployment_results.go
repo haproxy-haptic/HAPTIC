@@ -169,11 +169,11 @@ func (c *Component) recordAppliedOps(endpoint *dataplane.Endpoint, mode string, 
 	for i := range ops {
 		switch ops[i].Kind {
 		case api.OpBackendAdd, api.OpBackendPublish, api.OpBackendUnpublish,
-			api.OpBackendDel, api.OpBackendWaitRemovable:
+			api.OpBackendDel, api.OpBackendPurge, api.OpBackendWaitRemovable:
 			c.metrics.RecordRuntimeBackendOp(ops[i].Kind)
 		case api.OpServerAdd, api.OpServerEnable, api.OpServerDisable,
 			api.OpServerSetAddr, api.OpServerSetWeight, api.OpServerSetMaxconn, api.OpServerSetState,
-			api.OpServerWaitRemovable, api.OpShutdownSessions, api.OpServerDel:
+			api.OpServerWaitRemovable, api.OpShutdownSessions, api.OpServerDel, api.OpServerPurge:
 			c.metrics.RecordRuntimeServerOp(ops[i].Kind)
 		}
 	}
@@ -203,7 +203,8 @@ func (c *Component) recordRuntimeFallback(results []api.OpResult) {
 			continue
 		}
 		reason := "op_rejected"
-		if strings.Contains(strings.ToLower(results[i].Output), nameCollisionOutput) {
+		output := strings.ToLower(results[i].Output)
+		if strings.Contains(output, nameCollisionOutput) || strings.Contains(output, "backend not scheduled for purge") {
 			reason = "name_collision"
 		}
 		c.metrics.RecordRuntimeBackendFallback(reason)
@@ -389,13 +390,13 @@ func operationCounts(ops []api.Op) events.OperationCounts {
 		switch ops[i].Kind {
 		case api.OpBackendAdd:
 			counts.BackendsAdded++
-		case api.OpBackendDel:
+		case api.OpBackendDel, api.OpBackendPurge:
 			counts.BackendsRemoved++
 		case api.OpBackendPublish, api.OpBackendUnpublish:
 			counts.BackendsModified++
 		case api.OpServerAdd:
 			counts.ServersAdded++
-		case api.OpServerDel:
+		case api.OpServerDel, api.OpServerPurge:
 			counts.ServersRemoved++
 		case api.OpServerSetAddr, api.OpServerSetWeight, api.OpServerSetMaxconn, api.OpServerSetState,
 			api.OpServerEnable, api.OpServerDisable:

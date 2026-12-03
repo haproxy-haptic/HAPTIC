@@ -15,15 +15,17 @@
 package deployplan
 
 import (
-	"strconv"
-	"strings"
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
 )
 
 // Caps is what one pod can do at runtime: what its HAProxy version accepts and
 // which op kinds its agent executes.
 type Caps struct {
+	PurgeServers    bool
+	PurgeBackends   bool
 	DynamicServers  bool            // add server / del server
 	DynamicBackends bool            // add backend / del backend, 3.4+
+	ServerDefaults  bool            // add server ... from be:, 3.5+
 	ServerInitState bool            // add server ... init-state up, 3.1+
 	AgentOps        map[string]bool // nil: the agent executes every kind
 }
@@ -39,44 +41,23 @@ func CapsFor(haproxyVersion string, agentOps []string) Caps {
 			caps.AgentOps[kind] = true
 		}
 	}
-	major, minor, ok := parseMajorMinor(haproxyVersion)
+	major, minor, ok := api.ParseSeries(haproxyVersion)
 	if !ok {
 		return caps
 	}
-	caps.DynamicServers = notBelow(major, minor, 3, 0)
-	caps.ServerInitState = notBelow(major, minor, 3, 1)
-	caps.DynamicBackends = notBelow(major, minor, 3, 4)
+	atLeast := func(minorVersion int) bool {
+		return major > 3 || (major == 3 && minor >= minorVersion)
+	}
+	caps.DynamicServers = atLeast(0)
+	caps.ServerInitState = atLeast(1)
+	caps.DynamicBackends = atLeast(4)
+	caps.ServerDefaults = atLeast(5)
+	caps.PurgeServers = caps.ServerDefaults && caps.executes(api.OpServerPurge)
+	caps.PurgeBackends = caps.ServerDefaults && caps.executes(api.OpBackendPurge)
 	return caps
 }
 
 // executes reports whether the pod's agent runs this op kind.
 func (c *Caps) executes(kind string) bool {
 	return c.AgentOps == nil || c.AgentOps[kind]
-}
-
-func notBelow(major, minor, wantMajor, wantMinor int) bool {
-	return major > wantMajor || (major == wantMajor && minor >= wantMinor)
-}
-
-// parseMajorMinor reads the leading "<major>.<minor>" of a version string,
-// ignoring a "v" prefix, the patch level and any suffix.
-func parseMajorMinor(version string) (major, minor int, ok bool) {
-	fields := strings.SplitN(strings.TrimPrefix(strings.TrimSpace(version), "v"), ".", 3)
-	major, err := strconv.Atoi(leadingDigits(fields[0]))
-	if err != nil {
-		return 0, 0, false
-	}
-	if len(fields) > 1 {
-		minor, _ = strconv.Atoi(leadingDigits(fields[1]))
-	}
-	return major, minor, true
-}
-
-func leadingDigits(s string) string {
-	for i := range len(s) {
-		if s[i] < '0' || s[i] > '9' {
-			return s[:i]
-		}
-	}
-	return s
 }

@@ -179,6 +179,10 @@ func (r *applyRun) activate() error {
 		return r.reload("unknown_baseline")
 	}
 	ops := r.manifest.RuntimeOps()
+	if err := r.server.deferrals.WaitForBackendNames(ops); err != nil {
+		r.server.logger.Info("reloading for a backend that is still draining", "error", err)
+		return r.reload("backend_still_draining")
+	}
 	programs, err := r.compile(ops)
 	if err != nil {
 		r.server.metrics.invariant(false, "ops_executable")
@@ -216,7 +220,7 @@ func (r *applyRun) note(op *api.Op) {
 	switch op.Kind {
 	case api.OpMapAdd, api.OpMapSet, api.OpMapDel, api.OpMapReplace:
 		r.touchedMaps = append(r.touchedMaps, op.Path)
-	case api.OpServerAdd, api.OpServerDel, api.OpServerEnable, api.OpServerDisable,
+	case api.OpServerAdd, api.OpServerDel, api.OpServerPurge, api.OpServerEnable, api.OpServerDisable,
 		api.OpServerSetAddr, api.OpServerSetWeight, api.OpServerSetMaxconn, api.OpServerSetState:
 		r.touchedBackends = append(r.touchedBackends, op.Backend)
 	case api.OpCertNew:
@@ -282,6 +286,11 @@ func (r *applyRun) executeBatches(programs []cli.Program) ([]api.OpResult, error
 }
 
 func (r *applyRun) enqueueDeletes(worker api.HAProxyInfo) error {
+	for _, result := range r.result.OpResults {
+		if result.DrainingBackend != "" {
+			r.retiringBackends = append(r.retiringBackends, result.DrainingBackend)
+		}
+	}
 	if err := r.server.deferrals.Enqueue(worker, r.retiringServers, r.retiringBackends); err != nil {
 		return err
 	}

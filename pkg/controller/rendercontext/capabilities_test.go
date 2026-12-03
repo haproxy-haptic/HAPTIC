@@ -39,7 +39,7 @@ func TestCapabilitiesToMap_AllZeroHasEveryKey(t *testing.T) {
 	expectedKeys := []string{
 		"supports_crt_list", "supports_map_storage", "supports_general_storage",
 		"supports_ssl_ca_files", "supports_ssl_crl_files",
-		"supports_http2", "supports_quic", "supports_quic_initial_rules",
+		"supports_jwt_verify_cert", "supports_http2", "supports_quic", "supports_quic_initial_rules",
 		"supports_log_profiles", "supports_traces", "supports_acme_providers",
 		"supports_runtime_maps", "supports_runtime_servers", "supports_blobs",
 	}
@@ -66,6 +66,7 @@ func TestCapabilitiesToMap_PerFieldFlowsThroughVerbatim(t *testing.T) {
 		{name: "SupportsGeneralStorage -> supports_general_storage", set: func(c *dataplane.Capabilities) { c.SupportsGeneralStorage = true }, wantKey: "supports_general_storage"},
 		{name: "SupportsSslCaFiles -> supports_ssl_ca_files", set: func(c *dataplane.Capabilities) { c.SupportsSslCaFiles = true }, wantKey: "supports_ssl_ca_files"},
 		{name: "SupportsSslCrlFiles -> supports_ssl_crl_files", set: func(c *dataplane.Capabilities) { c.SupportsSslCrlFiles = true }, wantKey: "supports_ssl_crl_files"},
+		{name: "SupportsJWTVerifyCert -> supports_jwt_verify_cert", set: func(c *dataplane.Capabilities) { c.SupportsJWTVerifyCert = true }, wantKey: "supports_jwt_verify_cert"},
 		{name: "SupportsHTTP2 -> supports_http2", set: func(c *dataplane.Capabilities) { c.SupportsHTTP2 = true }, wantKey: "supports_http2"},
 		{name: "SupportsQUIC -> supports_quic", set: func(c *dataplane.Capabilities) { c.SupportsQUIC = true }, wantKey: "supports_quic"},
 		{name: "SupportsQUICInitialRules -> supports_quic_initial_rules", set: func(c *dataplane.Capabilities) { c.SupportsQUICInitialRules = true }, wantKey: "supports_quic_initial_rules"},

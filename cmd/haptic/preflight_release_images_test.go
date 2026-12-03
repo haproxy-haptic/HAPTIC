@@ -22,6 +22,7 @@ func TestReleaseChartImageSelectionAndPreflightParity(t *testing.T) {
 		"3.2": "sha256:" + strings.Repeat("b", 64),
 		"3.3": "sha256:" + strings.Repeat("c", 64),
 		"3.4": "sha256:" + strings.Repeat("d", 64),
+		"3.5": "sha256:" + strings.Repeat("f", 64),
 	}
 	metadata, err := json.Marshal(map[string]any{"version": version, "digests": digests})
 	require.NoError(t, err)
@@ -107,7 +108,7 @@ func TestReleaseChartRejectsInvalidMetadata(t *testing.T) {
 	for _, metadata := range []string{
 		"", "{", "null", "[]", `{"version":"wrong","digests":{}}`,
 		`{"version":"` + strings.TrimSpace(string(version)) + `","digests":{}}`,
-		`{"version":"` + strings.TrimSpace(string(version)) + `","digests":{"3.0":"invalid","3.2":"invalid","3.3":"invalid","3.4":"invalid"}}`,
+		`{"version":"` + strings.TrimSpace(string(version)) + `","digests":{"3.0":"invalid","3.2":"invalid","3.3":"invalid","3.4":"invalid","3.5":"invalid"}}`,
 	} {
 		t.Run(metadata, func(t *testing.T) {
 			chart := copyReleaseTestChart(t)

@@ -19,6 +19,7 @@ package agent
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -138,7 +139,7 @@ func TestRevertLKGRestoresTheLastKnownGoodSet(t *testing.T) {
 	goodMap := e.read(noteMapPath)
 	worker := e.workerPID()
 
-	s.set(noteMapPath, "a.example.com first value\nb.example.com runtime-only\n")
+	s.set(noteMapPath, strings.Replace(noteMapContent, "to-be-changed", "runtime-only", 1))
 	runtime := s.next(api.ModeAuto)
 	runtime.Ops = []api.Op{{Kind: api.OpMapSet, Path: noteMapPath, Key: "b.example.com", Value: "runtime-only"}}
 	result := s.apply(runtime, s.allParts())

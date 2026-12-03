@@ -19,6 +19,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -185,6 +187,35 @@ func (d *Deferrals) Wake() {
 	case d.wake <- struct{}{}:
 	default:
 	}
+}
+
+// WaitForBackendNames lets a native server purge finish before an apply
+// reuses its backend name. Only an add that overlaps this agent's queue waits.
+func (d *Deferrals) WaitForBackendNames(ops []api.Op) error {
+	if !d.client.stableBackendCLI.Load() {
+		return nil
+	}
+	pending := d.Pending().Backends
+	if len(pending) == 0 {
+		return nil
+	}
+	var names []string
+	for i := range ops {
+		if ops[i].Kind == api.OpBackendAdd && slices.Contains(pending, ops[i].Backend) {
+			names = append(names, ops[i].Backend)
+		}
+	}
+	deadline := time.Now().Add(deferredWaitMs * time.Millisecond)
+	for len(names) != 0 && time.Now().Before(deadline) {
+		d.Wake()
+		time.Sleep(50 * time.Millisecond)
+		pending = d.Pending().Backends
+		names = slices.DeleteFunc(names, func(name string) bool { return !slices.Contains(pending, name) })
+	}
+	if len(names) != 0 {
+		return fmt.Errorf("%w: backend %s is still draining", ErrWaitExpired, names[0])
+	}
+	return nil
 }
 
 // SetWorker retires queued work; in-flight commands stay on their old connection.
@@ -375,8 +406,20 @@ func (d *Deferrals) deleteBackendOnWorker(session *workerSession, a attempt[stri
 	if raw == absent {
 		return nil
 	}
+	native := stableBackendCLI(a.Worker.Version)
+	if native && strings.Contains(raw, "Only a backend without server can be deleted.") {
+		return ErrWaitExpired
+	}
 	if err := deferredCommandResult(raw, waitCommand, expectDone); err != nil {
 		return err
+	}
+	if native {
+		raw, err := d.execute(session, a.Generation, "purge backend "+a.Target)
+		if err != nil {
+			return err
+		}
+		command := Command{Expect: "Backend deleted.", Alternate: "Backend scheduled for purge."}
+		return matchBatch(raw, []Command{command})[0].Err
 	}
 	err = d.run(session, a.Generation, "del backend "+a.Target, "Backend deleted")
 	if err != nil && !errors.Is(err, ErrUnreadableResponse) {
@@ -448,7 +491,10 @@ func (d *Deferrals) requeueServer(a attempt[ServerRef], cause error) {
 // controller's next diff treats "exists unpublished" as absent, and the next
 // reload removes it for good.
 func (d *Deferrals) requeueBackend(a attempt[string], cause error) {
-	a.Tries++
+	// Native server purges can legitimately outlive the retry limit.
+	if !stableBackendCLI(a.Worker.Version) || !errors.Is(cause, ErrWaitExpired) {
+		a.Tries++
+	}
 	give := a.Tries >= api.MaxDeferredAttempts
 	d.mu.Lock()
 	if a.Generation != d.generation || errors.Is(cause, ErrWorkerGone) {

@@ -18,7 +18,7 @@ commonAnnotations: {}  # @schema additionalProperties: true
 # The enum lists the series CI builds; scripts/check-image-pins.py keeps it equal to versions.env.
 # Not Renovate-managed: cutting over to a new series is an operational decision
 # (must also update Chart.yaml artifacthub annotation and dev-env manifests to match).
-haproxyVersion: "3.4"  # @schema enum: ["3.0", "3.2", "3.3", "3.4"]
+haproxyVersion: "3.4"  # @schema enum: ["3.0", "3.2", "3.3", "3.4", "3.5"]
 
 # Latest tested patch versions for each supported HAProxy major.minor.
 # Used as the default HAProxy pod image tag unless haproxy.image.tag is set.
@@ -34,6 +34,8 @@ haproxyPatchVersions:  # @schema skipProperties; additionalProperties: {type: st
   "3.3": "3.3.18"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
   "3.4": "3.4.8"
+  # renovate: datasource=docker depName=haproxytech/haproxy-debian
+  "3.5": "3.5.0"
 
 # Latest tested revision tags for each supported HAProxy Enterprise major.minor.
 # Enterprise uses HAProxy's revision scheme (e.g. 3.2r1, 3.2r2).
@@ -44,6 +46,7 @@ haproxyEnterprisePatchVersions:  # @schema skipProperties; additionalProperties:
   "3.2": "3.2r1"
   "3.3": ""
   "3.4": ""
+  "3.5": ""
 
 nameOverride: ""
 fullnameOverride: ""
