@@ -20,7 +20,7 @@ HTTP frontends emit JSON records like this one. TCP frontends log connections
 and use a smaller set of fields:
 
 ```json
-{"ts":"2026-07-25T19:05:19.615000Z","req_id":"019f9ae9-3a61-7814-8601-774735249ecd","trace_id":"","client_ip":"10.244.0.1","frontend":"https","backend":"default_echo_echo_80","server":"echo-7c9d8b6f5-2xk9p","method":"GET","host":"echo.example.com","listener_port":"443","path":"/api/v1","http_version":"HTTP/1.1","status":200,"bytes":73,"request_time_ms":0,"queue_time_ms":0,"connect_time_ms":1,"response_time_ms":3,"total_time_ms":4,"retries":0,"term":"----","resource":"default/echo","denied_by":"","tls_version":"TLSv1.3","tls_sni":"echo.example.com"}
+{"ts":"2026-07-25T19:05:19.615000Z","req_id":"019f9ae9-3a61-7814-8601-774735249ecd","trace_id":"","client_ip":"192.0.2.1","frontend":"https","backend":"default_echo_echo_80","server":"echo-7c9d8b6f5-2xk9p","method":"GET","host":"echo.example.com","listener_port":"443","path":"/api/v1","http_version":"HTTP/1.1","status":200,"bytes":73,"request_time_ms":0,"queue_time_ms":0,"connect_time_ms":1,"response_time_ms":3,"total_time_ms":4,"retries":0,"term":"----","resource":"default/echo","denied_by":"","tls_version":"TLSv1.3","tls_group":"X25519MLKEM768","tls_sni":"echo.example.com"}
 ```
 
 Raw access records have no syslog prefix; `ts` carries the timestamp. If you
@@ -64,8 +64,13 @@ Template libraries add fields for the features you configure, each only when
 that feature is in use: `waf_action`, `waf_rule_id` and `waf_score`;
 `rate_limit_allowed` and `rate_limit_remaining`; `cache` (`HIT`/`MISS`/`STALE`) and
 `app_backend`; `auth_status` and `consumer`; `schema_outcome`; `tls_version`,
-`tls_sni` and `tls_resumed`; `mtls_verify` and `mtls_cn`; `gw_route`;
+`tls_group`, `tls_sni` and `tls_resumed`; `mtls_verify` and `mtls_cn`; `gw_route`;
 `captured_headers`; `client_ip_peer`; `client_connections` (`detect` or `deny`).
+
+`tls_group` names the key exchange group that the client and HAProxy negotiated,
+as the SSL library reports it, for TLS 1.2 and 1.3 alike: for example `X25519`,
+`prime256v1` or `X25519MLKEM768`. TLS 1.3 cipher suites don't include the key
+exchange, so this is the field that tells connections apart by it.
 
 Use `denied_by` to identify why HAPTIC rejected a request. Values include
 `rate_limit_local`, `rate_limit_shared`, `rate_limit_shared_unavailable`, `waf`,

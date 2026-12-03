@@ -243,8 +243,10 @@ templateSnippets:
     template: |-
       {# One format string is shared by every HTTP frontend, so ssl_fc_* render ""
           on plain HTTP. Cipher omitted — the global ssl-default-bind-ciphers policy
-          makes it near-constant fleet-wide. #}
+          makes it near-constant fleet-wide. The key exchange group varies per client,
+          and TLS 1.3 cipher suites don't name it. #}
       %(tls_version)[ssl_fc_protocol]
+      %(tls_group)[ssl_fc_curve]
       %(tls_sni)[ssl_fc_sni]
 
   log-fields-205-tls-resumption:
@@ -1539,6 +1541,7 @@ validationTests:
       - type: haproxy_valid
       - {type: contains, target: haproxy.cfg, pattern: '%\(tls_version\)\[ssl_fc_protocol\]'}
       - {type: contains, target: haproxy.cfg, pattern: '%\(tls_sni\)\[ssl_fc_sni\]'}
+      - {type: contains, target: haproxy.cfg, pattern: '%\(tls_group\)\[ssl_fc_curve\]'}
       - type: contains
         target: haproxy.cfg
         pattern: '%\(tls_resumed:bool\)\[ssl_fc_is_resumed\]'
