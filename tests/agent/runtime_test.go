@@ -217,7 +217,7 @@ func TestServerOpsRunAtRuntime(t *testing.T) {
 		{Kind: api.OpServerWaitRemovable, Backend: "be-1", Server: "srv2", TimeoutMs: 3000},
 		{Kind: api.OpServerDel, Backend: "be-1", Server: "srv2"},
 	}
-	if nativePurge() {
+	if haproxy35OrLater() {
 		removed.Ops = []api.Op{{Kind: api.OpServerPurge, Backend: "be-1", Server: "srv2"}}
 	}
 	result = s.apply(removed, nil)
@@ -347,13 +347,13 @@ func TestDynamicBackendLifecycle(t *testing.T) {
 	assert.Empty(t, state.PendingDeletes.Backends)
 }
 
-func nativePurge() bool {
+func haproxy35OrLater() bool {
 	major, minor, ok := api.ParseSeries(haproxyVersion())
 	return ok && (major > 3 || major == 3 && minor >= 5)
 }
 
 func TestNativePurgeDrainsBeforeNameReuse(t *testing.T) {
-	if !nativePurge() {
+	if !haproxy35OrLater() {
 		t.Skip("background deletion requires HAProxy 3.5")
 	}
 	e := newEnv(t)
@@ -426,7 +426,7 @@ func TestNativePurgeDrainsBeforeNameReuse(t *testing.T) {
 }
 
 func TestNativePurgeAboveLegacyQueueLimits(t *testing.T) {
-	if !nativePurge() {
+	if !haproxy35OrLater() {
 		t.Skip("background deletion requires HAProxy 3.5")
 	}
 	e, s := converged(t)
@@ -610,7 +610,7 @@ func TestNameCollisionFallsBackToReload(t *testing.T) {
 	require.NotNil(t, failed, "the ACK carried no failed op result:\n%+v", result.OpResults)
 	assert.Equal(t, api.OpBackendAdd, failed.Kind)
 	expected := "already used by other proxy"
-	if nativePurge() {
+	if haproxy35OrLater() {
 		expected = "backend not scheduled for purge"
 	}
 	assert.Contains(t, strings.ToLower(failed.Output), expected)
@@ -737,4 +737,80 @@ func TestLargeMapDeletionCompletesBeforeReadBack(t *testing.T) {
 	assert.Empty(t, mapEntries(e.worker("show map "+noteMapPath)))
 	assert.Equal(t, worker, e.workerPID())
 	assert.Equal(t, "", e.read(noteMapPath))
+}
+
+func TestHardeningRuntimeMatchesFreshWorker(t *testing.T) {
+	if !haproxy35OrLater() {
+		t.Skip("hardening profiles require HAProxy 3.5")
+	}
+	e := newEnv(t)
+	s := newSession(e)
+	const option = "reject-lowercase-method"
+	boundConfig := strings.Replace(renderedConfig, "bind *:8080", "bind *:8080 http-hardening child", 1)
+	config := func(value string) string {
+		return fmt.Sprintf(`http-hardening edge from untrusted
+  %s %s
+http-hardening child from edge
+http-hardening pinned from edge
+  %s off
+`, option, value, option) + boundConfig
+	}
+
+	s.set(configPath, config("off"))
+	require.True(t, s.apply(s.next(api.ModeReload), s.allParts()).OK)
+	require.Equal(t, http.StatusOK, lowercaseMethodStatus(t, e))
+	worker := e.workerPID()
+	s.set(configPath, config("on"))
+	m := s.next(api.ModeAuto)
+	edit := &api.HardeningEdit{
+		Profiles: []string{"edge", "child", "pinned"},
+		Flags: []api.HardeningFlag{
+			{Profile: "edge", Option: option, Value: "on"},
+			{Profile: "child", Option: option, Value: "on"},
+		},
+	}
+	m.Ops = []api.Op{{Kind: api.OpHardeningSet, Hardening: edit}}
+	result := s.apply(m, s.allParts())
+	require.True(t, result.OK, "%+v", result)
+	require.Equal(t, api.ResultRuntime, result.Mode, "%+v", result)
+	require.Equal(t, worker, e.workerPID())
+	require.Equal(t, http.StatusBadRequest, lowercaseMethodStatus(t, e))
+	state := func() []string {
+		return []string{e.worker("show http-hardening edge"), e.worker("show http-hardening child"), e.worker("show http-hardening pinned")}
+	}
+	live := state()
+	require.NotEqual(t, live[1], live[2])
+	require.Equal(t, live[0], live[1])
+	// Force a new config generation so idempotent apply cannot skip the fresh load.
+	s.set(configPath, config("on")+"\n# fresh worker\n")
+	require.True(t, s.apply(s.next(api.ModeReload), s.allParts()).OK)
+	require.NotEqual(t, worker, e.workerPID())
+	require.Equal(t, live, state())
+
+	// A raw child could inherit from edge. An incomplete inventory must fall back to a full reload.
+	raw := "http-hardening raw-child from edge\n"
+	s.set(configPath, strings.Replace(config("on"), boundConfig, raw+boundConfig, 1))
+	require.True(t, s.apply(s.next(api.ModeReload), s.allParts()).OK)
+	worker = e.workerPID()
+	s.set(configPath, strings.Replace(config("off"), boundConfig, raw+boundConfig, 1))
+	fallback := s.next(api.ModeAuto)
+	fallback.Ops = m.Ops
+	for i := range fallback.Ops[0].Hardening.Flags {
+		fallback.Ops[0].Hardening.Flags[i].Value = "off"
+	}
+	result = s.apply(fallback, s.allParts())
+	require.True(t, result.OK, "%+v", result)
+	require.NotEqual(t, api.ResultRuntime, result.Mode)
+	require.NotEqual(t, worker, e.workerPID())
+	require.Equal(t, e.worker("show http-hardening edge"), e.worker("show http-hardening raw-child"))
+}
+
+func lowercaseMethodStatus(t *testing.T, e *env) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), "get", e.httpURL(notePath), http.NoBody)
+	require.NoError(t, err)
+	response, err := e.http.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	return response.StatusCode
 }

@@ -40,7 +40,7 @@ func intPtr(v int) *int { return &v }
 func TestCompileCoversEveryOpKind(t *testing.T) {
 	declared := []string{
 		api.OpBackendAdd, api.OpBackendPublish, api.OpBackendUnpublish, api.OpBackendDel,
-		api.OpBackendPurge, api.OpServerPurge, api.OpBackendWaitRemovable, api.OpServerAdd, api.OpServerEnable, api.OpServerDisable,
+		api.OpHardeningSet, api.OpBackendPurge, api.OpServerPurge, api.OpBackendWaitRemovable, api.OpServerAdd, api.OpServerEnable, api.OpServerDisable,
 		api.OpServerSetAddr, api.OpServerSetWeight, api.OpServerSetMaxconn, api.OpServerSetState, api.OpServerWaitRemovable,
 		api.OpShutdownSessions, api.OpServerDel, api.OpMapAdd, api.OpMapSet, api.OpMapDel,
 		api.OpMapReplace, api.OpCertSet, api.OpCertNew, api.OpCASet, api.OpCANew,
@@ -348,4 +348,28 @@ func TestMapReplaceRefusesALineOverThePayloadLimit(t *testing.T) {
 	huge := "k " + strings.Repeat("v", api.MaxPayloadBytes) + "\n"
 	_, err := Compile(&api.Op{Kind: api.OpMapReplace, Path: "m"}, fileContent(map[string]string{"m": huge}))
 	assert.ErrorIs(t, err, ErrUnsafeToken)
+}
+
+func TestCompileHardening(t *testing.T) {
+	const option = "reject-lowercase-method"
+	edit := &api.HardeningEdit{
+		Profiles: []string{"edge"},
+		Flags:    []api.HardeningFlag{{Profile: "edge", Option: option, Value: "off"}},
+	}
+	p, err := Compile(&api.Op{Kind: api.OpHardeningSet, Hardening: edit}, nil)
+	require.NoError(t, err)
+	require.Equal(t, []Command{{Text: "set http-hardening edge " + option + " off"}}, p.Commands)
+
+	for _, invalid := range []*api.HardeningEdit{
+		nil,
+		{Profiles: []string{"edge"}},
+		{Profiles: []string{"edge", "edge"}, Flags: edit.Flags},
+		{Profiles: []string{"trusted"}, Flags: edit.Flags},
+		{Profiles: []string{"other"}, Flags: edit.Flags},
+		{Profiles: edit.Profiles, Flags: []api.HardeningFlag{{Profile: "edge", Option: "all", Value: "on"}}},
+		{Profiles: edit.Profiles, Flags: []api.HardeningFlag{{Profile: "edge", Option: option, Value: ""}}},
+	} {
+		_, err := Compile(&api.Op{Kind: api.OpHardeningSet, Hardening: invalid}, nil)
+		require.Error(t, err)
+	}
 }

@@ -42,15 +42,16 @@ const (
 // builder accumulates one pod's decision while the rules run.
 type builder struct {
 	composer
-	next, prev    *renderplan.Plan
-	nextIndex     *Index
-	prevIndex     *Index
-	baseline      *Baseline
-	groups        [groupCount][]api.Op
-	reasons       []string
-	reload        bool
-	sectionChange bool
-	deletedByOps  map[string]bool // backends this diff removes at runtime
+	next, prev     *renderplan.Plan
+	nextIndex      *Index
+	prevIndex      *Index
+	baseline       *Baseline
+	groups         [groupCount][]api.Op
+	reasons        []string
+	reload         bool
+	hardeningFlags []api.HardeningFlag
+	sectionChange  bool
+	deletedByOps   map[string]bool // backends this diff removes at runtime
 }
 
 // Diff decides what the pod described by base has to do to reach next.
@@ -95,6 +96,7 @@ func DiffIndexed(next *renderplan.Plan, nextIndex *Index, base *Baseline) Decisi
 		b.diffCerts()
 		b.diffBackends()
 		b.diffSections()
+		b.finishHardening()
 		b.diffMaps()
 		b.diffFiles()
 	}
@@ -220,6 +222,10 @@ func (b *builder) diffSections() {
 
 func (b *builder) sectionAdded(sec *renderplan.Section) {
 	b.sectionChange = true
+	if sec.Kind == renderplan.SectionKindHardening {
+		b.hardeningChange(sec)
+		return
+	}
 	if sec.Kind == renderplan.SectionKindProfile {
 		b.failf("profile %s added", sec.Name)
 		return
@@ -229,6 +235,10 @@ func (b *builder) sectionAdded(sec *renderplan.Section) {
 
 func (b *builder) sectionChanged(sec *renderplan.Section) {
 	b.sectionChange = true
+	if sec.Kind == renderplan.SectionKindHardening {
+		b.hardeningChange(sec)
+		return
+	}
 	if sec.Kind == renderplan.SectionKindProfile {
 		b.failf("profile %s changed", sec.Name)
 		return

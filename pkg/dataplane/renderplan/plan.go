@@ -39,9 +39,10 @@ const SchemaVersion = 1
 
 // Section kinds.
 const (
-	SectionKindCore    = "core"
-	SectionKindProfile = "profile"
-	SectionKindBackend = "backend"
+	SectionKindHardening = "http-hardening"
+	SectionKindCore      = "core"
+	SectionKindProfile   = "profile"
+	SectionKindBackend   = "backend"
 )
 
 // Backend shapes: a dynamic backend can be created and populated over the

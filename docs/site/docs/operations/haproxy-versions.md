@@ -95,6 +95,48 @@ See the [HAProxy 3.5 release announcement](https://www.haproxy.com/blog/announci
 and the [3.5 configuration manual](https://docs.haproxy.org/3.5/configuration.html)
 for custom template changes.
 
+### Managed HTTP hardening profiles
+
+On HAProxy 3.5 or later, declare the profiles under
+`controller.config.templatingSettings.extraContext.httpHardeningProfiles`.
+
+```yaml
+haproxyVersion: "3.5"
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        httpHardeningProfiles:
+          edge:
+            from: untrusted
+            flags:
+              reject-underscore-in-header-name: true
+          public-api:
+            from: edge
+          legacy-api:
+            from: edge
+            flags:
+              reject-underscore-in-header-name: false
+```
+
+Select the appropriate profile on a `bind` or `server` line in your template,
+for example `bind :8081 http-hardening public-api`. Defining a profile alone
+leaves traffic on the listener's existing policy. A profile starts from
+`untrusted` by default. Its parent can be another managed profile or one of
+HAProxy's built-ins (`trusted`, `untrusted`, `basic-web`).
+
+Change a named flag to `true` or `false` to update the running worker and the
+configuration used at its next start. In the example, changing the flag on
+`edge` updates `public-api` too. The explicit setting on `legacy-api` wins.
+Removing a child's override restores the nearest ancestor's declared value.
+
+Creating or deleting a profile requires a reload, as does changing its parent or its attachment.
+Removing the last explicit setting for a flag in an inheritance chain also
+reloads so HAProxy supplies the build's native default. HAPTIC uses its
+validated reload path if the agent lacks runtime support, the worker has
+additional raw profile declarations, or a socket command fails. Socket edits
+across several profiles take effect one command at a time.
+
 ## Patch version pinning
 
 By default, the HAProxy pod image is pinned to the latest patch version tested with the chart, looked up from the `haproxyPatchVersions` map in [`charts/haptic/values.yaml`](https://github.com/haproxy-haptic/HAPTIC/blob/main/charts/haptic/values.yaml). An installed release keeps that image until you upgrade it.

@@ -179,8 +179,9 @@ const (
 	OpCertNew              = "cert_new"           // Path (new + set + commit)
 	OpCASet                = "ca_set"             // Path
 	OpCANew                = "ca_new"             // Path
-	OpCRTListAdd           = "crtlist_add"        // Path (list), Cert (the crt-list line token: bare under crt-base), Options, SNIFilters (payload form)
-	OpCRTListDel           = "crtlist_del"        // Path (list), Cert (the store name: crt-base joined onto the line token)
+	OpHardeningSet         = "hardening_set"
+	OpCRTListAdd           = "crtlist_add" // Path (list), Cert (the crt-list line token: bare under crt-base), Options, SNIFilters (payload form)
+	OpCRTListDel           = "crtlist_del" // Path (list), Cert (the store name: crt-base joined onto the line token)
 )
 
 // Op is one typed runtime command. Fields not used by a kind are empty. Every
@@ -207,6 +208,8 @@ type Op struct {
 	Cert       string       `json:"cert,omitempty"`
 	Options    []KeywordArg `json:"options,omitempty"`
 	SNIFilters []string     `json:"sni_filters,omitempty"`
+
+	Hardening *HardeningEdit `json:"hardening,omitempty"`
 }
 
 // KeywordArg is one HAProxy keyword with its arguments, as data.

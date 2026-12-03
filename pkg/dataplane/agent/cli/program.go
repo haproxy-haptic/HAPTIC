@@ -64,11 +64,12 @@ type Command struct {
 // to run when one of its commands fails. An open `set ssl cert` transaction
 // wedges that certificate until a reload, so the abort is not optional.
 type Program struct {
-	backend  string
-	server   string
-	Kind     string
-	Commands []Command
-	Abort    []Command
+	hardening *api.HardeningEdit
+	backend   string
+	server    string
+	Kind      string
+	Commands  []Command
+	Abort     []Command
 }
 
 // Compile turns one typed op into its program. Every string that reaches
@@ -95,7 +96,7 @@ func Compile(op *api.Op, content Content) (Program, error) {
 			return Program{}, fmt.Errorf("op %s: %w", op.Kind, err)
 		}
 	}
-	return Program{Kind: op.Kind, Commands: cmds, Abort: abort, backend: op.Backend, server: op.Server}, nil
+	return Program{Kind: op.Kind, hardening: op.Hardening, Commands: cmds, Abort: abort, backend: op.Backend, server: op.Server}, nil
 }
 
 // Content supplies the on-disk bytes of a manifest path for the ops that push
@@ -107,6 +108,7 @@ type compiler func(*api.Op, Content) (cmds, abort []Command, err error)
 // compilers is the op → command table. It is the only place in the agent that
 // knows HAProxy command strings.
 var compilers = map[string]compiler{
+	api.OpHardeningSet:         compileHardening,
 	api.OpBackendAdd:           compileBackendAdd,
 	api.OpBackendPurge:         compilePurgeBackend,
 	api.OpServerPurge:          compilePurgeServer,

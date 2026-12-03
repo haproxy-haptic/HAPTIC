@@ -3340,6 +3340,17 @@ haproxyConfig:
   template: |
     {%- import "util-backend" for Backend -%}
     {%- import "util-frontend-filter-chain" for FrontendFilterChain -%}
+    {%- var hardeningRaw = extraContext | dig("httpHardeningProfiles") -%}
+    {%- var hardening, isMap = hardeningRaw.(map[string]any) -%}
+    {%- if hardeningRaw != nil && !isMap -%}{{ fail("httpHardeningProfiles must be a map of named profiles") }}{%- end -%}
+    {%- if len(hardening) > 0 -%}
+    {%- if !semver_gte(extraContext | dig("haproxyVersion") | fallback(""), "3.5") -%}
+    {{- fail("httpHardeningProfiles requires HAProxy 3.5 or later") -}}
+    {%- end -%}
+    {%- var tokens, hardeningErr = planRegistry.HardeningProfiles(hardening) -%}
+    {%- if hardeningErr != nil -%}{{ fail(tostring(hardeningErr)) }}{%- end -%}
+    {{ tokens }}
+    {%- end -%}
     global
         {{ render "global-settings" | indent(2, true) }}
 
@@ -3523,6 +3534,26 @@ haproxyConfig:
           {{- regexp("\\n([ \\t]*\\n)+").ReplaceAll(input, "\n\n") -}}
 
 validationTests:
+  test-managed-hardening-profiles:
+    minHAProxyVersion: "3.5"
+    extraContext:
+      haproxyVersion: "3.5.0"
+      httpHardeningProfiles:
+        edge: {from: untrusted, flags: {reject-lowercase-method: true}}
+        child: {from: edge}
+        pinned: {from: edge, flags: {reject-lowercase-method: false}}
+    assertions:
+      - {type: haproxy_valid}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^http-hardening child from edge\n  reject-lowercase-method on$'}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^http-hardening pinned from edge\n  reject-lowercase-method off$'}
+
+  test-managed-hardening-profiles-below-3-5:
+    extraContext:
+      haproxyVersion: "3.4.0"
+      httpHardeningProfiles: {edge: {from: untrusted}}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'httpHardeningProfiles requires HAProxy 3.5'}
+
   test-access-log-hardening:
     minHAProxyVersion: "3.5"
     extraContext: {haproxyVersion: "3.5.0"}

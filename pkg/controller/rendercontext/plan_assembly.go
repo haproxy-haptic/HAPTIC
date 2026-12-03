@@ -519,6 +519,8 @@ func (r *PlanRegistry) classifyLine(line string) (planToken, bool, error) {
 
 func canonicalSectionKind(kind string) (string, bool) {
 	switch kind {
+	case renderplan.SectionKindHardening:
+		return renderplan.SectionKindHardening, true
 	case renderplan.SectionKindProfile:
 		return renderplan.SectionKindProfile, true
 	case renderplan.SectionKindBackend:

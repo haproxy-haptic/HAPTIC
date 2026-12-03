@@ -288,6 +288,9 @@ func (e *execution) purgeBackend(index int, p *Program) error {
 }
 
 func (e *execution) program(index int, p *Program) error {
+	if p.Kind == api.OpHardeningSet {
+		return e.applyHardening(index, p)
+	}
 	if p.Kind == api.OpBackendPurge {
 		return e.purgeBackend(index, p)
 	}

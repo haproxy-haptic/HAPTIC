@@ -49,6 +49,8 @@ type FileRegistrar interface {
 // Section, Backend and ProfileGroup return a placeholder line that the
 // assembler replaces with the registered text; nothing else may emit one.
 type PlanRegistrar interface {
+	HardeningProfiles(map[string]any) (string, error)
+
 	// Section registers section text under a kind ("profile" or "backend")
 	// and a name, and returns its placeholder line. Registering the same
 	// (kind, name) twice is fine while the text is identical.
