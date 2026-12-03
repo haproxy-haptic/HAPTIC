@@ -848,6 +848,9 @@ templateSnippets:
             "%(retries:sint)rc",
             "%(term)ts",
           } -%}
+      {%- if semver_gte(extraContext | dig("haproxyVersion") | fallback(""), "3.5") -%}
+        {%- items = append(items, "%(worker_id)[worker_id]") -%}
+      {%- end -%}
       {{- "\n  log-format \"%{+json}o " + join(items, " ") + "\"" -}}
 
   log-fields-106-service:
@@ -946,6 +949,11 @@ templateSnippets:
         method/path/http_version and carries the query), and %CC/%CS cookies.
       #}
       %(ts)[accept_date(us),us_utime(%Y-%m-%dT%H:%M:%S.%6NZ)]
+      {% if semver_gte(extraContext | dig("haproxyVersion") | fallback(""), "3.5") %}
+      %(worker_id)[worker_id]
+      %(client_hardening_reject)[fs.hdng.fixed,hdng_rej_name]
+      %(server_hardening_reject)[bs.hdng.fixed,hdng_rej_name]
+      {% end %}
       %(req_id)ID
       %(trace_id)[var(txn.trace_id)]
       {# The address the client connected TO — which VIP or entry point served
@@ -3515,6 +3523,19 @@ haproxyConfig:
           {{- regexp("\\n([ \\t]*\\n)+").ReplaceAll(input, "\n\n") -}}
 
 validationTests:
+  test-access-log-hardening:
+    minHAProxyVersion: "3.5"
+    extraContext: {haproxyVersion: "3.5.0"}
+    assertions:
+      - {type: haproxy_valid}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^  log-format "[^"\n]*%\(worker_id\)\[worker_id\][^"\n]*%\(client_hardening_reject\)\[fs\.hdng\.fixed,hdng_rej_name\] %\(server_hardening_reject\)\[bs\.hdng\.fixed,hdng_rej_name\]'}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^  log-format "[^"\n]*%\(term\)ts %\(worker_id\)\[worker_id\]"$'}
+
+  test-access-log-hardening-absent-below-3-5:
+    extraContext: {haproxyVersion: "3.4.0"}
+    assertions:
+      - {type: not_contains, target: haproxy.cfg, pattern: 'hdng_rej_name|%\(worker_id\)'}
+
   test-default-http-bind-without-routes:
     description: The default HTTP port is bound and answers 404 even when no resource routes traffic.
     extraContext: {httpPort: 80}

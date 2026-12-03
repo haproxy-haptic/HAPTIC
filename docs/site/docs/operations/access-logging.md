@@ -45,6 +45,8 @@ and apply them with `helm upgrade`.
 | `namespace`, `service` | Namespace and name of the Kubernetes Service for the selected backend. The Service can be in a different namespace from the routing resource |
 | `destination_ip` | Destination address as HAProxy sees it, after any address translation by your load balancer or cluster network |
 | `instance_pod`, `instance_node` | HAProxy pod and node that handled the request. Empty when the pod identity environment variables aren't supplied |
+| `worker_id` | HAProxy 3.5+ worker that emitted the HTTP or TCP record. With the default generated ID, a reload gives the new worker a different ID |
+| `client_hardening_reject`, `server_hardening_reject` | HAProxy 3.5+ HTTP hardening rule that rejected client or backend traffic on the stream. Empty when no rejection was recorded on that side. A client request rejected before HAProxy creates the stream can only be diagnosed from the protocol multiplexer’s logs |
 | `trace_id` | Distributed trace ID from a valid inbound `traceparent`. With tracing enabled, HAPTIC creates one if the client supplies none; otherwise the field is empty |
 | `client_ip` | Client address, after any `src-ip-header` rewrite |
 | `frontend`, `backend`, `server` | HAProxy frontend, backend, and server names |
