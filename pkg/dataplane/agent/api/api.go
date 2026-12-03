@@ -384,9 +384,12 @@ type ApplyTiming struct {
 
 // OpResult is one executed op's verdict.
 type OpResult struct {
-	Kind   string `json:"kind"`
-	OK     bool   `json:"ok"`
-	Output string `json:"output,omitempty"`
+	// DrainingBackend is local to the agent. Its servers are still purging,
+	// so the worker-fenced delete queue must finish removing the backend.
+	DrainingBackend string `json:"-"`
+	Kind            string `json:"kind"`
+	OK              bool   `json:"ok"`
+	Output          string `json:"output,omitempty"`
 }
 
 // ReloadInfo describes the reload an apply performed or scheduled.

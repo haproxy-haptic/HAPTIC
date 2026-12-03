@@ -218,7 +218,10 @@ reload to add endpoints.
 On 3.5 a removed endpoint enters maintenance immediately. HAProxy completes
 its deletion after existing connections drain. When an entire eligible backend
 disappears, HAPTIC moves routing away, sends `unpublish backend` and requests background
-purge of its servers and the backend. A subsequent add can wait up to two
+purge of its servers. If HAProxy reports that any servers are still draining,
+the agent queues the parent backend for deletion on the same worker. This
+releases the backend name only after the servers have released their global identifiers. An
+empty backend can be purged immediately. A subsequent add can wait up to two
 seconds for the same name to become available. If the name stays occupied,
 HAPTIC recovers through the usual reload of the desired configuration.
 

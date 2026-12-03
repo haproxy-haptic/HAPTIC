@@ -368,7 +368,7 @@ func TestNativePurgeDrainsBeforeNameReuse(t *testing.T) {
 	added := []api.Op{
 		{Kind: api.OpBackendAdd, Backend: backend, Profile: defaultsProfile, Mode: "http"},
 		{Kind: api.OpServerAdd, Backend: backend, Server: "endpoint", Address: "127.0.0.1", Port: upstreamPort,
-			Keywords: []api.KeywordArg{{Name: "from", Args: []string{"be:"}}}},
+			Keywords: []api.KeywordArg{{Name: "from", Args: []string{"be:"}}, {Name: "guid", Args: []string{"purge-endpoint"}}}},
 		{Kind: api.OpServerEnable, Backend: backend, Server: "endpoint"},
 		{Kind: api.OpBackendPublish, Backend: backend},
 		{Kind: api.OpMapAdd, Path: hostMapPath, Key: host, Value: backend},
@@ -406,6 +406,9 @@ func TestNativePurgeDrainsBeforeNameReuse(t *testing.T) {
 		{Kind: api.OpBackendUnpublish, Backend: backend},
 		{Kind: api.OpBackendPurge, Backend: backend},
 	}, "be-2")
+	state, stateErr := e.client.State(t.Context(), api.StateRead{})
+	require.NoError(t, stateErr)
+	require.Contains(t, state.PendingDeletes.Backends, backend)
 	status, _, body := e.requestWithHost(host, "/")
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, "be-2", body)

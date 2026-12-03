@@ -266,7 +266,31 @@ func (e *execution) waitForNames(programs []Program) error {
 	return e.flush()
 }
 
+// A backend can have idle server connections even after its last stream has
+// ended. HAProxy 3.5.0 may delete such a backend while a server still owns its
+// GUID. Only send the parent purge after HAProxy confirms every child is gone.
+func (e *execution) purgeBackend(index int, p *Program) error {
+	if err := e.flush(); err != nil {
+		return err
+	}
+	result, err := e.once(index, p.Commands[0])
+	if err != nil {
+		return err
+	}
+	if result.Err != nil {
+		return e.record(index, result)
+	}
+	if !strings.HasSuffix(strings.TrimSpace(result.Output), ", 0 scheduled, 0 skipped.") {
+		e.results[index].DrainingBackend = p.backend
+		return nil
+	}
+	return e.add(index, p.Commands[1])
+}
+
 func (e *execution) program(index int, p *Program) error {
+	if p.Kind == api.OpBackendPurge {
+		return e.purgeBackend(index, p)
+	}
 	for _, cmd := range p.Commands {
 		cmd.Text = strings.ReplaceAll(cmd.Text, VersionPlaceholder, e.version)
 		var err error
