@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- The access log's `tls_group` names the key exchange group a TLS connection negotiated, such as `X25519` or `X25519MLKEM768`. It needs HAProxy 3.2 or later.
 - `extraContext.clientConnections` limits how many new connections one client address opens across all HAProxy pods, counted in the shared rate-limit store. In `deny` mode a client over the budget gets `429`, and every pod then closes its new connections before the TLS handshake for `denyFor`. `detect` only records the `client_connections` access-log field. `extraContext.timeoutClientHandshake` sets HAProxy's `timeout client-hs` ([#760](https://github.com/haproxy-haptic/HAPTIC/issues/760)).
 - `haproxy.autoscaling` scales the HAProxy Deployment with a plain HorizontalPodAutoscaler on the `haproxy` container's CPU, without KEDA, and leaves `replicas` off the Deployment while on ([#761](https://github.com/haproxy-haptic/HAPTIC/issues/761)).
 - `haproxy.keda.annotations` sets annotations on the ScaledObject, merged over `commonAnnotations`. With `scaledobject.keda.sh/transfer-hpa-ownership: "true"` and `haproxy.keda.advanced.horizontalPodAutoscalerConfig.name`, KEDA adopts the HPA of `haproxy.autoscaling` when you switch to KEDA, so `replicas` never returns to the Deployment.

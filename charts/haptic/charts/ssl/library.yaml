@@ -243,9 +243,18 @@ templateSnippets:
     template: |-
       {# One format string is shared by every HTTP frontend, so ssl_fc_* render ""
           on plain HTTP. Cipher omitted — the global ssl-default-bind-ciphers policy
-          makes it near-constant fleet-wide. #}
+          makes it near-constant fleet-wide. The key exchange group varies per client,
+          and TLS 1.3 cipher suites don't name it. #}
       %(tls_version)[ssl_fc_protocol]
       %(tls_sni)[ssl_fc_sni]
+
+  log-fields-201-tls-group:
+    template: |-
+      {# HAProxy 3.0 has no ssl_fc_curve with AWS-LC, which its images use, and
+          refuses the whole log-format. #}
+      {%- if semver_gte(extraContext | dig("haproxyVersion") | fallback(""), "3.2") %}
+      %(tls_group)[ssl_fc_curve]
+      {%- end %}
 
   log-fields-205-tls-resumption:
     template: |-
@@ -1545,6 +1554,55 @@ validationTests:
         description: >-
           Typed :bool because ssl_fc_is_resumed always resolves; a typed item
           whose fetch does not resolve would render "" into a boolean slot.
+
+  test-access-log-tls-group:
+    description: From HAProxy 3.2 the access log names the negotiated key exchange group.
+    minHAProxyVersion: "3.2"
+    extraContext: {haproxyVersion: "3.2.0"}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: { namespace: default, name: access-log-tls-group }
+          spec:
+            ingressClassName: haptic
+            tls:
+              - hosts: [tls-group.example.com]
+                secretName: shared-tls
+            rules:
+              - host: tls-group.example.com
+                http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend: { service: { name: echo, port: { number: 80 } } }
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: '%\(tls_group\)\[ssl_fc_curve\]'}
+
+  test-access-log-tls-group-absent-below-3-2:
+    description: HAProxy 3.0 refuses ssl_fc_curve with AWS-LC, so the gate is pinned from both sides.
+    extraContext: {haproxyVersion: "3.0.0"}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: { namespace: default, name: access-log-tls-group }
+          spec:
+            ingressClassName: haptic
+            tls:
+              - hosts: [tls-group.example.com]
+                secretName: shared-tls
+            rules:
+              - host: tls-group.example.com
+                http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend: { service: { name: echo, port: { number: 80 } } }
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'ssl_fc_curve'}
 
   test-access-log-tls-resumption-field-gated:
     description: >-
