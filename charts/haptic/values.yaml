@@ -715,6 +715,8 @@ controller:
       # On HAProxy 3.5+, httpHardeningProfiles accepts named {from, flags} maps.
       # See the HTTP hardening example in operations/haproxy-versions.md.
       extraContext:  # @schema additionalProperties: true
+        # Select a built-in or managed HAProxy 3.5 profile on HTTP traffic listeners.
+        httpFrontendHardeningProfile: ""
         diagnostics:
           routingHeaders:
             # Response headers exposing HAProxy's routing decision. Disabled by

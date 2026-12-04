@@ -116,14 +116,14 @@ templateSnippets:
 
   util-ssl-bind-options:
     template: >-
-      {{- " " -}}ssl crt-list {{ pathResolver.GetPath("certificate-list.txt", "crt-list") }} alpn h2,http/1.1{% if extraContext | dig("tls", "sessionTickets", "enabled") | fallback(false) %} tls-ticket-keys {{ pathResolver.GetPath("tls-ticket-keys", "sensitive-file") }}{% end %}
+      {{- " " -}}ssl crt-list {{ pathResolver.GetPath("certificate-list.txt", "crt-list") }} alpn h2,http/1.1{% if extraContext | dig("tls", "sessionTickets", "enabled") | fallback(false) %} tls-ticket-keys {{ pathResolver.GetPath("tls-ticket-keys", "sensitive-file") }}{% end %}{{ render "util-http-bind-hardening" }}
 
   # Macro twin of util-ssl-bind-options for per-(Gateway, listener) crt-lists; the
   # bare snippet above stays so the chart-static call site remains a one-liner.
   util-ssl-bind-options-for-crtlist:
     template: |
       {%- macro SSLBindOptionsForCrtlist(crtlistFilename string) string -%}
-        {{- " " -}}ssl crt-list {{ pathResolver.GetPath(crtlistFilename, "crt-list") }} alpn h2,http/1.1{% if extraContext | dig("tls", "sessionTickets", "enabled") | fallback(false) %} tls-ticket-keys {{ pathResolver.GetPath("tls-ticket-keys", "sensitive-file") }}{% end %}
+        {{- " " -}}ssl crt-list {{ pathResolver.GetPath(crtlistFilename, "crt-list") }} alpn h2,http/1.1{% if extraContext | dig("tls", "sessionTickets", "enabled") | fallback(false) %} tls-ticket-keys {{ pathResolver.GetPath("tls-ticket-keys", "sensitive-file") }}{% end %}{{ render "util-http-bind-hardening" }}
       {%- end -%}
 
   # QUIC twin of a TLS bind: same port over UDP, same certificates, ALPN h3. ""
@@ -141,7 +141,8 @@ templateSnippets:
           var ticketKeys, _ = pathResolver.GetPath("tls-ticket-keys", "sensitive-file")
           line = line + " tls-ticket-keys " + ticketKeys
         }
-        return line + suffix
+        var hardening = render "util-http-bind-hardening"
+        return line + suffix + tostring(hardening)
       } -%}
 
   # alt-svc for responses received on a port that has a QUIC bind in `binds`, so
@@ -1716,6 +1717,20 @@ validationTests:
         target: haproxy.cfg
         pattern: '(?m)^\s+http-after-response set-header alt-svc "h3=\\":8443\\"; ma=3600" if \{ dst_port 443 \}$'
       - {type: not_contains, target: haproxy.cfg, pattern: 'txn\.h3_port'}
+
+  test-ssl-http-bind-hardening:
+    minHAProxyVersion: "3.5"
+    extraContext:
+      haproxyVersion: "3.5.0"
+      httpFrontendHardeningProfile: edge
+      httpHardeningProfiles: {edge: {from: untrusted}}
+      proxyProtocol: {enabled: true, httpPort: 8081, httpsPort: 8444}
+      http3: {enabled: true, altSvc: {port: 0, maxAge: 86400}}
+    fixtures: *fixturesTlsTriggerDefaultSsl
+    assertions:
+      - {type: haproxy_valid}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^\s+bind \*:8444 accept-proxy [^\n]+http-hardening edge$'}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^\s+bind quic4@:443 [^\n]+http-hardening edge$'}
 
   test-ssl-http3-session-tickets:
     description: The QUIC bind resumes sessions with the same ticket keys as the TCP bind.
