@@ -593,9 +593,6 @@ templateSnippets:
     template: |-
       {%- var profile = dig_string(extraContext, "", "httpFrontendHardeningProfile") -%}
       {%- if profile != "" -%}
-        {%- if !semver_gte(extraContext | dig("haproxyVersion") | fallback(""), "3.5") -%}
-          {{- fail("httpFrontendHardeningProfile requires HAProxy 3.5 or later") -}}
-        {%- end -%}
         {%- var profiles = extraContext | dig("httpHardeningProfiles") | fallback(map[string]any{}) -%}
         {%- if profile != "trusted" && profile != "untrusted" && profile != "basic-web" && dig(profiles, profile) == nil -%}
           {{- fail("unknown httpFrontendHardeningProfile: " + profile) -}}

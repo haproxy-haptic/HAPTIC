@@ -988,6 +988,10 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     # pin (haproxyEnterprisePatchVersions maps them to ""). The effective
     # series is the CI matrix's HAPROXY_VERSION or the chart default.
     EFFECTIVE_HAPROXY_SERIES="${HAPROXY_VERSION:-$(yq '.haproxyVersion' "$CHART_DIR/values.yaml")}"
+    run_helm_failure_guard "HTTP hardening profile on HAProxy 3.4" \
+        "httpFrontendHardeningProfile requires HAProxy 3.5 or later" \
+        --set-string haproxyVersion=3.4 \
+        --set-string controller.config.templatingSettings.extraContext.httpFrontendHardeningProfile=untrusted
     ENTERPRISE_PIN="$(yq ".haproxyEnterprisePatchVersions.\"${EFFECTIVE_HAPROXY_SERIES}\"" "$CHART_DIR/values.yaml")"
     if [[ -z "$ENTERPRISE_PIN" || "$ENTERPRISE_PIN" == "null" ]]; then
         run_helm_failure_guard \
