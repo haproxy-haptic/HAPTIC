@@ -712,6 +712,8 @@ controller:
     templatingSettings:
       # @schema enum: [scriggo]
       engine: scriggo  # Template engine: "scriggo" (Go templates)
+      # On HAProxy 3.5+, httpHardeningProfiles accepts named {from, flags} maps.
+      # See the HTTP hardening example in operations/haproxy-versions.md.
       extraContext:  # @schema additionalProperties: true
         diagnostics:
           routingHeaders:

@@ -378,6 +378,8 @@ func capsForDiff(state *api.State) deployplan.Caps {
 		if len(agentOps) == 0 {
 			agentOps = state.AgentOps
 		}
+	} else if len(agentOps) == 0 {
+		agentOps = deployplan.ComposedOps()
 	}
 	if version == "" {
 		version = defaultDiffHAProxyVersion

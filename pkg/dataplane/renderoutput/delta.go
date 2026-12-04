@@ -600,7 +600,7 @@ func (v *changedSectionValidator) validateAfter(
 }
 
 func (s *changedSectionState) remove(section *renderplan.Section) {
-	if section.Kind == renderplan.SectionKindCore {
+	if section.Kind == renderplan.SectionKindCore || section.Kind == renderplan.SectionKindHardening {
 		return
 	}
 	if s.occurrenceDelta == nil {
@@ -610,7 +610,7 @@ func (s *changedSectionState) remove(section *renderplan.Section) {
 }
 
 func (s *changedSectionState) add(section *renderplan.Section) {
-	if section.Kind == renderplan.SectionKindCore {
+	if section.Kind == renderplan.SectionKindCore || section.Kind == renderplan.SectionKindHardening {
 		return
 	}
 	if s.occurrenceDelta == nil {
@@ -641,7 +641,7 @@ func validateChangedSection(index int, section *renderplan.Section) error {
 		return fmt.Errorf("render output plan section %d has inexact content", index)
 	}
 	switch section.Kind {
-	case renderplan.SectionKindCore, renderplan.SectionKindBackend, renderplan.SectionKindProfile:
+	case renderplan.SectionKindHardening, renderplan.SectionKindCore, renderplan.SectionKindBackend, renderplan.SectionKindProfile:
 		return nil
 	default:
 		return fmt.Errorf("render output plan section %q has unknown kind %q", section.Name, section.Kind)

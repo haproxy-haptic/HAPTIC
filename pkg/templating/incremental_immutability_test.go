@@ -290,6 +290,10 @@ func (*incrementalImmutablePlanRegistrar) FutureMethod() {}
 
 type incrementalImmutableRootPlanRegistrar struct{}
 
+func (*incrementalImmutableRootPlanRegistrar) HardeningProfiles(map[string]any) (string, error) {
+	return "", nil
+}
+
 func (*incrementalImmutableRootPlanRegistrar) Section(_, _, _ string) (string, error) {
 	return "", nil
 }

@@ -21,6 +21,7 @@ import (
 // Caps is what one pod can do at runtime: what its HAProxy version accepts and
 // which op kinds its agent executes.
 type Caps struct {
+	Hardening       bool
 	PurgeServers    bool
 	PurgeBackends   bool
 	DynamicServers  bool            // add server / del server
@@ -52,6 +53,7 @@ func CapsFor(haproxyVersion string, agentOps []string) Caps {
 	caps.ServerInitState = atLeast(1)
 	caps.DynamicBackends = atLeast(4)
 	caps.ServerDefaults = atLeast(5)
+	caps.Hardening = atLeast(5) && caps.AgentOps[api.OpHardeningSet]
 	caps.PurgeServers = caps.ServerDefaults && caps.executes(api.OpServerPurge)
 	caps.PurgeBackends = caps.ServerDefaults && caps.executes(api.OpBackendPurge)
 	return caps

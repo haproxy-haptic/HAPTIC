@@ -84,7 +84,7 @@ func validateSections(
 			return nil, nil, fmt.Errorf("render output plan section %d has inexact content", index)
 		}
 		switch section.Kind {
-		case renderplan.SectionKindCore:
+		case renderplan.SectionKindHardening, renderplan.SectionKindCore:
 		case renderplan.SectionKindBackend:
 			if _, exists := backendSections[section.Name]; exists {
 				return nil, nil, fmt.Errorf("render output plan backend section %q is duplicated", section.Name)
