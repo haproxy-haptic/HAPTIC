@@ -119,7 +119,9 @@ controller:
               reject-underscore-in-header-name: false
 ```
 
-Select the appropriate profile on a `bind` or `server` line in your template,
+Set `controller.config.templatingSettings.extraContext.httpFrontendHardeningProfile` to a built-in or managed profile name to select it on the chart’s HTTP/1, HTTP/2 and HTTP/3 traffic listeners. This also covers cleartext loopback listeners behind TCP protocol detection and HTTPS behind PROXY protocol. Leave it empty for HAProxy’s automatic choice. Set it after all pods reach 3.5.
+
+For a custom listener or upstream, select the appropriate profile on a `bind` or `server` line in your template,
 for example `bind :8081 http-hardening public-api`. Defining a profile alone
 leaves traffic on the listener's existing policy. A profile starts from
 `untrusted` by default. Its parent can be another managed profile or one of

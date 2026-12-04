@@ -159,6 +159,7 @@ when testing another build.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
+| `controller.config.templatingSettings.extraContext.httpFrontendHardeningProfile` | string | `""` | Apply a built-in or configured HTTP hardening profile to HTTP frontend binds on HAProxy 3.5 and later. An empty value uses HAProxy’s default profile selection. |
 | `controller.config.templatingSettings.extraContext.tune.bufsize` | int | `16384` | HAProxy buffer size. Body inspection can raise it through `requestBodyInspection.haproxyBuffer.sizeBytes`; the larger value is used. |
 | `controller.config.templatingSettings.extraContext.tune.cliMaxPayloadSize` | int | `131072` | HAProxy's `tune.cli.max-payload-size`, the ceiling on one runtime CLI payload. Emitted on HAProxy 3.4 and above only: the keyword doesn't exist below it, where a payload is capped by `tune.bufsize` instead |
 | `controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer.sizeBytes` | int | `16384` | Request-body inspectors need the whole body buffered, so this raises the shared HAProxy `tune.bufsize` whenever it names the larger of the two. API validation and Coraza policy body caps must fit within `sizeBytes - reservedBytes` |

@@ -47,7 +47,7 @@ check "cmd/playground (untagged)" ./cmd/playground GOOS=js GOARCH=wasm
 # missing, depending on whether go list finished writing first. check() above
 # already captures for this reason.
 playground_deps="$(GOOS=js GOARCH=wasm go list -deps -tags=playground ./cmd/playground)"
-if ! printf '%s\n' "$playground_deps" | grep -qE "$BANNED"; then
+if ! grep -qE "$BANNED" <<< "$playground_deps"; then
   echo "FAIL: the playground no longer links the syntax + schema check it answers haproxy_valid with"
   fail=1
 else

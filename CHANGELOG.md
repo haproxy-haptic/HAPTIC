@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Select a built-in or managed HTTP hardening profile for the chart’s HTTP traffic listeners with `extraContext.httpFrontendHardeningProfile` on HAProxy 3.5.
+
 - On HAProxy 3.5, HAPTIC applies edits to flags in managed HTTP hardening profiles through the runtime socket. Children inherit edits unless they override the flag. See [HTTP hardening profiles](https://haproxy-haptic.org/docs/dev/operations/haproxy-versions/#managed-http-hardening-profiles).
 - Select `haproxyVersion: "3.5"` for HAProxy Community 3.5. Eligible backend and endpoint removals drain in HAProxy, runtime server creation inherits backend defaults, and the bundled JWT policy uses the dedicated public-key verifier once the fleet reaches 3.5. The chart default remains 3.4 LTS.
 - A server record's `template` key declares a `server-template` of that many slots. Any change to it reloads, since `add`, `set` and `del server` cannot address the slots as one. `currentConfig` lists no entry for it, since its slots get their names and addresses at runtime.

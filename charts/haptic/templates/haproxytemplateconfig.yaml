@@ -104,6 +104,9 @@ spec:
   {{- $_ := set $config "templatingSettings" ($config.templatingSettings | default dict) }}
   {{- $_ := set $config.templatingSettings "extraContext" (include "haptic.extraContext" . | fromYaml) }}
   {{- $extraContext := $config.templatingSettings.extraContext }}
+  {{- if and $extraContext.httpFrontendHardeningProfile (semverCompare "<3.5.0" .Values.haproxyVersion) }}
+    {{- fail "httpFrontendHardeningProfile requires HAProxy 3.5 or later" }}
+  {{- end }}
   {{- /* What validationTests render with instead of extraContext, so an
          operator's values cannot change what a test asserts. */ -}}
   {{- $testRoot := dict "Values" (include "haptic.testValues" . | fromJson) "Release" .Release "Chart" .Chart "Files" .Files "Capabilities" .Capabilities "Template" .Template }}

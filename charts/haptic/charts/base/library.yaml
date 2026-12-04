@@ -589,6 +589,17 @@ templateSnippets:
         return out
       }) -%}
 
+  util-http-bind-hardening:
+    template: |-
+      {%- var profile = dig_string(extraContext, "", "httpFrontendHardeningProfile") -%}
+      {%- if profile != "" -%}
+        {%- var profiles = extraContext | dig("httpHardeningProfiles") | fallback(map[string]any{}) -%}
+        {%- if profile != "trusted" && profile != "untrusted" && profile != "basic-web" && dig(profiles, profile) == nil -%}
+          {{- fail("unknown httpFrontendHardeningProfile: " + profile) -}}
+        {%- end -%}
+        {{- " http-hardening " + profile -}}
+      {%- end -%}
+
   util-http-frontend-settings:
     template: |-
       {{ "\n" }}    option idle-close-on-response{{ render "util-log-format-http" }}
@@ -3474,7 +3485,7 @@ haproxyConfig:
         mode http
         # accept-proxy reads the PROXY v2 header from http-h1-loopback's send-proxy-v2,
         # so `src` and logging see the original client.
-        bind unix@/etc/haproxy/http-h1-frontend.sock mode 660 accept-proxy{{ render "util-http-frontend-settings" }}
+        bind unix@/etc/haproxy/http-h1-frontend.sock mode 660 accept-proxy{{ render "util-http-bind-hardening" }}{{ render "util-http-frontend-settings" }}
         {# Extension point for early frontend directives (options, captures, ACLs) #}
         {# Runs BEFORE routing logic; use frontend-filters-* for post-routing manipulation #}
         {{ render "frontend-forwarded-headers" | indent(2, true) }}
@@ -3497,7 +3508,7 @@ haproxyConfig:
         # HAProxy can't auto-detect h2c on plaintext binds. The outer tcp
         # inspector has already classified the connection by preface, so
         # only h2c traffic reaches this socket.
-        bind unix@/etc/haproxy/http-h2c-frontend.sock mode 660 accept-proxy proto h2{{ render "util-http-frontend-settings" }}
+        bind unix@/etc/haproxy/http-h2c-frontend.sock mode 660 accept-proxy proto h2{{ render "util-http-bind-hardening" }}{{ render "util-http-frontend-settings" }}
         {# Same render_glob extension points as the h1 sibling — every #}
         {# routing/filter snippet lands in both protocols' frontends so #}
         {# behaviour stays in lockstep regardless of which protocol the #}
@@ -3534,6 +3545,22 @@ haproxyConfig:
           {{- regexp("\\n([ \\t]*\\n)+").ReplaceAll(input, "\n\n") -}}
 
 validationTests:
+  test-http-bind-hardening:
+    minHAProxyVersion: "3.5"
+    extraContext:
+      haproxyVersion: "3.5.0"
+      httpFrontendHardeningProfile: untrusted
+    assertions:
+      - {type: haproxy_valid}
+      - {type: contains, target: haproxy.cfg, pattern: 'bind unix@/etc/haproxy/http-h1-frontend\.sock mode 660 accept-proxy http-hardening untrusted'}
+      - {type: contains, target: haproxy.cfg, pattern: 'bind unix@/etc/haproxy/http-h2c-frontend\.sock mode 660 accept-proxy proto h2 http-hardening untrusted'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'bind \*:8404[^\n]*http-hardening'}
+
+  test-unknown-http-bind-hardening-profile:
+    extraContext: {haproxyVersion: "3.5.0", httpFrontendHardeningProfile: missing}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'unknown httpFrontendHardeningProfile'}
+
   test-managed-hardening-profiles:
     minHAProxyVersion: "3.5"
     extraContext:
