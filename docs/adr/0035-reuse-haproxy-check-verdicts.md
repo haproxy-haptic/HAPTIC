@@ -34,7 +34,8 @@ starting a process. Only passes and HAProxy refusals are stored. A check that
 couldn't run, or was cancelled, is never stored and runs again next time.
 
 The admission webhook's strict-DNS service has a store of its own and reuses a
-verdict only while it is younger than `controller.admissionVerdictMaxAge`
+verdict only while it is younger than the chart value
+`controller.config.controller.admissionVerdictMaxAge`
 (default 30 s; `0` disables reuse). `-dr` verdicts have no age limit. The
 command line is part of the key, so a strict check is never answered by a `-dr`
 verdict or the reverse.
