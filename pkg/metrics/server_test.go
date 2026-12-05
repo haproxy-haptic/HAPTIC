@@ -365,6 +365,35 @@ func TestServer_SetRegistry_NoPortRebind(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+// The Go runtime and process series belong to the process, not to a
+// registry, so they are served whatever registry is current and survive a
+// swap (HAPTIC #802).
+func TestServer_ServesRuntimeMetricsAcrossRegistrySwaps(t *testing.T) {
+	server, cancel := startServer(t, prometheus.NewRegistry())
+	defer cancel()
+
+	scrape := func() string {
+		t.Helper()
+		resp, err := http.Get("http://" + server.Addr() + "/metrics")
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return string(body)
+	}
+
+	before := scrape()
+	server.SetRegistry(prometheus.NewRegistry())
+	after := scrape()
+
+	for _, body := range []string{before, after} {
+		assert.Contains(t, body, "go_goroutines ")
+		assert.Contains(t, body, "go_memstats_heap_inuse_bytes ")
+		assert.Contains(t, body, "go_gc_duration_seconds")
+		assert.Contains(t, body, "process_resident_memory_bytes ")
+	}
+}
+
 func BenchmarkServer_MetricsEndpoint(b *testing.B) {
 	registry := prometheus.NewRegistry()
 
