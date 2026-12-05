@@ -288,6 +288,11 @@ rendered config invalid: [ALERT] config: parsing [/etc/haproxy/haproxy.cfg:214]:
 'http-request' expects ...
 ```
 
+Admission also resolves the server names in the rendered config. It reuses
+HAProxy's verdict on an identical configuration for
+`controller.config.controller.admissionVerdictMaxAge` (default `30s`), so a
+DNS fix can take that long to reach admission.
+
 Fix the template or resource named in the denial, then retry with
 `kubectl apply --dry-run=server -f ingress.yaml` before applying it. Admission
 uses your live resources. Local `haptic validate` runs the fixtures in your

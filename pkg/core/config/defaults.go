@@ -34,6 +34,11 @@ const (
 	// Fail budget is the deadline that matters.
 	DefaultRenderGateInterval = time.Second
 
+	// DefaultAdmissionVerdictMaxAge bounds the reuse of an admission
+	// webhook's strict-DNS `haproxy -c` verdict. DNS answers change on the
+	// order of their TTLs, and the deploy path checks with -dr regardless.
+	DefaultAdmissionVerdictMaxAge = 30 * time.Second
+
 	// DefaultConfigPublishInterval throttles HAProxyCfg CRD updates to coalesce
 	// rapid renders during endpoint churn. Bounds the observable gap between
 	// pod status.deployedToPods[].checksum and spec.checksum.
@@ -204,6 +209,13 @@ func (d *DataplaneConfig) GetConfigPublishInterval() time.Duration {
 // or the default if not specified or invalid.
 func (c *ControllerConfig) GetRenderGateInterval() time.Duration {
 	return parseDurationOr(c.RenderGateInterval, DefaultRenderGateInterval)
+}
+
+// GetAdmissionVerdictMaxAge returns how long admission reuses a strict-DNS
+// verdict, the default if not specified or invalid, and zero (no reuse) for a
+// negative value.
+func (c *ControllerConfig) GetAdmissionVerdictMaxAge() time.Duration {
+	return max(parseDurationOr(c.AdmissionVerdictMaxAge, DefaultAdmissionVerdictMaxAge), 0)
 }
 
 // GetLeaseDuration returns the configured lease duration

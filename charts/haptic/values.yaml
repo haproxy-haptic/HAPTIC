@@ -643,6 +643,13 @@ controller:
       # costs ~350 ms, so 1s keeps the gate under ~35% of one core.
       # Default: 1s
       renderGateInterval: 1s
+      # How long the admission webhook reuses a strict-DNS `haproxy -c`
+      # verdict for byte-identical inputs, such as repeated GitOps dry runs
+      # of an unchanged object. Admission resolves server names only as an
+      # early warning; the reconcile path checks with -dr. "0" checks every
+      # admission.
+      # Default: 30s
+      admissionVerdictMaxAge: 30s
     dataplane:
       # The controller connection port is injected from
       # haproxy.ports.dataplane so the client and managed sidecar cannot drift.

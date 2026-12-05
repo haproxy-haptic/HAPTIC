@@ -204,3 +204,30 @@ func TestRenderGateChecksBytesInputAcceptanceNeverSaw(t *testing.T) {
 		"a verdict from another executor is never reused")
 	assert.Equal(t, int32(2), refusing.checks.Load())
 }
+
+// TestAdmissionReusesStrictVerdictsWithinMaxAge pins issue #810: identical
+// admissions, such as repeated GitOps dry runs, each ran a strict-DNS
+// `haproxy -c`.
+func TestAdmissionReusesStrictVerdictsWithinMaxAge(t *testing.T) {
+	const config = "global\n    default-path origin /etc/haproxy\ndefaults\n    mode http\n    timeout connect 5s\n    timeout client 30s\n    timeout server 30s\nbackend be\n    server s1 web.example.com:80\n"
+	for _, tt := range []struct {
+		maxAge     string
+		wantChecks int32
+	}{{maxAge: "", wantChecks: 1}, {maxAge: "0", wantChecks: 2}} {
+		t.Run("maxAge="+tt.maxAge, func(t *testing.T) {
+			haproxy := &countingHAProxy{}
+			t.Cleanup(dataplane.SetHAProxyExecutor(haproxy))
+			m := metrics.NewMetrics(prometheus.NewRegistry())
+			cfg := &coreconfig.Config{Controller: coreconfig.ControllerConfig{AdmissionVerdictMaxAge: tt.maxAge}}
+			admission := newAdmissionValidator(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), observeChecks(m, "admission"))
+
+			for range 2 {
+				result := admission.ValidateWithChecksum(t.Context(), config, &dataplane.AuxiliaryFiles{}, "")
+				require.True(t, result.Valid, "%v", result.Error)
+			}
+
+			assert.Equal(t, tt.wantChecks, haproxy.checks.Load())
+			assert.InDelta(t, 2-tt.wantChecks, testutil.ToFloat64(m.HAProxyChecksReusedTotal.WithLabelValues("admission", validation.CheckPassed)), 0)
+		})
+	}
+}

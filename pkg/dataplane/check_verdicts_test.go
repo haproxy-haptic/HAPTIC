@@ -17,11 +17,13 @@ package dataplane
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,7 +115,7 @@ func runCheckAt(ctx context.Context, paths *ValidationPaths, verdicts *CheckVerd
 
 func TestCheckVerdictsAnswerIdenticalInputWithoutRunningHAProxy(t *testing.T) {
 	executor := installJudgingExecutor(t)
-	verdicts := NewCheckVerdicts(4)
+	verdicts := NewCheckVerdicts(4, 0)
 
 	reused, err := runCheck(t, verdicts, baseCheckInput())
 	require.NoError(t, err)
@@ -139,7 +141,7 @@ func TestCheckVerdictsNeverAnswerADifferentInput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			executor := installJudgingExecutor(t)
-			verdicts := NewCheckVerdicts(4)
+			verdicts := NewCheckVerdicts(4, time.Hour)
 			_, err := runCheck(t, verdicts, baseCheckInput())
 			require.NoError(t, err)
 
@@ -157,22 +159,103 @@ func TestCheckVerdictsNeverAnswerADifferentInput(t *testing.T) {
 	}
 }
 
-func TestCheckVerdictsNeverReuseStrictDNSChecks(t *testing.T) {
+func strictCheckInput() checkInput {
+	input := baseCheckInput()
+	input.strict = true
+	return input
+}
+
+type fakeClock struct{ now time.Time }
+
+func (c *fakeClock) Now() time.Time { return c.now }
+
+func newClockedVerdicts(strictMaxAge time.Duration) (*CheckVerdicts, *fakeClock) {
+	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
+	verdicts := NewCheckVerdicts(4, strictMaxAge)
+	verdicts.now = clock.Now
+	return verdicts, clock
+}
+
+func TestCheckVerdictsNeverReuseStrictDNSChecksWithoutMaxAge(t *testing.T) {
 	executor := installJudgingExecutor(t)
-	verdicts := NewCheckVerdicts(4)
-	strict := baseCheckInput()
-	strict.strict = true
+	verdicts := NewCheckVerdicts(4, 0)
 	for range 2 {
-		reused, err := runCheck(t, verdicts, strict)
+		reused, err := runCheck(t, verdicts, strictCheckInput())
 		require.NoError(t, err)
 		assert.False(t, reused)
 	}
 	assert.Equal(t, int32(2), executor.checks.Load())
 }
 
+func TestCheckVerdictsReuseStrictDNSChecksWithinMaxAge(t *testing.T) {
+	executor := installJudgingExecutor(t)
+	verdicts, clock := newClockedVerdicts(30 * time.Second)
+	invalid := strictCheckInput()
+	invalid.config += "# invalid\n"
+
+	for _, input := range []checkInput{strictCheckInput(), invalid} {
+		reused, err := runCheck(t, verdicts, input)
+		assert.False(t, reused)
+		clock.now = clock.now.Add(29 * time.Second)
+		reusedAgain, errAgain := runCheck(t, verdicts, input)
+		assert.True(t, reusedAgain, "a strict verdict younger than the max age answers")
+		assert.Equal(t, err, errAgain)
+	}
+	assert.Equal(t, int32(2), executor.checks.Load())
+}
+
+func TestCheckVerdictsExpireStrictDNSChecksAfterMaxAge(t *testing.T) {
+	executor := installJudgingExecutor(t)
+	verdicts, clock := newClockedVerdicts(30 * time.Second)
+	_, err := runCheck(t, verdicts, strictCheckInput())
+	require.NoError(t, err)
+
+	clock.now = clock.now.Add(30 * time.Second)
+	reused, err := runCheck(t, verdicts, strictCheckInput())
+	require.NoError(t, err)
+	assert.False(t, reused, "DNS may have changed since HAProxy judged it")
+	assert.Equal(t, int32(2), executor.checks.Load())
+
+	clock.now = clock.now.Add(time.Second)
+	reused, err = runCheck(t, verdicts, strictCheckInput())
+	require.NoError(t, err)
+	assert.True(t, reused, "the new check restarts the max age")
+}
+
+func TestCheckVerdictsKeepRelaxedDNSChecksPastStrictMaxAge(t *testing.T) {
+	executor := installJudgingExecutor(t)
+	verdicts, clock := newClockedVerdicts(30 * time.Second)
+	_, err := runCheck(t, verdicts, baseCheckInput())
+	require.NoError(t, err)
+
+	clock.now = clock.now.Add(24 * time.Hour)
+	reused, err := runCheck(t, verdicts, baseCheckInput())
+	require.NoError(t, err)
+	assert.True(t, reused)
+	assert.Equal(t, int32(1), executor.checks.Load())
+}
+
+func TestCheckVerdictsNeverAnswerOneDNSModeFromTheOther(t *testing.T) {
+	for _, first := range []checkInput{baseCheckInput(), strictCheckInput()} {
+		t.Run(fmt.Sprintf("strict first=%t", first.strict), func(t *testing.T) {
+			executor := installJudgingExecutor(t)
+			verdicts, _ := newClockedVerdicts(time.Hour)
+			_, err := runCheck(t, verdicts, first)
+			require.NoError(t, err)
+
+			other := first
+			other.strict = !first.strict
+			reused, err := runCheck(t, verdicts, other)
+			require.NoError(t, err)
+			assert.False(t, reused)
+			assert.Equal(t, int32(2), executor.checks.Load())
+		})
+	}
+}
+
 func TestCheckVerdictsAreScopedToTheEnvironmentAndExecutor(t *testing.T) {
 	executor := installJudgingExecutor(t)
-	verdicts := NewCheckVerdicts(4)
+	verdicts := NewCheckVerdicts(4, 0)
 	_, err := runCheck(t, verdicts, baseCheckInput())
 	require.NoError(t, err)
 
@@ -191,7 +274,7 @@ func TestCheckVerdictsAreScopedToTheEnvironmentAndExecutor(t *testing.T) {
 
 func TestCheckVerdictsRememberRefusals(t *testing.T) {
 	executor := installJudgingExecutor(t)
-	verdicts := NewCheckVerdicts(4)
+	verdicts := NewCheckVerdicts(4, 0)
 	invalid := baseCheckInput()
 	invalid.config += "# invalid\n"
 	for _, wantReused := range []bool{false, true} {
@@ -205,7 +288,7 @@ func TestCheckVerdictsRememberRefusals(t *testing.T) {
 func TestCheckVerdictsRetryChecksThatCouldNotRun(t *testing.T) {
 	executor := installJudgingExecutor(t)
 	executor.err = errors.New("signal: killed")
-	verdicts := NewCheckVerdicts(4)
+	verdicts := NewCheckVerdicts(4, 0)
 	for range 2 {
 		reused, err := runCheck(t, verdicts, baseCheckInput())
 		require.Error(t, err)
@@ -226,7 +309,7 @@ func TestCheckVerdictsRetryChecksThatCouldNotRun(t *testing.T) {
 
 func TestCheckVerdictsRequireAFreshValidationTree(t *testing.T) {
 	executor := installJudgingExecutor(t)
-	verdicts := NewCheckVerdicts(4)
+	verdicts := NewCheckVerdicts(4, 0)
 	_, err := runCheck(t, verdicts, baseCheckInput())
 	require.NoError(t, err)
 
@@ -240,7 +323,7 @@ func TestCheckVerdictsRequireAFreshValidationTree(t *testing.T) {
 
 func TestCheckVerdictsEvictTheLeastRecentlyUsed(t *testing.T) {
 	executor := installJudgingExecutor(t)
-	verdicts := NewCheckVerdicts(1)
+	verdicts := NewCheckVerdicts(1, 0)
 	other := baseCheckInput()
 	other.mapValue = "other.example.com be_b\n"
 	for _, input := range []checkInput{baseCheckInput(), other, baseCheckInput()} {

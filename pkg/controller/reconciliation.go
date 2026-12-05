@@ -430,7 +430,7 @@ type checkServices struct {
 }
 
 func newCheckServices(cfg *coreconfig.Config, logger *slog.Logger, m *metrics.Metrics) *checkServices {
-	verdicts := dataplane.NewCheckVerdicts(checkVerdictCapacity)
+	verdicts := dataplane.NewCheckVerdicts(checkVerdictCapacity, 0)
 	return &checkServices{
 		input:       newFullValidator(cfg, logger, verdicts, observeChecks(m, "input")),
 		httpContent: newFullValidator(cfg, logger, verdicts, observeChecks(m, "http_content")),

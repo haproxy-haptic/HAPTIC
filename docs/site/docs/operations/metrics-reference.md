@@ -247,7 +247,7 @@ HAPTIC validates twice. It validates your `HAProxyTemplateConfig` when it loads 
 | `haptic_validation_total` | Counter | — | HAProxy's verdicts on rendered configurations: render gate checks and failed render validations. Leader-only. |
 | `haptic_validation_errors_total` | Counter | — | Rendered configurations HAProxy refused or couldn't check. Leader-only. A `HAProxyTemplateConfig` that fails or can't finish validation doesn't count here, so this counter stays `0` while your configuration is `Unknown`. |
 | `haptic_haproxy_checks_total` | Counter | `validator`, `result` | `haproxy -c` processes this replica ran, on leader and followers. `validator` is `input` (input acceptance, every render), `render_gate`, `retained`, `http_content`, or `admission`. `result` is `passed`, `refused`, `error`, or `cancelled`. |
-| `haptic_haproxy_checks_reused_total` | Counter | `validator`, `result` | Checks answered without a process, because HAProxy had already judged the identical config, files, flags, and binary. Strict-DNS admission checks are never reused. |
+| `haptic_haproxy_checks_reused_total` | Counter | `validator`, `result` | Checks answered without a process, because HAProxy had already judged the identical config, files, flags, and binary. Admission resolves server names, so it reuses a verdict only for `controller.config.controller.admissionVerdictMaxAge` (default `30s`). |
 
 ### Config validation state
 

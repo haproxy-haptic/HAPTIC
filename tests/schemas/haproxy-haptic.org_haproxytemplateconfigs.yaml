@@ -73,6 +73,17 @@ spec:
                 description: Controller contains controller-level settings (ports,
                   leader election, etc.).
                 properties:
+                  admissionVerdictMaxAge:
+                    description: |-
+                      AdmissionVerdictMaxAge is how long the admission webhook reuses a
+                      strict-DNS `haproxy -c` verdict for byte-identical inputs.
+
+                      Admission resolves server names as an early warning; the reconcile path
+                      checks with -dr, so a reused verdict never changes what reaches the
+                      fleet. "0" checks every admission.
+                      Format: Go duration string (e.g., "30s", "0")
+                      Default: 30s
+                    type: string
                   configPublishing:
                     description: ConfigPublishing configures how rendered configs
                       are stored in CRDs.

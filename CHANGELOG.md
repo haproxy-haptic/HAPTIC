@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Admission reuses HAProxy's strict-DNS verdict on an identical configuration for `controller.admissionVerdictMaxAge` (default `30s`, `0` checks every admission), so repeated server-side dry runs of an unchanged object no longer each run `haproxy -c`. Reused checks count in `haptic_haproxy_checks_reused_total{validator="admission"}` ([#810](https://github.com/haproxy-haptic/HAPTIC/issues/810)).
 - The bundled SPOA hub no longer exports `spoa_inflight_gate_capacity`. `spoa_backpressure_waits_total` and `spoa_backpressure_wait_seconds` now count waits for a plugin slot.
 - A deploy that changes nothing no longer re-applies each HAProxy pod's unchanged `HAProxyCfg` status entry. The controller skips the apply while its informer cache shows the entry as the pod last applied it; drift-prevention rounds still verify every entry with live reads ([#791](https://github.com/haproxy-haptic/HAPTIC/issues/791)).
 - The bundled SPOA hub and its eight plugins use release builds optimized with request profiles on AMD64, ARM64 and ARMv7.
@@ -79,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
+- `controller.config.controller.admissionVerdictMaxAge` sets how long admission reuses a strict-DNS `haproxy -c` verdict (default `30s`) ([#810](https://github.com/haproxy-haptic/HAPTIC/issues/810)).
 - On HAProxy 3.5+, HTTP access logs identify the hardening rule that rejected client or backend traffic. HTTP and TCP access logs also identify the worker that handled the connection.
 - The access log's `tls_group` names the key exchange group a TLS connection negotiated, such as `X25519` or `X25519MLKEM768`. It needs HAProxy 3.2 or later.
 - `extraContext.clientConnections` limits how many new connections one client address opens across all HAProxy pods, counted in the shared rate-limit store. In `deny` mode a client over the budget gets `429`, and every pod then closes its new connections before the TLS handshake for `denyFor`. `detect` only records the `client_connections` access-log field. `extraContext.timeoutClientHandshake` sets HAProxy's `timeout client-hs` ([#760](https://github.com/haproxy-haptic/HAPTIC/issues/760)).

@@ -3,6 +3,8 @@
 ## Status
 
 Accepted 2026-10-16. Amends ADR-0032's "does not reuse a validation verdict".
+Amended 2026-12-06: admission reuses strict-DNS verdicts for a bounded age
+(issue #810).
 
 ## Problem
 
@@ -31,6 +33,12 @@ When the store holds a verdict for that key, the check returns it instead of
 starting a process. Only passes and HAProxy refusals are stored. A check that
 couldn't run, or was cancelled, is never stored and runs again next time.
 
+The admission webhook's strict-DNS service has a store of its own and reuses a
+verdict only while it is younger than `controller.admissionVerdictMaxAge`
+(default 30 s; `0` disables reuse). `-dr` verdicts have no age limit. The
+command line is part of the key, so a strict check is never answered by a `-dr`
+verdict or the reverse.
+
 The check computes the key itself; a caller can't supply one.
 The render's own content checksum, a truncated 64-bit digest, never selects a
 verdict.
@@ -48,8 +56,17 @@ runs `haproxy -c`.
 The key doesn't cover every input:
 
 - **DNS.** A strict check (no `-dr`) resolves server names, so its answer
-  depends on time. Admission and validation tests run strict checks and never
-  use the store.
+  depends on time. Validation tests run strict checks and never use the store.
+  Admission reuses a strict verdict for at most its max age. Its DNS check is
+  an early warning only: input acceptance, the render gate and the HAProxy pods
+  all run with `-dr`, so what reaches the fleet never depends on it. A reused
+  pass can admit a change whose server name stopped resolving moments ago;
+  that change deploys with the server down, exactly as it would after a
+  fresh pass. A reused refusal delays a name that just started resolving by at
+  most the max age. DNS answers change on the order of their TTLs, so the
+  window adds little staleness. Most admissions are GitOps server-side dry
+  runs whose render equals the live configuration, and each one ran a full
+  `haproxy -c` behind the admission render slots (issue #795).
 - **Files outside the validation tree.** A config that names an absolute path
   reads the controller's own filesystem, which isn't what an HAProxy pod reads.
   Such a path already escapes validation's isolation. The controller image is
