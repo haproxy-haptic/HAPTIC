@@ -1057,7 +1057,8 @@ func TestRunner_RunTests_WithCurrentConfig(t *testing.T) {
 		engine,
 		&dataplane.ValidationPaths{}, // Empty paths for unit tests
 		&Options{
-			Logger: logger,
+			Logger:         logger,
+			RetainRendered: true,
 		},
 	)
 
@@ -1132,7 +1133,7 @@ func TestRunner_RunTests_WithCurrentServers(t *testing.T) {
 			cfg, err := conversion.ConvertSpec(spec)
 			require.NoError(t, err)
 
-			results, err := New(cfg, engine, &dataplane.ValidationPaths{}, &Options{Logger: logger}).
+			results, err := New(cfg, engine, &dataplane.ValidationPaths{}, &Options{Logger: logger, RetainRendered: true}).
 				RunTests(context.Background(), "")
 			require.NoError(t, err)
 			require.Len(t, results.TestResults, 1)

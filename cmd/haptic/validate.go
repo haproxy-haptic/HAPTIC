@@ -515,6 +515,8 @@ func runValidationTests(
 			Capabilities:       capabilities,
 			HAProxyVersion:     haproxyVersion,
 			TypedResourceTypes: typedResourceTypes,
+			// --dump-rendered, --snapshot-dir, JSON/YAML output and preflight's sidecar checks read it.
+			RetainRendered: true,
 		},
 	)
 
