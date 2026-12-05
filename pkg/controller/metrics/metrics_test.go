@@ -140,6 +140,22 @@ func TestMetrics_RecordRenderFailure(t *testing.T) {
 	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.RenderErrors.WithLabelValues("warm")))
 }
 
+func TestMetrics_RecordRenderDiscarded(t *testing.T) {
+	metrics := NewMetrics(prometheus.NewRegistry())
+
+	metrics.RecordRenderDiscarded(true, RenderDiscardedInputsChanged)
+	metrics.RecordRenderDiscarded(true, RenderDiscardedOutputRefused)
+	metrics.RecordRenderDiscarded(false, RenderDiscardedInputsChanged)
+
+	assert.Equal(t, 2.0, testutil.ToFloat64(metrics.RenderTotal.WithLabelValues("warm")), "discarded renders count as renders")
+	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.RenderTotal.WithLabelValues("cold")))
+	assert.Zero(t, testutil.ToFloat64(metrics.RenderErrors.WithLabelValues("warm")), "a discarded render is no failure")
+	assert.Zero(t, testutil.ToFloat64(metrics.RenderErrors.WithLabelValues("cold")))
+	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.RenderDiscarded.WithLabelValues("warm", "inputs_changed")))
+	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.RenderDiscarded.WithLabelValues("warm", "output_refused")))
+	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.RenderDiscarded.WithLabelValues("cold", "inputs_changed")))
+}
+
 func TestMetrics_RecordApplyRejectedAndSkew(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	metrics := NewMetrics(registry)
@@ -323,6 +339,7 @@ func TestMetrics_AllMetricsRegistered(t *testing.T) {
 	metrics.RecordConfigRejected("validationtests")
 	metrics.RecordRender("warm")
 	metrics.RecordRenderFailure(true)
+	metrics.RecordRenderDiscarded(true, RenderDiscardedInputsChanged)
 
 	metricFamilies, err := registry.Gather()
 	require.NoError(t, err)
@@ -349,6 +366,7 @@ func TestMetrics_AllMetricsRegistered(t *testing.T) {
 		"haptic_deployment_consecutive_failures",
 		"haptic_render_total",
 		"haptic_render_errors_total",
+		"haptic_render_discarded_total",
 	}
 
 	// Collect registered metric names

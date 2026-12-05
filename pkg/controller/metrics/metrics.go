@@ -29,9 +29,10 @@ import (
 )
 
 const (
-	reasonLabel    = "reason"
-	resultLabel    = "result"
-	validatorLabel = "validator"
+	cacheStateLabel = "cache_state"
+	reasonLabel     = "reason"
+	resultLabel     = "result"
+	validatorLabel  = "validator"
 )
 
 // configRejectedByCoordinator labels a rejection no single validator made: one timed out or didn't answer.
@@ -42,6 +43,14 @@ const (
 	renderCold   = "cold"
 	renderWarm   = "warm"
 	renderReplay = "replay"
+)
+
+// Reasons a render is discarded rather than failed, the reason label of haptic_render_discarded_total.
+const (
+	// RenderDiscardedInputsChanged: a watched or fetched input changed while the render ran.
+	RenderDiscardedInputsChanged = "inputs_changed"
+	// RenderDiscardedOutputRefused: HAProxy already refused the identical output.
+	RenderDiscardedOutputRefused = "output_refused"
 )
 
 // Metrics holds all controller-specific Prometheus metrics.
@@ -224,8 +233,12 @@ type Metrics struct {
 	// incremental graph warm for the next leadership change.
 	RenderTotal *prometheus.CounterVec
 
-	// RenderErrors counts the reconcile renders in RenderTotal that produced no output.
+	// RenderErrors counts the reconcile renders in RenderTotal that failed.
 	RenderErrors *prometheus.CounterVec
+
+	// RenderDiscarded counts the reconcile renders in RenderTotal whose outcome
+	// was dropped without being a failure, by cache_state and reason.
+	RenderDiscarded *prometheus.CounterVec
 
 	// Build info metric
 	BuildInfo *prometheus.GaugeVec
@@ -553,15 +566,22 @@ func NewMetrics(registry prometheus.Registerer) *Metrics {
 		RenderTotal: pkgmetrics.NewCounterVec(
 			registry,
 			"haptic_render_total",
-			"Reconcile renders, failed ones included, by cache_state: cold re-evaluated every template, warm reused the incremental graph, replay reused the previous output unchanged. Counts on every replica, since followers render to keep their graph warm for a leadership change; a replica that keeps counting cold pays full render cost on each change.",
-			[]string{"cache_state"},
+			"Reconcile renders, failed and discarded ones included, by cache_state: cold re-evaluated every template, warm reused the incremental graph, replay reused the previous output unchanged. Counts on every replica, since followers render to keep their graph warm for a leadership change; a replica that keeps counting cold pays full render cost on each change.",
+			[]string{cacheStateLabel},
 		),
 
 		RenderErrors: pkgmetrics.NewCounterVec(
 			registry,
 			"haptic_render_errors_total",
 			"Reconcile renders that failed, by the cache_state they ran from; each also counts in haptic_render_total. Counts on every replica.",
-			[]string{"cache_state"},
+			[]string{cacheStateLabel},
+		),
+
+		RenderDiscarded: pkgmetrics.NewCounterVec(
+			registry,
+			"haptic_render_discarded_total",
+			"Reconcile renders dropped without failing, by the cache_state they ran from and reason: inputs_changed when an input changed while the render ran, output_refused when HAProxy already refused the identical output. Each also counts in haptic_render_total, never in haptic_render_errors_total. Counts on every replica.",
+			[]string{cacheStateLabel, reasonLabel},
 		),
 
 		// Build info metric
@@ -591,6 +611,9 @@ func (m *Metrics) initKnownSeries() {
 	}
 	for _, cacheState := range []string{renderCold, renderWarm} {
 		m.RenderErrors.WithLabelValues(cacheState)
+		for _, reason := range []string{RenderDiscardedInputsChanged, RenderDiscardedOutputRefused} {
+			m.RenderDiscarded.WithLabelValues(cacheState, reason)
+		}
 	}
 	for _, result := range configValidationResults {
 		m.ConfigValidationTotal.WithLabelValues(result)
@@ -914,15 +937,28 @@ func (m *Metrics) RecordRender(cacheState string) {
 	m.RenderTotal.WithLabelValues(cacheState).Inc()
 }
 
-// RecordRenderFailure records a reconcile render that produced no output;
+// RecordRenderFailure records a reconcile render that failed;
 // graphWarm is whether it had a committed graph to build on.
 func (m *Metrics) RecordRenderFailure(graphWarm bool) {
-	cacheState := renderCold
-	if graphWarm {
-		cacheState = renderWarm
-	}
+	cacheState := unfinishedRenderCacheState(graphWarm)
 	m.RenderTotal.WithLabelValues(cacheState).Inc()
 	m.RenderErrors.WithLabelValues(cacheState).Inc()
+}
+
+// RecordRenderDiscarded records a reconcile render dropped without failing,
+// for one of the RenderDiscarded* reasons.
+func (m *Metrics) RecordRenderDiscarded(graphWarm bool, reason string) {
+	cacheState := unfinishedRenderCacheState(graphWarm)
+	m.RenderTotal.WithLabelValues(cacheState).Inc()
+	m.RenderDiscarded.WithLabelValues(cacheState, reason).Inc()
+}
+
+// unfinishedRenderCacheState is the cache_state of a render that returned no result to read it from.
+func unfinishedRenderCacheState(graphWarm bool) string {
+	if graphWarm {
+		return renderWarm
+	}
+	return renderCold
 }
 
 // RejectedInput identifies a watched resource held at its last validated revision.

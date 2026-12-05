@@ -23,6 +23,7 @@ import (
 	"weak"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/metrics"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/pipeline"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/rendercontext"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/rendercycle"
@@ -220,7 +221,11 @@ func (c *Coordinator) attemptAcceptance(ctx context.Context, generation uint64) 
 	attemptCtx := pipeline.WithRefusedOutputs(ctx, c.ledger.isRefused)
 	result, err := c.pipeline.Execute(attemptCtx, c.storeProvider, rendercontext.RenderModeReconcile, opts...)
 	if ctx.Err() == nil {
-		c.recordRender(result, err)
+		if reason := acceptanceDiscardReason(err); reason != "" {
+			c.recordDiscardedRender(reason)
+		} else {
+			c.recordRender(result, err)
+		}
 	}
 	if err != nil {
 		if ctx.Err() == nil {
@@ -255,9 +260,20 @@ func (l *acceptanceLedger) updateCriticalContentFailure(err error) bool {
 	return firstFailure
 }
 
+// acceptanceDiscardReason names why an acceptance render ended without failing, "" when it failed.
+func acceptanceDiscardReason(err error) string {
+	switch {
+	case pipeline.InputsChanged(err):
+		return metrics.RenderDiscardedInputsChanged
+	case errors.Is(err, pipeline.ErrOutputRefusedByGate):
+		return metrics.RenderDiscardedOutputRefused
+	}
+	return ""
+}
+
 // Repeated refusals under watch churn should not bury the original diagnostic.
 func (c *Coordinator) reportPendingContent(err error) {
-	if pipeline.InputsMoved(err) || errors.Is(err, pipeline.ErrOutputRefusedByGate) {
+	if acceptanceDiscardReason(err) != "" {
 		c.logger.Debug("HTTP content stays pending", "error", err)
 		return
 	}

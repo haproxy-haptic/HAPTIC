@@ -152,6 +152,9 @@ func TestRenderSeriesStartAtZero(t *testing.T) {
 		gatherSeries(t, f.registry, "haptic_render_errors_total", "cache_state"))
 	require.Equal(t, map[string]float64{"cold": 0, "warm": 0, "replay": 0},
 		gatherSeries(t, f.registry, "haptic_render_total", "cache_state"))
+	require.Equal(t, map[string]float64{
+		"cold/inputs_changed": 0, "warm/inputs_changed": 0, "cold/output_refused": 0, "warm/output_refused": 0,
+	}, gatherSeries(t, f.registry, "haptic_render_discarded_total", "cache_state", "reason"))
 }
 
 func TestConfigRejectedSeriesStartAtZero(t *testing.T) {
