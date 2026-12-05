@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -35,6 +36,8 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/rendercontext"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/testutil"
 	busevents "github.com/haproxy-haptic/HAPTIC/pkg/events"
+	"github.com/haproxy-haptic/HAPTIC/pkg/httpstore"
+	"github.com/haproxy-haptic/HAPTIC/pkg/incremental"
 	"github.com/haproxy-haptic/HAPTIC/pkg/stores"
 )
 
@@ -63,11 +66,12 @@ func (p *recordingPipeline) Execute(
 	p.mu.Lock()
 	p.calls = append(p.calls, mode)
 	p.options = append(p.options, len(opts))
+	result, err := p.result, p.err
 	p.mu.Unlock()
 	if p.ran != nil {
 		p.ran <- struct{}{}
 	}
-	return p.result, p.err
+	return result, err
 }
 
 func (p *recordingPipeline) executions() int {
@@ -82,15 +86,18 @@ type harness struct {
 	metrics   *metrics.Metrics
 	published <-chan busevents.Event
 	files     func() (rendercontext.CurrentAuxFilesSource, error)
+	logs      *testutil.LogRecorder
 	graphWarm atomic.Bool
 	component *Component
 }
 
 func newHarness(t *testing.T, p *recordingPipeline) *harness {
 	t.Helper()
-	bus, logger := testutil.NewTestBusAndLogger()
+	bus := testutil.NewTestBus()
+	logger, logs := testutil.NewRecordingLogger()
 	h := &harness{
 		bus:      bus,
+		logs:     logs,
 		pipeline: p,
 		metrics:  metrics.NewMetrics(prometheus.NewRegistry()),
 		files:    func() (rendercontext.CurrentAuxFilesSource, error) { return newTestCurrentFilesSource(), nil },
@@ -231,6 +238,48 @@ func TestWarmerCountsFailedRendersByTheGraphTheyRanFrom(t *testing.T) {
 		return promtestutil.ToFloat64(h.metrics.RenderErrors.WithLabelValues("cold")) == 1
 	}, testutil.EventTimeout, 5*time.Millisecond)
 	assert.Equal(t, 1.0, promtestutil.ToFloat64(h.metrics.RenderTotal.WithLabelValues("cold")))
+}
+
+// A render whose inputs changed under it is discarded, not failed: nothing
+// warns about it, so counting it as an error left an alert unexplained.
+func TestWarmerCountsARenderWhoseInputsChangedAsDiscarded(t *testing.T) {
+	for name, err := range map[string]error{
+		"snapshot changed":   fmt.Errorf("preparing base changes: %w", stores.ErrSnapshotChanged),
+		"revision conflict":  fmt.Errorf("commit: %w", incremental.ErrRevisionConflict),
+		"http content moved": fmt.Errorf("leased HTTP content %w", httpstore.ErrInputsMoved),
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := &recordingPipeline{err: err, ran: make(chan struct{}, 8)}
+			h := newHarness(t, p)
+
+			h.bus.Publish(events.NewReconciliationTriggeredEvent("resource_change", true))
+			h.waitForRender(t)
+			require.Eventually(t, func() bool {
+				return promtestutil.ToFloat64(h.metrics.RenderDiscarded.WithLabelValues("warm", "inputs_changed")) == 1
+			}, testutil.EventTimeout, 5*time.Millisecond)
+			assert.Equal(t, 1.0, promtestutil.ToFloat64(h.metrics.RenderTotal.WithLabelValues("warm")))
+			assert.Zero(t, promtestutil.ToFloat64(h.metrics.RenderErrors.WithLabelValues("warm")))
+		})
+	}
+}
+
+func TestWarmerWarnsAboutAFailureAfterADiscardedRender(t *testing.T) {
+	p := &recordingPipeline{err: fmt.Errorf("commit: %w", incremental.ErrRevisionConflict), ran: make(chan struct{}, 8)}
+	h := newHarness(t, p)
+
+	h.bus.Publish(events.NewReconciliationTriggeredEvent("resource_change", true))
+	h.waitForRender(t)
+	p.mu.Lock()
+	p.err = errors.New("render exploded")
+	p.mu.Unlock()
+	h.bus.Publish(events.NewReconciliationTriggeredEvent("resource_change", true))
+	h.waitForRender(t)
+	require.Eventually(t, func() bool {
+		return promtestutil.ToFloat64(h.metrics.RenderErrors.WithLabelValues("warm")) == 1
+	}, testutil.EventTimeout, 5*time.Millisecond)
+	assert.Equal(t, 1.0, promtestutil.ToFloat64(h.metrics.RenderDiscarded.WithLabelValues("warm", "inputs_changed")))
+	assert.Equal(t, []slog.Level{slog.LevelDebug}, h.logs.Levels("Follower render discarded"))
+	assert.Equal(t, []slog.Level{slog.LevelWarn}, h.logs.Levels("Follower render failed"))
 }
 
 func TestWarmerDoesNotCountAHeldRender(t *testing.T) {

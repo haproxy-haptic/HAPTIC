@@ -311,7 +311,7 @@ func (c *Coordinator) handleReconciliationTriggered(ctx context.Context, event *
 	}
 	// The watcher queues the newer snapshot; preserve accepted state until it renders.
 	if errors.Is(err, stores.ErrSnapshotChanged) {
-		c.recordRender(nil, err)
+		c.recordDiscardedRender(metrics.RenderDiscardedInputsChanged)
 		c.logger.Debug("Reconciliation superseded by a resource change", "correlation_id", correlationID)
 		return nil
 	}
@@ -485,10 +485,20 @@ func (c *Coordinator) recordRender(result *pipeline.PipelineResult, err error) {
 	switch {
 	case c.metrics == nil || pipeline.RenderHeld(err):
 	case err != nil:
-		c.metrics.RecordRenderFailure(c.graphWarm == nil || c.graphWarm())
+		c.metrics.RecordRenderFailure(c.renderGraphWarm())
 	case result != nil:
 		c.metrics.RecordRender(result.CacheState)
 	}
+}
+
+func (c *Coordinator) recordDiscardedRender(reason string) {
+	if c.metrics != nil {
+		c.metrics.RecordRenderDiscarded(c.renderGraphWarm(), reason)
+	}
+}
+
+func (c *Coordinator) renderGraphWarm() bool {
+	return c.graphWarm == nil || c.graphWarm()
 }
 
 // handlePipelineFailure publishes phase-specific failure events followed by ReconciliationFailedEvent.

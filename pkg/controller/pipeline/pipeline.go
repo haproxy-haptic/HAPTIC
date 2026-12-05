@@ -616,9 +616,10 @@ func inputsMovedUnderTheRender(err error, mode rendercontext.RenderMode) bool {
 	return mode == rendercontext.RenderModeAdmission && errors.Is(err, stores.ErrSnapshotChanged)
 }
 
-// InputsMoved reports a render that lost the commit race to another commit.
-func InputsMoved(err error) bool {
-	return lostTheCommitRace(err)
+// InputsChanged reports a render stopped because an input changed while it ran:
+// it lost the commit race, or a store's snapshot moved mid-read.
+func InputsChanged(err error) bool {
+	return lostTheCommitRace(err) || errors.Is(err, stores.ErrSnapshotChanged)
 }
 
 // lostTheCommitRace reports whether a render's commit failed only because

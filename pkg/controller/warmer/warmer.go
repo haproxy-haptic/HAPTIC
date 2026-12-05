@@ -24,7 +24,6 @@ package warmer
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 
@@ -248,10 +247,18 @@ func (c *Component) render(ctx context.Context) {
 }
 
 func (c *Component) renderFailed(err error) {
-	if c.metrics != nil {
-		c.metrics.RecordRenderFailure(c.graphWarm == nil || c.graphWarm())
+	graphWarm := c.graphWarm == nil || c.graphWarm()
+	if pipeline.InputsChanged(err) {
+		if c.metrics != nil {
+			c.metrics.RecordRenderDiscarded(graphWarm, metrics.RenderDiscardedInputsChanged)
+		}
+		c.Logger().Debug("Follower render discarded: an input changed while it ran", "error", err)
+		return
 	}
-	if c.failing || pipeline.InputsMoved(err) || errors.Is(err, stores.ErrSnapshotChanged) {
+	if c.metrics != nil {
+		c.metrics.RecordRenderFailure(graphWarm)
+	}
+	if c.failing {
 		c.Logger().Debug("Follower render failed", "error", err)
 		return
 	}
