@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The bundled SPOA hub admits a burst of frames up to each plugin's concurrency limit. Before, a process-wide gate sized to the node's CPU count held frames back while the plugins had free slots, so a burst of plain requests could wait until HAProxy's processing timeout and get no WAF verdict. The hub no longer exports `spoa_inflight_gate_capacity`; `spoa_backpressure_waits_total` and `spoa_backpressure_wait_seconds` now count waits for a plugin slot.
+- The bundled SPOA hub admits a burst of plain requests up to each plugin's concurrency limit, so requests no longer wait until HAProxy's processing timeout without a WAF verdict.
 - Admission no longer renders and checks the configuration for an object that no watched resource selects before or after the change, such as an Ingress of another class ([#795](https://github.com/haproxy-haptic/HAPTIC/issues/795)).
 - The controller no longer keeps every `validationTest`'s rendered output while the startup load gate and live config validation run the suite. With about 1,100 tests, start-up memory peaked at twice what the suite needs ([#794](https://github.com/haproxy-haptic/HAPTIC/issues/794)).
 - `haptic_render_errors_total` counts only renders that failed. A render stopped because an input changed while it ran, or whose output HAProxy had already refused, counts in the new `haptic_render_discarded_total` by `cache_state` and `reason` instead. Before, these raised the error counter with nothing logged above Debug ([#792](https://github.com/haproxy-haptic/HAPTIC/issues/792)).
@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The bundled SPOA hub no longer exports `spoa_inflight_gate_capacity`. `spoa_backpressure_waits_total` and `spoa_backpressure_wait_seconds` now count waits for a plugin slot.
 - A deploy that changes nothing no longer re-applies each HAProxy pod's unchanged `HAProxyCfg` status entry. The controller skips the apply while its informer cache shows the entry as the pod last applied it; drift-prevention rounds still verify every entry with live reads ([#791](https://github.com/haproxy-haptic/HAPTIC/issues/791)).
 - The bundled SPOA hub and its eight plugins use release builds optimized with request profiles on AMD64, ARM64 and ARMv7.
 
