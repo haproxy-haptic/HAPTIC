@@ -43,8 +43,10 @@ invalidation on recreation remain in force.
 
 Each pod applies its entry to the `HAProxyCfg` and every referenced child with
 its own field manager. Between drift-prevention rounds a child apply identical
-to the pod's last successful one is not sent (issue #163); the `HAProxyCfg`
-entry is always applied. A drift-prevention round
+to the pod's last successful one is not sent (issue #163). An identical
+`HAProxyCfg` apply is not sent while the informer cache shows what the pod's
+last apply left on it, judged as below; a stale cache delays a repair to the
+next drift-prevention round. A drift-prevention round
 reads the `HAProxyCfg` and one label-selected list per child kind live. It
 re-applies an entry unless the object still shows exactly what that pod's last
 identical apply left on it: the same UID, the same entry, and the same managed

@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A deploy that changes nothing no longer re-applies each HAProxy pod's unchanged `HAProxyCfg` status entry. The controller skips the apply while its informer cache shows the entry as the pod last applied it; drift-prevention rounds still verify every entry with live reads ([#791](https://github.com/haproxy-haptic/HAPTIC/issues/791)).
 - The bundled SPOA hub and its eight plugins use release builds optimized with request profiles on AMD64, ARM64 and ARMv7.
 
 - The bundled maxmind plugin is v0.5.0, which indexes arrays in lookup paths, such as `[subdivisions, "0", iso_code]`.
