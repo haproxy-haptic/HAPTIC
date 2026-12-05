@@ -47,22 +47,39 @@ func startRealAgent(t *testing.T, podName string) (endpoint dataplane.Endpoint, 
 // startRealAgentWith also stores blobs in blobDir; empty leaves blobs off.
 func startRealAgentWith(t *testing.T, podName, blobDir string) (endpoint dataplane.Endpoint, baseDir string) {
 	t.Helper()
+	agent := startAgent(t, podName, &server.Config{BlobDir: blobDir})
+	return agent.endpoint, agent.baseDir
+}
+
+// realAgent is a production agent in front of the HAProxy model.
+type realAgent struct {
+	endpoint dataplane.Endpoint
+	baseDir  string
+	model    *haproxytest.HAProxy
+	registry *prometheus.Registry
+}
+
+// startAgent runs the production agent with the knobs base sets.
+func startAgent(t *testing.T, podName string, base *server.Config) *realAgent {
+	t.Helper()
 	model := haproxytest.Start(t)
-	baseDir = t.TempDir()
+	baseDir := t.TempDir()
+	registry := prometheus.NewRegistry()
 	ctx, cancel := context.WithCancel(t.Context())
 	agent, err := server.New(ctx, &server.Config{
-		BlobDir:      blobDir,
-		BaseDir:      baseDir,
-		ConfigFile:   "haproxy.cfg",
-		MasterSocket: model.MasterSocket(),
-		WorkerSocket: model.WorkerSocket(),
-		StateFile:    ".haptic-agent.json",
-		Listen:       "127.0.0.1:0",
-		Username:     agenttest.DefaultUsername,
-		Password:     agenttest.DefaultPassword,
-		AgentVersion: "drift",
-		Logger:       slog.New(slog.DiscardHandler),
-		Registry:     prometheus.NewRegistry(),
+		BlobDir:           base.BlobDir,
+		ReloadIntervalMin: base.ReloadIntervalMin,
+		BaseDir:           baseDir,
+		ConfigFile:        "haproxy.cfg",
+		MasterSocket:      model.MasterSocket(),
+		WorkerSocket:      model.WorkerSocket(),
+		StateFile:         ".haptic-agent.json",
+		Listen:            "127.0.0.1:0",
+		Username:          agenttest.DefaultUsername,
+		Password:          agenttest.DefaultPassword,
+		AgentVersion:      "drift",
+		Logger:            slog.New(slog.DiscardHandler),
+		Registry:          registry,
 	})
 	require.NoError(t, err)
 	done := make(chan error, 1)
@@ -76,14 +93,19 @@ func startRealAgentWith(t *testing.T, podName, blobDir string) (endpoint datapla
 		}
 	})
 	require.Eventually(t, agent.Ready, 10*time.Second, 10*time.Millisecond)
-	return dataplane.Endpoint{
-		URL:          "http://" + agent.Addr(),
-		Username:     agenttest.DefaultUsername,
-		Password:     agenttest.DefaultPassword,
-		PodName:      podName,
-		PodNamespace: "haptic",
-		PodUID:       podName + "-uid",
-	}, baseDir
+	return &realAgent{
+		endpoint: dataplane.Endpoint{
+			URL:          "http://" + agent.Addr(),
+			Username:     agenttest.DefaultUsername,
+			Password:     agenttest.DefaultPassword,
+			PodName:      podName,
+			PodNamespace: "haptic",
+			PodUID:       podName + "-uid",
+		},
+		baseDir:  baseDir,
+		model:    model,
+		registry: registry,
+	}
 }
 
 // driftFixture is a pod on the validated render, ready for drift rounds.

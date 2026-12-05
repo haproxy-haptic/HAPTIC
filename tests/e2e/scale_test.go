@@ -657,17 +657,6 @@ func controllerPodRuntimesEqual(before, after map[string]controllerPodRuntime) e
 	return nil
 }
 
-// scrapeControllerMetrics fetches one controller pod's /metrics (port 9090
-// via the apiserver pod proxy) and parses every UNlabelled sample into a
-// name -> value map. Labelled families aren't needed by this tier.
-func scrapeControllerMetrics(ctx context.Context, cs kubernetes.Interface, pod string) (map[string]float64, error) {
-	body, err := scrapeControllerMetricsBody(ctx, cs, pod)
-	if err != nil {
-		return nil, err
-	}
-	return parseUnlabelledMetrics(body), nil
-}
-
 func parseUnlabelledMetrics(body string) map[string]float64 {
 	out := map[string]float64{}
 	for _, line := range strings.Split(body, "\n") {
@@ -705,13 +694,13 @@ func snapshotReloadCounters(ctx context.Context, t *testing.T, cs kubernetes.Int
 	snapshot := map[string]float64{}
 	scraped := 0
 	for pod := range controllerPodNames(ctx, t, cs) {
-		metrics, err := scrapeControllerMetrics(ctx, cs, pod)
+		reloads, err := labelledMetricSum(ctx, cs, pod, "haptic_haproxy_reloads_total")
 		if err != nil {
 			t.Logf("reload-counter snapshot: %v (tolerated)", err)
 			continue
 		}
 		scraped++
-		snapshot[pod] = metrics["haptic_haproxy_reloads_total"]
+		snapshot[pod] = reloads
 	}
 	if scraped == 0 {
 		t.Fatalf("reload-counter snapshot: no controller pod's /metrics was reachable")

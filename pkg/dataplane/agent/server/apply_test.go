@@ -314,12 +314,12 @@ func TestTheSameRejectedManifestDoesNoWorkInsideTheCooldown(t *testing.T) {
 	m.Mode = api.ModeReload
 	m.ExpectedPrevPlanID = "plan-1"
 	require.False(t, h.apply(&m, files).OK)
-	reloadsAfterFirst := h.metric("haptic_agent_reloads_total", "failed")
+	reloadsAfterFirst := h.metric("haptic_agent_reloads_total", "failed", api.ReloadRequested)
 
 	m.ExpectedPrevPlanID = ""
 	result := h.apply(&m, files)
 	assert.False(t, result.OK)
-	assert.Equal(t, reloadsAfterFirst, h.metric("haptic_agent_reloads_total", "failed"),
+	assert.Equal(t, reloadsAfterFirst, h.metric("haptic_agent_reloads_total", "failed", api.ReloadRequested),
 		"a known-bad manifest must not reach HAProxy again")
 	assert.Equal(t, "global\n", h.read(configPath))
 }

@@ -95,7 +95,7 @@ func TestReloadSerializesWorkerObservation(t *testing.T) {
 		}
 	})
 	run := &applyRun{server: agent}
-	require.NoError(t, run.performReload("reloaded", "proof"))
+	require.NoError(t, run.performReload("reloaded", "proof", api.ReloadRequested))
 	select {
 	case allowed := <-interleaved:
 		assert.False(t, allowed, "verified state must not adopt a worker until reload adoption finishes")

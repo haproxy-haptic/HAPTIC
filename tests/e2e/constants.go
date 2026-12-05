@@ -94,6 +94,10 @@ const (
 	// exporter on /metrics, answering on the pod IP.
 	HAProxyStatsPort = 8404
 
+	// HAProxyAgentMetricsPort is the agent's own /metrics (the chart's
+	// haproxy.ports.agentMetrics default), plain HTTP on the pod IP.
+	HAProxyAgentMetricsPort = 5557
+
 	// DebugServiceName is the Service the chart provisions for the
 	// controller's debug + metrics endpoints. Named after the helm release
 	// (single multi-port Service rather than separate -debug/-metrics

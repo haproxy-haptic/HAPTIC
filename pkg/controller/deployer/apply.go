@@ -186,7 +186,11 @@ func (c *Component) logReload(attempt *podApply, outcome *podOutcome) {
 	case outcome.reloadSent:
 		c.Logger().Info("Reload required", "pod", pod, "reasons", outcome.reasons())
 	default:
-		c.Logger().Info("Agent fell back to a reload instead of the runtime ops; its log has the reason", "pod", pod)
+		reason := ""
+		if result.Reload != nil {
+			reason = result.Reload.Reason
+		}
+		c.Logger().Info("Agent fell back to a reload instead of the runtime ops", "pod", pod, "reason", reason)
 	}
 }
 

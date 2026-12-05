@@ -28,10 +28,6 @@ import (
 // A scheduled reload is never cancelled, so the tick only decides its latency.
 const pacerTick = 100 * time.Millisecond
 
-// reloadReasonMode is the reload the controller asked for (mode: reload), as
-// opposed to the agent's own fallbacks.
-const reloadReasonMode = "mode"
-
 // DefaultReloadTimeout bounds the wait for the new worker to answer after a
 // reload. Past it the apply reports what it knows rather than blocking.
 const DefaultReloadTimeout = api.MaxReloadMs * time.Millisecond
@@ -40,7 +36,7 @@ const DefaultReloadTimeout = api.MaxReloadMs * time.Millisecond
 func (r *applyRun) reload(reason string) error {
 	r.server.logger.Info("reloading", "plan_id", r.manifest.PlanID, "reason", reason)
 	if due, open := r.server.pacingWindow(); open {
-		if err := r.schedule(due); err != nil || reason != reloadReasonMode {
+		if err := r.schedule(due, reason); err != nil || reason != api.ReloadRequested {
 			return err
 		}
 		// The controller decided this reload and composed the in-place subset
@@ -49,7 +45,7 @@ func (r *applyRun) reload(reason string) error {
 		// baseline the worker is not on).
 		return r.runInPlace()
 	}
-	if err := r.performReload(r.manifest.PlanID, r.appliedProof); err != nil {
+	if err := r.performReload(r.manifest.PlanID, r.appliedProof, reason); err != nil {
 		return r.abort("reload", err)
 	}
 	r.result.Mode = api.ResultReload
@@ -59,10 +55,10 @@ func (r *applyRun) reload(reason string) error {
 
 // schedule defers the reload to the end of the pacing window. The controller
 // polls /v1/state to learn when it happened.
-func (r *applyRun) schedule(due time.Time) error {
-	r.server.schedulePendingReload(due, r.manifest.PlanID, r.appliedProof)
+func (r *applyRun) schedule(due time.Time, reason string) error {
+	r.server.schedulePendingReload(due, r.manifest.PlanID, r.appliedProof, reason)
 	r.result.Mode = api.ResultScheduled
-	r.result.Reload = &api.ReloadInfo{ScheduledAt: due.UTC().Format(time.RFC3339Nano)}
+	r.result.Reload = &api.ReloadInfo{ScheduledAt: due.UTC().Format(time.RFC3339Nano), Reason: reason}
 	r.server.setPhase(phaseScheduled, r.manifest.PlanID)
 	return nil
 }
@@ -70,8 +66,9 @@ func (r *applyRun) schedule(due time.Time) error {
 // performReload asks the master to re-exec and waits until the new worker
 // answers, because an op sent to the outgoing worker would be lost. planID
 // names the file set the new worker starts from, which is not always the plan
-// this apply carried: a rollback reloads the last known good one.
-func (r *applyRun) performReload(planID, planProof string) error {
+// this apply carried: a rollback reloads the last known good one. reason is
+// one of the api.Reload* reasons.
+func (r *applyRun) performReload(planID, planProof, reason string) error {
 	r.server.workerObservation.Lock()
 	defer r.server.workerObservation.Unlock()
 	// A reload consumes the scheduled one: it re-executes from the tree as it
@@ -79,10 +76,12 @@ func (r *applyRun) performReload(planID, planProof string) error {
 	r.server.clearPendingReload()
 	start := time.Now()
 	logs, err := r.server.runtime.Reload()
-	info := &api.ReloadInfo{Performed: true, OK: err == nil, Output: logs, TookMs: time.Since(start).Milliseconds()}
+	info := &api.ReloadInfo{
+		Performed: true, OK: err == nil, Output: logs, TookMs: time.Since(start).Milliseconds(), Reason: reason,
+	}
 	r.result.Reload = info
+	r.server.countReload(reason, err == nil)
 	if err != nil {
-		r.server.metrics.reloads.WithLabelValues("failed").Inc()
 		// Only HAProxy's own verdict on these bytes is worth remembering as
 		// known-bad; a socket that never answered means it never saw them.
 		// The evidence is its startup log, or the master still answering.
@@ -94,7 +93,6 @@ func (r *applyRun) performReload(planID, planProof string) error {
 		}
 		return errors.New(logs)
 	}
-	r.server.metrics.reloads.WithLabelValues("ok").Inc()
 	worker, settleErr := r.server.awaitNewWorker()
 	info.WorkerPID = worker.WorkerPID
 	info.TookMs = time.Since(start).Milliseconds()
@@ -161,12 +159,13 @@ func (s *Server) firePendingReload() {
 	if planID == "" || planProof == "" || time.Now().Before(due) {
 		return
 	}
+	reason := s.pendingReloadReason()
 	run := &applyRun{
 		server:   s,
 		manifest: &api.Manifest{PlanID: planID, PlanProof: planProof, Mode: api.ModeReload},
 		result:   api.ApplyResult{PlanID: planID, OK: true, Mode: api.ResultReload, At: time.Now().UTC().Format(time.RFC3339)},
 	}
-	if err := run.performReload(planID, planProof); err != nil {
+	if err := run.performReload(planID, planProof, reason); err != nil {
 		s.logger.Error("the scheduled reload failed", "plan_id", planID, "error", err)
 		_ = run.abort("scheduled_reload", err)
 	}
@@ -217,7 +216,7 @@ func (s *Server) readBack(run *applyRun) {
 	due, open := s.pacingWindow()
 	if open {
 		state := s.snapshot()
-		s.schedulePendingReload(due, state.AppliedPlanID, state.AppliedPlanProof)
+		s.schedulePendingReload(due, state.AppliedPlanID, state.AppliedPlanProof, api.ReloadDivergence)
 		return
 	}
 	s.selfReload()
@@ -258,7 +257,7 @@ func (s *Server) selfReload() {
 		manifest: &api.Manifest{PlanID: planID, PlanProof: planProof, Mode: api.ModeReload},
 		result:   api.ApplyResult{PlanID: planID, OK: true, Mode: api.ResultReload},
 	}
-	if err := run.performReload(planID, planProof); err != nil {
+	if err := run.performReload(planID, planProof, api.ReloadDivergence); err != nil {
 		s.logger.Error("the divergence reload failed", "error", err)
 	}
 	// The reload cleared the journal on disk, so the state file has to say so

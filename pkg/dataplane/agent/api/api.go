@@ -251,6 +251,8 @@ type State struct {
 	InvariantViolation string `json:"invariant_violation,omitempty"`
 	// Blobs are the blobs the agent holds, sorted by digest; nil without FeatureBlobs.
 	Blobs []Blob `json:"blobs,omitempty"`
+	// Reloads are the reloads this pod's HAProxy accepted, by reason.
+	Reloads ReloadCounts `json:"reloads,omitempty"`
 }
 
 // StateRead is what a state read asks the agent for.
@@ -364,6 +366,7 @@ type ApplyResult struct {
 	Inventory          *Inventory    `json:"runtime_inventory,omitempty"` // present when its generation advanced
 	At                 string        `json:"at"`                          // RFC 3339
 	Timing             ApplyTiming   `json:"timing"`
+	Reloads            ReloadCounts  `json:"reloads,omitempty"` // as in State, after this apply
 }
 
 // ApplyTiming is where an apply spent its time on the agent, for the deploy
@@ -403,6 +406,7 @@ type ReloadInfo struct {
 	TookMs      int64  `json:"took_ms,omitempty"`
 	Output      string `json:"output,omitempty"`
 	ScheduledAt string `json:"scheduled_at,omitempty"`
+	Reason      string `json:"reason,omitempty"` // one of the Reload* reasons
 }
 
 // RollbackInfo describes an abort's restore.

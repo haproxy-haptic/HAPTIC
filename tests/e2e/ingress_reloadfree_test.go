@@ -136,12 +136,11 @@ func TestIngressRouteAddRemoveIsReloadFree(t *testing.T) {
 				t.Logf("ingress cycle %d: create→200 in %s", cycle, latency.Round(time.Millisecond))
 			}
 
-			reloads := captureReloadFingerprint(ctx, t, cs).reloads - startReloads.reloads
+			endReloads := captureReloadFingerprint(ctx, t, cs)
 			t.Logf("ingress reload-free suite: %.0f reloads over %d cycles (dynamic backends: %t)",
-				reloads, reloadFreeCycles, dynamicBE)
-			if !dynamicBE && reloads > float64(2*reloadFreeCycles) {
-				t.Fatalf("on %s an Ingress add/remove reloads, but %.0f reloads over %d cycles exceeds the 2N bound",
-					ChartHAProxyVersion, reloads, reloadFreeCycles)
+				endReloads.reloads-startReloads.reloads, reloadFreeCycles, dynamicBE)
+			if !dynamicBE {
+				assertReloadsBounded(t, startReloads, endReloads, "an Ingress add/remove")
 			}
 			return ctx
 		}).
@@ -218,12 +217,11 @@ func TestCustomCRDRouteAddRemoveIsReloadFree(t *testing.T) {
 				t.Logf("custom-CRD cycle %d: backend added and removed at runtime", cycle)
 			}
 
-			reloads := captureReloadFingerprint(ctx, t, cs).reloads - startReloads.reloads
+			endReloads := captureReloadFingerprint(ctx, t, cs)
 			t.Logf("custom-CRD reload-free suite: %.0f reloads over %d cycles (dynamic backends: %t)",
-				reloads, reloadFreeCycles, dynamicBE)
-			if !dynamicBE && reloads > float64(2*reloadFreeCycles) {
-				t.Fatalf("on %s a custom Route add/remove reloads, but %.0f reloads over %d cycles exceeds the 2N bound",
-					ChartHAProxyVersion, reloads, reloadFreeCycles)
+				endReloads.reloads-startReloads.reloads, reloadFreeCycles, dynamicBE)
+			if !dynamicBE {
+				assertReloadsBounded(t, startReloads, endReloads, "a custom Route add/remove")
 			}
 			return ctx
 		}).

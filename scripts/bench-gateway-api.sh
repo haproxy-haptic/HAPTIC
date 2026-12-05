@@ -2548,8 +2548,10 @@ snapshot_controller_counter() {
     for pod in "${pods[@]}"; do
         kubectl get --raw "/api/v1/namespaces/haptic/pods/${pod}:9090/proxy/metrics" \
             > "$output_dir/${pod}.prom"
-        value="$(awk -v metric="$metric" '$1 == metric { print $2; found++ } END { if (found != 1) exit 1 }' \
-            "$output_dir/${pod}.prom")" || die "metric ${metric} missing or duplicated on ${pod}"
+        value="$(awk -v metric="$metric" '
+            $1 == metric || index($1, metric "{") == 1 { sum += $NF; found++ }
+            END { if (found == 0) exit 1; printf "%.17g\n", sum }' \
+            "$output_dir/${pod}.prom")" || die "metric ${metric} missing on ${pod}"
         sum="$(awk -v sum="$sum" -v value="$value" 'BEGIN { printf "%.17g", sum + value }')"
     done
     printf '%s\n' "$sum"
@@ -2659,6 +2661,7 @@ sample = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+(\S+)(?:\s+\S+
 optional_vector = {
     "haptic_runtime_map_divergence_total",
     "haptic_deploy_apply_total",
+    "haptic_haproxy_reloads_total",
     "haptic_apply_rejected_total",
     "haptic_runtime_server_ops_total",
     "haptic_runtime_backend_ops_total",

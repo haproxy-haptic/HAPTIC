@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,11 +10,15 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
+
+	agentserver "github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/server"
 )
 
 func TestDashboardMetricsAreRegistered(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	NewMetrics(registry)
+	// The reload panels compare the controller's count with the agents'.
+	agentserver.NewMetrics(registry, slog.New(slog.DiscardHandler))
 	descriptions := make(chan *prometheus.Desc)
 	go func() {
 		registry.Describe(descriptions)
@@ -44,6 +49,6 @@ func TestDashboardMetricsAreRegistered(t *testing.T) {
 				}
 			}
 		}
-		require.True(t, registered[base], "dashboard references unregistered controller metric %s", name)
+		require.True(t, registered[base], "dashboard references a metric neither the controller nor the agent registers: %s", name)
 	}
 }

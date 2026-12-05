@@ -28,10 +28,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
@@ -61,6 +63,10 @@ type Config struct {
 	// window; nothing but a refused or reset connection is ever retried.
 	ConnectRetries      int
 	ConnectRetryBackoff time.Duration
+	// OnReloads receives the reloads the pod reported since its previous
+	// answer, by reason. The first answer is the baseline and is not reported;
+	// counts that went down (an answer overtaken by a later one) are ignored.
+	OnReloads func(reason string, reloads uint64)
 }
 
 // Client talks to one agent.
@@ -73,6 +79,10 @@ type Client struct {
 	retries      int
 	backoff      time.Duration
 	http         *http.Client
+
+	onReloads   func(reason string, reloads uint64)
+	reloadsMu   sync.Mutex
+	reloadsSeen api.ReloadCounts // nil until the first answer
 }
 
 // New validates cfg and builds a client with its own connection pool. cfg is
@@ -97,6 +107,7 @@ func New(cfg *Config) (*Client, error) {
 		applyTimeout: cfg.PerPodApplyTimeout,
 		retries:      cfg.ConnectRetries,
 		backoff:      cfg.ConnectRetryBackoff,
+		onReloads:    cfg.OnReloads,
 		http: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
@@ -213,7 +224,28 @@ func (c *Client) State(ctx context.Context, read api.StateRead) (*api.State, err
 	if err := json.Unmarshal(body, &state); err != nil {
 		return nil, fmt.Errorf("agent client: decode state: %w", err)
 	}
+	c.noteReloads(state.Reloads)
 	return &state, nil
+}
+
+// noteReloads hands OnReloads what grew since the previous answer.
+func (c *Client) noteReloads(reported api.ReloadCounts) {
+	if c.onReloads == nil {
+		return
+	}
+	c.reloadsMu.Lock()
+	defer c.reloadsMu.Unlock()
+	if c.reloadsSeen == nil {
+		c.reloadsSeen = api.ReloadCounts{}
+		maps.Copy(c.reloadsSeen, reported)
+		return
+	}
+	for reason, count := range reported {
+		if seen := c.reloadsSeen[reason]; count > seen {
+			c.onReloads(reason, count-seen)
+			c.reloadsSeen[reason] = count
+		}
+	}
 }
 
 // Apply streams one apply: the manifest part first, the optional zstd plan
@@ -258,6 +290,7 @@ func (c *Client) Apply(ctx context.Context, m *api.Manifest, parts map[string]io
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("agent client: decode apply result: %w", err)
 	}
+	c.noteReloads(result.Reloads)
 	return &result, nil
 }
 

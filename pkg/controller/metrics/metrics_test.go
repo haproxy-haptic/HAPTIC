@@ -22,6 +22,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
 )
 
 func TestNewMetrics(t *testing.T) {
@@ -86,16 +88,18 @@ func TestMetrics_RecordDeployment(t *testing.T) {
 	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.DeploymentErrors))
 }
 
-func TestMetrics_RecordDeploymentReloads(t *testing.T) {
+func TestMetrics_RecordHAProxyReloads(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	metrics := NewMetrics(registry)
 
-	metrics.RecordDeploymentReloads(2)
-	assert.Equal(t, 2.0, testutil.ToFloat64(metrics.HAProxyReloadsTotal))
+	metrics.RecordHAProxyReloads(api.ReloadRequested, 2)
+	metrics.RecordHAProxyReloads("from-a-newer-agent", 1)
 
-	// A reload-free deployment perturbs nothing.
-	metrics.RecordDeploymentReloads(0)
-	assert.Equal(t, 2.0, testutil.ToFloat64(metrics.HAProxyReloadsTotal))
+	assert.Equal(t, 2.0, testutil.ToFloat64(metrics.HAProxyReloadsTotal.WithLabelValues(api.ReloadRequested)))
+	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.HAProxyReloadsTotal.WithLabelValues(api.ReloadUnknown)),
+		"an unknown reason must not grow the label set")
+	assert.Equal(t, len(api.ReloadReasons())+1, testutil.CollectAndCount(metrics.HAProxyReloadsTotal),
+		"every reason is exported from the start, so increase() sees the first reload")
 }
 
 func TestMetrics_RecordAgentApply(t *testing.T) {
