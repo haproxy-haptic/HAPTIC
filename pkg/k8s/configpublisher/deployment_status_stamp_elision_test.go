@@ -137,8 +137,8 @@ func driftStatusUpdate(podName, podUID, podRuntimeID, checksum string) *Deployme
 
 // TestUpdateDeploymentStatus_ElidesUnchangedAuxStamps is the headline win for
 // issue #163: the first update stamps every aux file once, and byte-identical
-// repeats issue ZERO aux-file SSA patches — while the HAProxyCfg is still
-// patched every time (its checksum/plan genuinely changes per deploy).
+// repeats issue ZERO aux-file SSA patches. Without listers the HAProxyCfg is
+// still patched every time.
 func TestUpdateDeploymentStatus_ElidesUnchangedAuxStamps(t *testing.T) {
 	ctx, publisher, counter := newAuxPublisherWithCounter(t)
 
@@ -154,7 +154,7 @@ func TestUpdateDeploymentStatus_ElidesUnchangedAuxStamps(t *testing.T) {
 	assert.Equal(t, 3, counter.aux(),
 		"identical repeats must issue no further aux-file patches (before this fix: %d)", 3+3*repeats)
 	assert.Equal(t, 1+repeats, counter.runtimeConfigs(),
-		"HAProxyCfg is patched on every update, unchanged by the elision")
+		"without an informer cache to verify it, the HAProxyCfg is patched on every update")
 }
 
 // TestUpdateDeploymentStatus_RestampsOnChangedPodIdentity verifies that a

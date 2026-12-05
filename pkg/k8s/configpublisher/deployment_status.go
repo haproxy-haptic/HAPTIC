@@ -87,7 +87,8 @@ func podStatusFieldManager(podName string) string {
 //
 // A drift check reads the HAProxyCfg and one list per auxiliary kind live and
 // re-applies an entry only where the object no longer shows what this pod's
-// identical previous apply left there (issue #376).
+// identical previous apply left there (issue #376). Other updates judge the
+// HAProxyCfg entry the same way from the informer cache.
 //
 // Precondition — single-writer-per-pod: the caller must serialize all calls
 // for a given pod. The controller's processAllPendingStatusWork runs one
@@ -132,7 +133,7 @@ func (p *Publisher) UpdateDeploymentStatus(ctx context.Context, update *Deployme
 	}
 
 	runtimeKey := stampKey{kind: runtimeConfigKind, namespace: update.RuntimeConfigNamespace, name: update.RuntimeConfigName, podName: update.PodName}
-	check := stampCheck{observed: podStatusFootprint(reads.runtimeConfig, update.PodName)}
+	check := stampCheck{observed: podStatusFootprint(p.observedRuntimeConfig(update, reads), update.PodName)}
 	if err := p.applyPodStatusToRuntimeConfig(ctx, update, runtimeKey, &podStatus, check); err != nil {
 		return fmt.Errorf("applying pod status to HAProxyCfg: %w", err)
 	}
@@ -189,7 +190,7 @@ type stampCheck struct {
 	// elideUnchanged skips on the payload alone: issue #163's elision between
 	// drift checks, for auxiliary files.
 	elideUnchanged bool
-	// observed is the footprint a drift check read live; "" when not read.
+	// observed is the footprint read for the object; "" when not read.
 	observed string
 }
 
@@ -218,6 +219,21 @@ func (p *Publisher) readDriftTargets(ctx context.Context, update *DeploymentStat
 			"runtime_config", update.RuntimeConfigName, "error", err)
 	}
 	return reads, nil
+}
+
+// observedRuntimeConfig is the HAProxyCfg copy whose footprint may justify
+// skipping the pod's apply: a drift check's live read (nil when it failed), else
+// the informer cache. A stale cache delays a repair until the next drift check,
+// which reads live.
+func (p *Publisher) observedRuntimeConfig(update *DeploymentStatusUpdate, reads statusReads) *haproxyv1alpha1.HAProxyCfg {
+	if update.IsDriftCheck || p.listers == nil || p.listers.HAProxyCfgs == nil {
+		return reads.runtimeConfig
+	}
+	cached, err := p.listers.HAProxyCfgs.HAProxyCfgs(update.RuntimeConfigNamespace).Get(update.RuntimeConfigName)
+	if err != nil {
+		return nil
+	}
+	return cached
 }
 
 // listDriftChildren lists each referenced auxiliary kind once. A kind it could
