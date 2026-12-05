@@ -26,6 +26,8 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/metrics"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/testutil"
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
+	agentclient "github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/client"
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/haproxytest"
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/server"
 )
@@ -97,7 +99,18 @@ func TestControllerCountsEveryReloadTheAgentCounts(t *testing.T) {
 	plan2, config2, aux2 := renderFor("plan-2", "192.0.2.2", mapEntry)
 	paced := deployTo(t, component, deployBus, plan2, config2, aux2, "config_validation", agent.endpoint)
 	require.Equal(t, 1, paced.PendingReloads)
-	require.Eventually(t, func() bool { return total(agentReloads()) == 2 }, 10*time.Second, 20*time.Millisecond)
+	// The agent counts a reload before its new worker answers, so wait for
+	// the reload to settle too: a restart staged while the agent still waits
+	// for its worker would be taken for the worker its own reload started.
+	client, err := agentclient.New(&agentclient.Config{
+		BaseURL: agent.endpoint.URL, Username: agent.endpoint.Username, Password: agent.endpoint.Password,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+	require.Eventually(t, func() bool {
+		state, err := client.State(t.Context(), api.StateRead{})
+		return err == nil && state.RunningPlanID == plan2.ID && total(agentReloads()) == 2
+	}, 10*time.Second, 20*time.Millisecond)
 
 	// The HAProxy container restarts: a new worker nobody asked for, and a
 	// baseline the next apply has to reload onto.
