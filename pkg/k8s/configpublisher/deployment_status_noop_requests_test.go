@@ -17,62 +17,58 @@ package configpublisher
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/watch"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/generated/clientset/versioned/fake"
 	informers "github.com/haproxy-haptic/HAPTIC/pkg/generated/informers/externalversions"
 )
 
-// newInformerBackedPublisher wires the publisher with listers fed by informers
-// over the fake clientset, as createConfigPublisher does in production.
-func newInformerBackedPublisher(t *testing.T) (ctx context.Context, kube *k8sfake.Clientset, crd *fake.Clientset, publisher *Publisher) {
+// useInformerCaches gives the publisher listers fed by informers over the fake
+// clientset, as createConfigPublisher does in production. Its watches deliver
+// nothing, so each cache holds exactly what its initial LIST returned: call it
+// after the writes the test expects the caches to show.
+func useInformerCaches(t *testing.T, crd *fake.Clientset, publisher *Publisher) {
 	t.Helper()
-	ctx, kube, crd, publisher = newTestPublisher(t)
-	informerCtx, cancel := context.WithCancel(ctx)
+	crd.PrependWatchReactor("*", func(k8stesting.Action) (bool, watch.Interface, error) {
+		return true, watch.NewFake(), nil
+	})
+	ctx, cancel := context.WithCancel(context.Background())
 	factory := informers.NewSharedInformerFactoryWithOptions(crd, 0, informers.WithNamespace("default"))
 	t.Cleanup(func() {
 		cancel()
 		factory.Shutdown()
 	})
 	resources := factory.HaproxyTemplateIC().V1alpha1()
-	publisher.listers = &Listers{
+	listers := &Listers{
 		MapFiles:     resources.HAProxyMapFiles().Lister(),
 		GeneralFiles: resources.HAProxyGeneralFiles().Lister(),
 		CRTListFiles: resources.HAProxyCRTListFiles().Lister(),
 		HAProxyCfgs:  resources.HAProxyCfgs().Lister(),
 	}
-	factory.Start(informerCtx.Done())
-	for informer, synced := range factory.WaitForCacheSync(informerCtx.Done()) {
+	factory.Start(ctx.Done())
+	for informer, synced := range factory.WaitForCacheSync(ctx.Done()) {
 		require.True(t, synced, "informer %v did not sync", informer)
 	}
-	return ctx, kube, crd, publisher
+	publisher.listers = listers
 }
 
-// waitCachedRuntimeConfig waits until the informer shows the HAProxyCfg as the
-// API server stores it.
-func waitCachedRuntimeConfig(t *testing.T, ctx context.Context, crd *fake.Clientset, publisher *Publisher) {
+// stampedFleet publishes the auxiliary-file set and stamps every pod's status.
+func stampedFleet(t *testing.T) (ctx context.Context, kube *k8sfake.Clientset, crd *fake.Clientset, publisher *Publisher) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		stored, err := crd.HaproxyTemplateICV1alpha1().HAProxyCfgs("default").Get(ctx, "test-config-haproxycfg", metav1.GetOptions{})
-		if err != nil {
-			return false
-		}
-		cached, err := publisher.listers.HAProxyCfgs.HAProxyCfgs("default").Get("test-config-haproxycfg")
-		if err != nil {
-			return false
-		}
-		for _, pod := range noopTestPods {
-			if podStatusFootprint(cached, pod.name) != podStatusFootprint(stored, pod.name) {
-				return false
-			}
-		}
-		return true
-	}, 5*time.Second, 5*time.Millisecond)
+	ctx, kube, crd, publisher = newTestPublisher(t)
+	req := auxPublishRequest()
+	_, err := publisher.PublishConfig(ctx, &req)
+	require.NoError(t, err)
+	for _, pod := range noopTestPods {
+		require.NoError(t, publisher.UpdateDeploymentStatus(ctx, noopUpdate(pod.name, pod.uid, pod.runtimeID, false)))
+	}
+	return ctx, kube, crd, publisher
 }
 
 var noopTestPods = []struct{ name, uid, runtimeID string }{
@@ -118,14 +114,8 @@ func clearRequests(kube *k8sfake.Clientset, crd *fake.Clientset) {
 // sends nothing. A drift check keeps its live reads (one HAProxyCfg GET and one
 // LIST per referenced auxiliary kind, issue #376) and writes nothing.
 func TestUpdateDeploymentStatus_NoopAppliesSendNoRequests(t *testing.T) {
-	ctx, kube, crd, publisher := newInformerBackedPublisher(t)
-	req := auxPublishRequest()
-	_, err := publisher.PublishConfig(ctx, &req)
-	require.NoError(t, err)
-	for _, pod := range noopTestPods {
-		require.NoError(t, publisher.UpdateDeploymentStatus(ctx, noopUpdate(pod.name, pod.uid, pod.runtimeID, false)))
-	}
-	waitCachedRuntimeConfig(t, ctx, crd, publisher)
+	ctx, kube, crd, publisher := stampedFleet(t)
+	useInformerCaches(t, crd, publisher)
 
 	const rounds = 5
 	for range rounds {
@@ -179,17 +169,9 @@ func TestUpdateDeploymentStatus_NoopApplyRestoresEntryTheCacheShowsChanged(t *te
 	}
 	for name, change := range tamper {
 		t.Run(name, func(t *testing.T) {
-			ctx, kube, crd, publisher := newInformerBackedPublisher(t)
-			req := auxPublishRequest()
-			_, err := publisher.PublishConfig(ctx, &req)
-			require.NoError(t, err)
-			for _, pod := range noopTestPods {
-				require.NoError(t, publisher.UpdateDeploymentStatus(ctx, noopUpdate(pod.name, pod.uid, pod.runtimeID, false)))
-			}
-			waitCachedRuntimeConfig(t, ctx, crd, publisher)
-
+			ctx, kube, crd, publisher := stampedFleet(t)
 			change(t, ctx, crd)
-			waitCachedRuntimeConfig(t, ctx, crd, publisher)
+			useInformerCaches(t, crd, publisher)
 			clearRequests(kube, crd)
 			pod := noopTestPods[0]
 			require.NoError(t, publisher.UpdateDeploymentStatus(ctx, noopUpdate(pod.name, pod.uid, pod.runtimeID, false)))
