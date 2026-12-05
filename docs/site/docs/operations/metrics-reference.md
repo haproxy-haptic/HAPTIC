@@ -206,9 +206,19 @@ required` names the controller's reasons for each `requested` reload.
 The controller's and the agent's `/metrics` endpoints also serve the standard
 Go runtime (`go_*`) and process (`process_*`) series of the Prometheus Go
 client, such as `go_memstats_heap_inuse_bytes`, `go_gc_duration_seconds`,
-`go_goroutines` and `process_resident_memory_bytes`. Use them to tell live
-heap growth from GC headroom when a container's memory rises: a growing
-working set with a flat `go_memstats_heap_inuse_bytes` is headroom, not a leak.
+`go_goroutines` and `process_resident_memory_bytes`. Use them to find out
+where a container's memory goes when it rises:
+
+- `go_memstats_heap_inuse_bytes` includes garbage the next GC frees, so
+  compare its lows over a few hours: lows that keep rising point to objects
+  the process retains.
+- `process_resident_memory_bytes` that grows while
+  `go_memstats_heap_inuse_bytes` and `go_memstats_stack_inuse_bytes` stay flat
+  points to memory outside the Go heap.
+- `go_memstats_heap_idle_bytes` minus `go_memstats_heap_released_bytes` is
+  heap memory the runtime holds but doesn't use and hasn't returned to the
+  operating system yet.
+
 For a heap profile at one moment, see
 [debug endpoints](../development/debug-endpoints.md).
 
