@@ -566,7 +566,7 @@ func NewMetrics(registry prometheus.Registerer) *Metrics {
 		RenderTotal: pkgmetrics.NewCounterVec(
 			registry,
 			"haptic_render_total",
-			"Reconcile renders, failed and discarded ones included, by cache_state: cold re-evaluated every template, warm reused the incremental graph, replay reused the previous output unchanged. Counts on every replica, since followers render to keep their graph warm for a leadership change; a replica that keeps counting cold pays full render cost on each change.",
+			"Reconcile renders by cache_state, including failed and discarded ones: cold re-evaluated every template, warm reused the incremental graph, replay reused the previous output unchanged. Counts on every replica, since followers render to keep their graph warm for a leadership change; a replica that keeps counting cold pays full render cost on each change.",
 			[]string{cacheStateLabel},
 		),
 
