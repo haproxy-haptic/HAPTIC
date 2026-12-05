@@ -8,7 +8,7 @@ The validating admission webhook needs a synchronous answer to "would this propo
 
 1. Receiving the proposed and old objects from the webhook adapter (`ValidateDirect`).
 2. Resolving the request GVK to its GVR, then finding every configured store alias for that GVR.
-3. Building one selector-aware `*stores.StoreOverlay` per alias.
+3. Building one selector-aware `*stores.StoreOverlay` per alias. When every overlay is empty, no store holds the object before or after the request, so the render inputs are the live ones; the request is admitted without a render.
 4. Delegating render+validate to `pkg/controller/proposalvalidator.Service`, which merges the overlays on top of the live stores for the duration of the call.
 5. Returning a flat allow/deny + simplified reason string (plus soft warnings) for the webhook response. Pluggable validators run inside the shared pipeline before this component receives the result.
 

@@ -99,6 +99,14 @@ func (c *Component) ValidateAdmission(ctx context.Context, gvk, namespace, name 
 		return false, fmt.Sprintf("building admission overlay: %v", err), nil, nil
 	}
 
+	// No store holds the object before or after the request, so the render
+	// inputs are the live ones and the verdict could not depend on the request.
+	if len(subjectAliases) == 0 {
+		c.logger.Debug("Admitted without rendering: no watched store selects the object",
+			"gvk", gvk, "namespace", namespace, "name", name, "operation", operation)
+		return true, "", nil, nil
+	}
+
 	c.logger.Debug("Created store overlays for dry-run",
 		"resource_types", subjectAliases,
 		"operation", operation)
