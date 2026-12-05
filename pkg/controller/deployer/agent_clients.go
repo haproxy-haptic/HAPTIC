@@ -24,11 +24,18 @@ import (
 )
 
 // clientKey is everything that gives a client authority over one pod: a
-// changed URL or credential pair is a different agent, never a reused pool.
+// changed URL or credential pair is a different agent, never a reused pool. A
+// new pod behind a reused address is a different agent too, whose reload
+// counts start over.
 type clientKey struct {
 	url      string
 	username string
 	password string
+	podUID   string
+}
+
+func clientKeyFor(endpoint *dataplane.Endpoint) clientKey {
+	return clientKey{url: endpoint.URL, username: endpoint.Username, password: endpoint.Password, podUID: endpoint.PodUID}
 }
 
 // agentClients keeps one keep-alive client per pod, so a deployment reuses the
@@ -37,6 +44,8 @@ type agentClients struct {
 	tls          *transportsecurity.Source
 	stateTimeout time.Duration
 	applyTimeout time.Duration
+	// onReloads receives every reload a pod reports (see agentclient.Config).
+	onReloads func(reason string, reloads uint64)
 
 	mu      sync.Mutex
 	clients map[clientKey]*agentclient.Client
@@ -52,7 +61,7 @@ func newAgentClients(stateTimeout, applyTimeout time.Duration) *agentClients {
 
 // For returns the client for this endpoint, creating it on first use.
 func (a *agentClients) For(endpoint *dataplane.Endpoint) (*agentclient.Client, error) {
-	key := clientKey{url: endpoint.URL, username: endpoint.Username, password: endpoint.Password}
+	key := clientKeyFor(endpoint)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -66,6 +75,7 @@ func (a *agentClients) For(endpoint *dataplane.Endpoint) (*agentclient.Client, e
 		Timeout:            a.stateTimeout,
 		PerPodApplyTimeout: a.applyTimeout,
 		TLS:                a.tls,
+		OnReloads:          a.onReloads,
 	})
 	if err != nil {
 		return nil, err
@@ -78,11 +88,7 @@ func (a *agentClients) For(endpoint *dataplane.Endpoint) (*agentclient.Client, e
 func (a *agentClients) Retain(endpoints []dataplane.Endpoint) {
 	keep := make(map[clientKey]struct{}, len(endpoints))
 	for i := range endpoints {
-		keep[clientKey{
-			url:      endpoints[i].URL,
-			username: endpoints[i].Username,
-			password: endpoints[i].Password,
-		}] = struct{}{}
+		keep[clientKeyFor(&endpoints[i])] = struct{}{}
 	}
 
 	a.mu.Lock()

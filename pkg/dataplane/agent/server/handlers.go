@@ -88,6 +88,7 @@ func (s *Server) stateResponse(verify, withPlan bool) (api.State, error) {
 		PendingDeletes:     s.deferrals.Pending(),
 		LastApply:          s.state.LastApply,
 		InvariantViolation: s.metrics.LastViolation(),
+		Reloads:            maps.Clone(s.state.Reloads),
 	}
 	if s.state.PlanBlobPlanID != "" && s.state.PlanBlobPlanID == s.state.AppliedPlanID &&
 		s.state.PlanBlobPlanProof != "" && s.state.PlanBlobPlanProof == s.state.AppliedPlanProof {

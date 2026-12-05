@@ -188,7 +188,6 @@ func (c *Component) handleEvent(event busevents.Event) {
 		c.metrics.RecordReconciliation(msToSeconds(e.DurationMs), false)
 	case *events.DeploymentCompletedEvent:
 		c.metrics.RecordDeployment(msToSeconds(e.DurationMs), e.Succeeded > 0 || e.PendingReloads > 0)
-		c.metrics.RecordDeploymentReloads(e.ReloadsTriggered)
 		// Leader-only event: update the fleet-convergence + config-staleness gauges.
 		c.metrics.SetFleetConvergence(e.Total, e.Succeeded, e.Failed)
 	case *events.DeploymentSkippedEvent:

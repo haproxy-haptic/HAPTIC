@@ -25,6 +25,7 @@ import (
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/apis/haproxytemplate/v1alpha1"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/validator"
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
 	pkgmetrics "github.com/haproxy-haptic/HAPTIC/pkg/metrics"
 )
 
@@ -70,11 +71,12 @@ type Metrics struct {
 	DeploymentTotal    prometheus.Counter
 	DeploymentErrors   prometheus.Counter
 
-	// HAProxyReloadsTotal is populated from DeploymentCompletedEvent. Reloads
-	// are the canonical capacity/SLO signal: a reload momentarily forks the
-	// HAProxy process, so a high reload rate (vs runtime ops) is what to
-	// capacity-plan and alert on.
-	HAProxyReloadsTotal prometheus.Counter
+	// HAProxyReloadsTotal counts the reloads the fleet's agents report, by
+	// reason: those an apply performed, and those that happened between
+	// applies (a paced reload firing, a read-back divergence, a restarted
+	// HAProxy container). A reload forks the HAProxy process, so its rate
+	// (vs runtime ops) is what to capacity-plan and alert on.
+	HAProxyReloadsTotal *prometheus.CounterVec
 
 	// Fleet-convergence + config-staleness gauges. Populated LEADER-ONLY from
 	// DeploymentCompletedEvent (only the leader deploys), so followers hold the
@@ -296,10 +298,11 @@ func NewMetrics(registry prometheus.Registerer) *Metrics {
 			"haptic_deployment_errors_total",
 			"Total number of failed deployments",
 		),
-		HAProxyReloadsTotal: pkgmetrics.NewCounter(
+		HAProxyReloadsTotal: pkgmetrics.NewCounterVec(
 			registry,
 			"haptic_haproxy_reloads_total",
-			"Total HAProxy reloads triggered by config deployments. A reload forks the HAProxy process; a high reload rate (vs runtime-API server updates) is the key capacity/SLO signal.",
+			"HAProxy reloads the fleet's agents reported, by reason, counted from the first state read of each pod in this leadership term. A reload forks the HAProxy process; a high reload rate (vs runtime-API server updates) is the key capacity/SLO signal.",
+			[]string{reasonLabel},
 		),
 
 		// Fleet-convergence + config-staleness gauges (leader-only; see struct docs).
@@ -624,6 +627,9 @@ func (m *Metrics) initKnownSeries() {
 	for _, validatorName := range append(validator.AllValidatorNames(), configRejectedByCoordinator) {
 		m.ConfigRejectedTotal.WithLabelValues(validatorName)
 	}
+	for _, reason := range append(api.ReloadReasons(), api.ReloadUnknown) {
+		m.HAProxyReloadsTotal.WithLabelValues(reason)
+	}
 }
 
 // RecordReconciliation records a completed reconciliation cycle.
@@ -652,13 +658,11 @@ func (m *Metrics) RecordDeployment(durationSeconds float64, success bool) {
 	}
 }
 
-// RecordDeploymentReloads records how many pods a completed deployment
-// reloaded — the headline capacity/SLO signal (see the metric help text). Zero
-// is skipped so a reload-free deployment doesn't perturb the counter.
-func (m *Metrics) RecordDeploymentReloads(reloads int) {
-	if reloads > 0 {
-		m.HAProxyReloadsTotal.Add(float64(reloads))
-	}
+// RecordHAProxyReloads records reloads an agent reported. A reason outside the
+// closed set (a newer agent's) is counted as unknown, which keeps the label
+// bounded.
+func (m *Metrics) RecordHAProxyReloads(reason string, reloads uint64) {
+	m.HAProxyReloadsTotal.WithLabelValues(api.KnownReloadReason(reason)).Add(float64(reloads))
 }
 
 // SetFleetConvergence records the outcome of a completed fleet deployment onto

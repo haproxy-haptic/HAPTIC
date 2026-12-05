@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,21 +174,21 @@ func (r *applyRun) activate() error {
 		return r.inPlace()
 	}
 	if r.manifest.Mode == api.ModeReload {
-		return r.reload(reloadReasonMode)
+		return r.reload(api.ReloadRequested)
 	}
 	if r.server.baselineUnknown() {
-		return r.reload("unknown_baseline")
+		return r.reload(api.ReloadUnknownBaseline)
 	}
 	ops := r.manifest.RuntimeOps()
 	if err := r.server.deferrals.WaitForBackendNames(ops); err != nil {
 		r.server.logger.Info("reloading for a backend that is still draining", "error", err)
-		return r.reload("backend_still_draining")
+		return r.reload(api.ReloadBackendDraining)
 	}
 	programs, err := r.compile(ops)
 	if err != nil {
 		r.server.metrics.invariant(false, "ops_executable")
 		r.server.logger.Error("refusing an op batch; falling back to a reload", "error", err)
-		return r.reload("unknown_op")
+		return r.reload(api.ReloadUnknownOp)
 	}
 	if len(programs) == 0 && len(ops) == 0 {
 		return r.settle()
@@ -245,7 +246,7 @@ func (r *applyRun) readFile(path string) ([]byte, error) {
 // process, which makes the baseline unknown.
 func (r *applyRun) runOps(programs []cli.Program) error {
 	if err := r.server.checkWorker(); err != nil {
-		return r.reload("worker_changed")
+		return r.reload(api.ReloadWorkerChanged)
 	}
 	worker := r.server.workerIdentity()
 	results, err := r.executeBatches(programs)
@@ -254,13 +255,13 @@ func (r *applyRun) runOps(programs []cli.Program) error {
 		r.server.recordWorkerOps("", "")
 		r.server.metrics.opErrors.WithLabelValues(failedKind(results)).Inc()
 		r.server.logger.Warn("an op was rejected; reloading the desired set", "error", err)
-		return r.reload("op_rejected")
+		return r.reload(api.ReloadOpRejected)
 	}
 	if err := r.server.checkWorker(); err != nil {
-		return r.reload("worker_changed")
+		return r.reload(api.ReloadWorkerChanged)
 	}
 	if err := r.enqueueDeletes(worker); err != nil {
-		return r.reload("deferred_delete_commit")
+		return r.reload(api.ReloadDeferredDeleteCommit)
 	}
 	r.server.foldCreated(r)
 	r.result.Mode = api.ResultRuntime
@@ -374,7 +375,7 @@ func (r *applyRun) revertLKG() error {
 	r.server.metrics.rollbacks.Inc()
 	r.result.Rollback = &api.RollbackInfo{Performed: true}
 	lkgID, lkgProof := r.server.lkgPlan()
-	if err := r.performReload(lkgID, lkgProof); err != nil {
+	if err := r.performReload(lkgID, lkgProof, api.ReloadRevert); err != nil {
 		return r.abort("revert_reload", err)
 	}
 	r.result.Rollback.Reloaded = true
@@ -403,7 +404,7 @@ func (r *applyRun) abort(stage string, cause error) error {
 	r.result.Rollback.Performed = true
 	if r.opsRan {
 		lkgID, lkgProof := r.server.lkgPlan()
-		if err := r.performReload(lkgID, lkgProof); err != nil {
+		if err := r.performReload(lkgID, lkgProof, api.ReloadRollback); err != nil {
 			r.server.metrics.invariant(false, "recovery_reload")
 			r.server.logger.Error("the recovery reload failed; the worker is running an unknown set", "error", err)
 		} else {
@@ -490,6 +491,7 @@ func (s *Server) applyResultLocked(result *api.ApplyResult) {
 	result.AppliedToken = s.state.AppliedToken
 	result.LKGPlanID = s.state.LKGPlanID
 	result.LKGPlanProof = s.state.LKGPlanProof
+	result.Reloads = maps.Clone(s.state.Reloads)
 	result.HAProxy = s.worker
 	if s.inventory.Generation > s.reportedInventory {
 		inventory := s.inventory

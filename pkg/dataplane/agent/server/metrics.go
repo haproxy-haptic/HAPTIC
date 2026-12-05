@@ -19,6 +19,14 @@ import (
 	"sync/atomic"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
+)
+
+// haptic_agent_reloads_total results.
+const (
+	reloadOK     = "ok"
+	reloadFailed = "failed"
 )
 
 // Metrics is the agent's own Prometheus surface plus the invariant helper.
@@ -48,7 +56,8 @@ func NewMetrics(registry prometheus.Registerer, logger *slog.Logger) *Metrics {
 		invariants: counterVec(registry, "haptic_agent_invariant_violations_total",
 			"Invariant violations the agent observed, by name.", "name"),
 		reloads: counterVec(registry, "haptic_agent_reloads_total",
-			"Reloads the agent asked the master process for, by result.", "result"),
+			"HAProxy reloads on this pod, by result and reason. reason=external is a new worker the agent did not start.",
+			"result", "reason"),
 		rollbacks: counter(registry, "haptic_agent_rollbacks_total",
 			"Applies whose file set was restored to the last known good."),
 		deferred: counterVec(registry, "haptic_agent_deferred_deletes_total",
@@ -63,6 +72,9 @@ func NewMetrics(registry prometheus.Registerer, logger *slog.Logger) *Metrics {
 	}
 	for _, kind := range []string{"server", "backend"} {
 		m.deferred.WithLabelValues(kind, "abandoned")
+	}
+	for _, reason := range api.ReloadReasons() {
+		m.reloads.WithLabelValues(reloadOK, reason)
 	}
 	return m
 }

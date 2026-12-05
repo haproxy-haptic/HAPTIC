@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
 	busevents "github.com/haproxy-haptic/HAPTIC/pkg/events"
 	"github.com/haproxy-haptic/HAPTIC/pkg/k8s/types"
 )
@@ -133,8 +134,11 @@ func TestComponent_DeploymentEvents(t *testing.T) {
 	// Verify metrics updated
 	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.DeploymentTotal))
 	assert.Equal(t, 0.0, testutil.ToFloat64(metrics.DeploymentErrors))
-	// The reload counter is sourced from the event payload.
-	assert.Equal(t, 1.0, testutil.ToFloat64(metrics.HAProxyReloadsTotal))
+	// Reloads are counted from what the agents report, not from this event:
+	// it misses every reload that fires after its deployment completed.
+	for _, reason := range api.ReloadReasons() {
+		assert.Zero(t, testutil.ToFloat64(metrics.HAProxyReloadsTotal.WithLabelValues(reason)))
+	}
 
 	// Publish deployment with partial failure
 	eventBus.Publish(events.NewDeploymentCompletedEvent(&events.DeploymentResult{

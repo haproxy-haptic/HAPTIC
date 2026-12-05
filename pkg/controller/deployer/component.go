@@ -154,6 +154,9 @@ type Component struct {
 // tests; the per-pod counters are then not recorded.
 func New(eventBus *busevents.EventBus, logger *slog.Logger, syncTimeout time.Duration, domainMetrics *metrics.Metrics) *Component {
 	clients := newAgentClients(agentStateTimeout, syncTimeout)
+	if domainMetrics != nil {
+		clients.onReloads = domainMetrics.RecordHAProxyReloads
+	}
 	c := &Component{
 		ReadySignal:     component.NewReadySignal(),
 		clients:         clients,

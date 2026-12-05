@@ -70,6 +70,7 @@ type persistentState struct {
 	InFlightPlanID         string             `json:"in_flight_plan_id,omitempty"`
 	PendingReloadPlanID    string             `json:"pending_reload_plan_id,omitempty"`
 	PendingReloadPlanProof string             `json:"pending_reload_plan_proof,omitempty"`
+	PendingReloadReason    string             `json:"pending_reload_reason,omitempty"`
 	PlanBlobPlanID         string             `json:"plan_blob_plan_id,omitempty"`
 	PlanBlobPlanProof      string             `json:"plan_blob_plan_proof,omitempty"`
 	NACK                   *nackRecord        `json:"nack,omitempty"`
@@ -80,6 +81,8 @@ type persistentState struct {
 	// set's configuration require; GC keeps both.
 	TreeBlobs []string `json:"tree_blobs,omitempty"`
 	LKGBlobs  []string `json:"lkg_blobs,omitempty"`
+	// Reloads only grow, so the controller can count what it did not cause.
+	Reloads api.ReloadCounts `json:"reloads,omitempty"`
 }
 
 // nackRecord remembers a manifest HAProxy itself rejected, so re-sending the

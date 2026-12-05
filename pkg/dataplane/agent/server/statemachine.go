@@ -100,6 +100,12 @@ func (s *Server) pendingReload() (planID, planProof string, due time.Time) {
 	return s.state.PendingReloadPlanID, s.state.PendingReloadPlanProof, s.state.ReloadPendingAt
 }
 
+func (s *Server) pendingReloadReason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.PendingReloadReason
+}
+
 // pacingWindow reports when the next reload may run and whether that is later
 // than now, which is what --reload-interval-min buys.
 func (s *Server) pacingWindow() (due time.Time, open bool) {
@@ -109,11 +115,12 @@ func (s *Server) pacingWindow() (due time.Time, open bool) {
 	return due, time.Now().Before(due)
 }
 
-func (s *Server) schedulePendingReload(due time.Time, planID, planProof string) {
+func (s *Server) schedulePendingReload(due time.Time, planID, planProof, reason string) {
 	s.mu.Lock()
 	s.state.ReloadPendingAt = due
 	s.state.PendingReloadPlanID = planID
 	s.state.PendingReloadPlanProof = planProof
+	s.state.PendingReloadReason = reason
 	err := s.states.save(s.state)
 	s.mu.Unlock()
 	if err != nil {
@@ -126,7 +133,7 @@ func (s *Server) schedulePendingReload(due time.Time, planID, planProof string) 
 }
 
 // coalesceIntoPendingReload points the scheduled reload at the newest plan.
-// The reload itself is never cancelled or moved.
+// The reload itself is never cancelled or moved, and keeps its reason.
 func (s *Server) coalesceIntoPendingReload(planID, planProof string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,6 +147,23 @@ func (s *Server) clearPendingReload() {
 	s.state.ReloadPendingAt = time.Time{}
 	s.state.PendingReloadPlanID = ""
 	s.state.PendingReloadPlanProof = ""
+	s.state.PendingReloadReason = ""
+}
+
+// countReload records one reload asked of the master. Only an accepted one
+// started a worker, so only that enters the counts the state reports.
+func (s *Server) countReload(reason string, accepted bool) {
+	if !accepted {
+		s.metrics.reloads.WithLabelValues(reloadFailed, reason).Inc()
+		return
+	}
+	s.metrics.reloads.WithLabelValues(reloadOK, reason).Inc()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Reloads == nil {
+		s.state.Reloads = api.ReloadCounts{}
+	}
+	s.state.Reloads[reason]++
 }
 
 // recordReload is what a completed reload means: the worker is running the
@@ -286,6 +310,9 @@ func (s *Server) checkWorker() error {
 	s.invalidateBaseline()
 	if err := s.adoptWorker(info); err != nil {
 		return err
+	}
+	if expected.HasWorkerIdentity() {
+		s.countReload(api.ReloadExternal, true)
 	}
 	return errors.New("the HAProxy worker was replaced; its runtime baseline is unknown")
 }
@@ -435,7 +462,7 @@ func (s *Server) recoverFromCrash() error {
 		manifest: &api.Manifest{PlanID: planID, Mode: api.ModeReload},
 		result:   api.ApplyResult{PlanID: planID, OK: true, Mode: api.ResultReload},
 	}
-	err := run.performReload("", "")
+	err := run.performReload("", "", api.ReloadCrashRecovery)
 	s.mu.Lock()
 	s.state.Phase = phaseIdle
 	s.state.InFlightPlanID = ""

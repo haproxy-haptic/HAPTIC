@@ -421,6 +421,14 @@ HAProxy's own words. The recovery reload can itself fail — readiness stays tru
 failure becomes a condition and a metric, because a data plane that fences its
 own repair path is worse than one running an unknown configuration.
 
+Every reload carries a reason from a closed set (`reload.reason` in the answer;
+the list is in [Reload reasons](../operations/metrics-reference.md#reload-reasons)).
+A scheduled reload keeps the reason it was scheduled for. `/v1/state` and every
+apply answer report `reloads`: the reloads the pod's HAProxy accepted, by reason,
+kept in the state file so an agent restart doesn't reset them. The controller
+counts what they grew by, which includes the reloads no apply answer reports:
+the pacer's, the read-back's, crash recovery and a worker the agent didn't start.
+
 Only HAProxy's own verdict on a set of bytes is remembered as known-bad, for 60
 seconds. The key is the work the manifest asks for — its plan, mode, files by
 the digests the agent verified, and ops — not the request bytes, because the
@@ -481,7 +489,7 @@ per-pod facts it can't see.
 | `haptic_agent_apply_total` | `mode` | Applies completed, by outcome. |
 | `haptic_agent_apply_rejected_total` | `stage` | Applies refused or rolled back. |
 | `haptic_agent_invariant_violations_total` | `name` | Invariants that failed. |
-| `haptic_agent_reloads_total` | `result` | Reloads asked of the master process. |
+| `haptic_agent_reloads_total` | `result`, `reason` | Reloads asked of the master process, by reason. `external` is a worker the agent didn't start. |
 | `haptic_agent_rollbacks_total` | — | File sets restored to the last known good one. |
 | `haptic_agent_deferred_deletes_total` | `kind`, `outcome` | Deferred deletes: `done`, `deferred` (retrying), `superseded` (worker replaced), or `abandoned` (given up until reload). Both kinds' abandonment counters start at zero. |
 | `haptic_agent_op_errors_total` | `kind` | Ops HAProxy rejected. |

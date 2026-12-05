@@ -255,11 +255,11 @@ func TestATransportFailureIsNotRememberedAsKnownBad(t *testing.T) {
 	require.NotNil(t, result.Reload)
 	assert.False(t, result.Reload.Performed, "HAProxy never saw this configuration")
 
-	attempts := h.metric("haptic_agent_reloads_total", "failed")
+	attempts := h.metric("haptic_agent_reloads_total", "failed", api.ReloadRequested)
 	retry := buildManifest("plan-2", files)
 	retry.Mode = api.ModeReload
 	require.False(t, h.apply(&retry, files).OK)
-	assert.Greater(t, h.metric("haptic_agent_reloads_total", "failed"), attempts,
+	assert.Greater(t, h.metric("haptic_agent_reloads_total", "failed", api.ReloadRequested), attempts,
 		"the retry of a transport failure must reach HAProxy again")
 }
 

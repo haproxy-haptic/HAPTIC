@@ -23,6 +23,7 @@ import (
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane"
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/agenttest"
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/agent/api"
 )
 
 // unreachable is a pod whose agent never answers: nothing listens on port 1, so
@@ -161,4 +162,43 @@ func TestSeedBaseline_DisagreeingFleetSeedsNoRenderBaseline(t *testing.T) {
 	require.Empty(t, sink.plans, "no single plan represents a fleet mid-rollout")
 	require.False(t, c.baselineSeeded.Load(),
 		"a disagreeing fleet must not spend the one-shot -- retry once it settles")
+}
+
+// A new leader that adopted what the fleet runs reloads no pod for a render the
+// pods already hold, however many pods there are: each one is diffed against
+// its own adopted plan. Without the adoption every pod would get the complete
+// state and a reload (TestApply_LeaderChangeForcesOneExactReload).
+func TestSeedBaseline_AdoptedFleetReloadsNoPodOnTheFirstDeployment(t *testing.T) {
+	bus := newTestBus(t)
+	previous := createTestDeployer(bus.EventBus)
+	previous.fence = &fixedFence{epoch: 1}
+	agents := make([]*agenttest.Agent, 0, 3)
+	endpoints := make([]dataplane.Endpoint, 0, 3)
+	for _, pod := range []string{"haproxy-0", "haproxy-1", "haproxy-2"} {
+		agent := agenttest.New(t)
+		agents = append(agents, agent)
+		endpoints = append(endpoints, agentEndpoint(agent, pod))
+	}
+	plan1, config1, aux1 := renderFor("plan-1", "192.0.2.1", mapEntry)
+	deployTo(t, previous, bus, plan1, config1, aux1, "config_validation", endpoints...)
+	plan2, config2, aux2 := renderFor("plan-2", "192.0.2.2", mapEntry)
+	deployTo(t, previous, bus, plan2, config2, aux2, "config_validation", endpoints...)
+	for _, agent := range agents {
+		awaitStoredPlan(t, agent, plan2.ID)
+	}
+
+	leader := createTestDeployer(bus.EventBus)
+	leader.fence = &fixedFence{epoch: 2}
+	leader.ackedPlans = &recordingPlanSink{}
+	leader.seedBaseline(context.Background(), endpoints)
+	completed := deployTo(t, leader, bus, plan2, config2, aux2, "became_leader", endpoints...)
+
+	require.Equal(t, len(endpoints), completed.Succeeded)
+	assert.Zero(t, completed.ReloadsTriggered)
+	for i, agent := range agents {
+		applies := agent.Applies()
+		last := applies[len(applies)-1]
+		assert.NotEqual(t, api.ModeReload, last.Manifest.Mode, "pod %d", i)
+		assert.NotEqual(t, api.ResultReload, last.Result.Mode, "pod %d", i)
+	}
 }

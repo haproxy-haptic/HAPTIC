@@ -140,9 +140,8 @@ func TestGatewayRouteAddRemoveIsReloadFree(t *testing.T) {
 			reloads := endReloads.reloads - startReloads.reloads
 			t.Logf("gateway reload-free suite: p50 create→200 %s, %.0f reloads over %d cycles (dynamic backends: %t)",
 				median(latencies).Round(time.Millisecond), reloads, reloadFreeCycles, dynamicBE)
-			if !dynamicBE && reloads > float64(2*reloadFreeCycles) {
-				t.Fatalf("on %s a route add/remove reloads, but %.0f reloads over %d cycles exceeds the 2N bound",
-					ChartHAProxyVersion, reloads, reloadFreeCycles)
+			if !dynamicBE {
+				assertReloadsBounded(t, startReloads, endReloads, "a route add/remove")
 			}
 			return ctx
 		}).

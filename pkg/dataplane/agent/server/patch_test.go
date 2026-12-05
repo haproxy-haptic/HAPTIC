@@ -138,13 +138,13 @@ func TestARefusedSetIsKnownBadHoweverItArrives(t *testing.T) {
 	whole.ExpectedPrevPlanID = first.AppliedPlanID
 	whole.ExpectedPrevToken = first.AppliedToken
 	require.False(t, h.apply(&whole, next).OK)
-	refusals := h.metric("haptic_agent_reloads_total", "failed")
+	refusals := h.metric("haptic_agent_reloads_total", "failed", api.ReloadRequested)
 
 	m, parts := patchedConfig(t, &first, nil)
 	m.ExpectedPrevPlanID, m.ExpectedPrevToken = "", api.Token{}
 	result := h.apply(&m, parts)
 	assert.False(t, result.OK)
-	assert.Equal(t, refusals, h.metric("haptic_agent_reloads_total", "failed"),
+	assert.Equal(t, refusals, h.metric("haptic_agent_reloads_total", "failed", api.ReloadRequested),
 		"the same set as a patch must not reach HAProxy again")
 	assert.Equal(t, patchBase, h.read(configPath))
 }

@@ -68,17 +68,18 @@ func splitVersion(v string) (major, minor int) {
 }
 
 // reloadFingerprint is the evidence a reload did or did not happen: the fleet's
-// reload counter and every HAProxy worker's start time. A reload re-executes the
-// worker, which moves its start time — the hard signal — while the counter is
-// the leader's own tally, kept as corroboration.
+// reload counter, every HAProxy worker's start time and every agent's own count
+// of the workers it saw start. A reload re-executes the worker, which moves its
+// start time — the hard signal — while the leader's tally is corroboration.
 type reloadFingerprint struct {
 	reloads    float64
 	startTimes map[string]float64
+	podReloads map[string]float64
 }
 
 func captureReloadFingerprint(ctx context.Context, t *testing.T, cs kubernetes.Interface) reloadFingerprint {
 	t.Helper()
-	fp := reloadFingerprint{startTimes: haproxyWorkerStartTimes(ctx, t, cs)}
+	fp := reloadFingerprint{startTimes: haproxyWorkerStartTimes(ctx, t, cs), podReloads: agentReloads(ctx, t, cs)}
 	for _, v := range snapshotReloadCounters(ctx, t, cs) {
 		fp.reloads += v
 	}
@@ -107,6 +108,56 @@ func assertReloadFree(t *testing.T, before, after reloadFingerprint, what string
 	if after.reloads > before.reloads {
 		t.Fatalf("%s: the fleet reload counter advanced by %.0f", what, after.reloads-before.reloads)
 	}
+}
+
+// assertReloadsBounded is the <3.4 bound for a suite of add/remove cycles: each
+// add and each remove reloads a pod at most once, checked on every pod's own
+// count.
+func assertReloadsBounded(t *testing.T, start, end reloadFingerprint, what string) {
+	t.Helper()
+	if len(start.podReloads) != len(end.podReloads) {
+		t.Fatalf("%s: the HAProxy pod set changed (%d→%d) during the suite",
+			what, len(start.podReloads), len(end.podReloads))
+	}
+	const bound = float64(2 * reloadFreeCycles)
+	for pod, was := range start.podReloads {
+		now, present := end.podReloads[pod]
+		if !present {
+			t.Fatalf("%s: HAProxy pod %s disappeared during the suite", what, pod)
+		}
+		if reloads := now - was; reloads > bound {
+			t.Fatalf("on %s %s reloads, but pod %s reloaded %.0f times over %d cycles, over the bound of %.0f",
+				ChartHAProxyVersion, what, pod, reloads, reloadFreeCycles, bound)
+		}
+	}
+}
+
+// agentReloads reads every HAProxy pod's own count of the workers it started
+// or saw start (haptic_agent_reloads_total{result="ok"}, all reasons).
+func agentReloads(ctx context.Context, t *testing.T, cs kubernetes.Interface) map[string]float64 {
+	t.Helper()
+	pods, err := cs.CoreV1().Pods(ControllerNamespace).List(ctx, metav1.ListOptions{LabelSelector: LabelSelectorHAProxy})
+	if err != nil {
+		t.Fatalf("list HAProxy pods: %v", err)
+	}
+	counts := map[string]float64{}
+	for i := range pods.Items {
+		name := pods.Items[i].Name
+		body, err := apiProxyGet(ctx, name, HAProxyAgentMetricsPort, "metrics")
+		if err != nil {
+			t.Fatalf("scrape %s agent metrics: %v", name, err)
+		}
+		for _, line := range strings.Split(body, "\n") {
+			if !strings.HasPrefix(line, `haptic_agent_reloads_total{`) || !strings.Contains(line, `result="ok"`) {
+				continue
+			}
+			fields := strings.Fields(line)
+			if value, err := strconv.ParseFloat(fields[len(fields)-1], 64); err == nil {
+				counts[name] += value
+			}
+		}
+	}
+	return counts
 }
 
 const (

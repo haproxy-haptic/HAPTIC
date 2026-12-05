@@ -46,7 +46,7 @@ rate(haptic_reconciliation_duration_seconds_count[5m])
 | `haptic_deployment_duration_seconds` | Histogram | Time spent deploying to HAProxy |
 | `haptic_deployment_errors_total` | Counter | Failed deployments |
 | `haptic_retained_config_active` | Gauge | `1` after the leader validates a retained checkpoint and schedules recovery for new HAProxy pods while rendering is blocked. Returns to `0` after a successful current render converges across the fleet, or when leadership ends. Followers report `0`. This gauge doesn't mean that every replacement pod has become Ready |
-| `haptic_haproxy_reloads_total` | Counter | HAProxy reloads triggered by deployments; compare with runtime apply counts when investigating reload frequency |
+| `haptic_haproxy_reloads_total` | Counter | HAProxy reloads the agents reported, by `reason` (see [Reload reasons](#reload-reasons)). Counts reloads an apply performed and those between applies: a paced reload firing, a read-back divergence, a restarted HAProxy container. The leader counts each pod from its first state read in its term |
 | `haptic_deploy_apply_total` | Counter | Applies an agent accepted, by `pod` and by the `mode` it reported: `runtime`, `file_only`, `reload`, `scheduled` or `noop`. The reload-free share of a rollout is the `runtime`+`file_only`+`noop` fraction |
 | `haptic_apply_rejected_total` | Counter | Applies an agent refused or rolled back, by `pod`. Every increment carries HAProxy's own message in a Warning event and the pod's status condition |
 | `haptic_agent_version_skew_total` | Counter | Applies to a pod whose agent speaks a different API major (full state plus a reload) or doesn't execute an op kind (a reload only for changes that need it). Can increase during a rolling upgrade; should stop increasing once versions match |
@@ -58,7 +58,7 @@ rate(haptic_reconciliation_duration_seconds_count[5m])
 rate(haptic_deployment_total[5m])
 
 # HAProxy reload rate — the capacity/SLO signal (a reload forks the process)
-rate(haptic_haproxy_reloads_total[5m])
+sum by (reason) (rate(haptic_haproxy_reloads_total[5m]))
 
 # Applies by what they did to the pod — `runtime` is the reload-free lane
 sum by (mode) (rate(haptic_deploy_apply_total[5m]))
@@ -141,7 +141,7 @@ what the agent did with an apply after it accepted it.
 |--------|------|--------|-------------|
 | `haptic_agent_apply_total` | Counter | `mode` | Applies this agent completed, by outcome mode |
 | `haptic_agent_apply_rejected_total` | Counter | `stage` | Applies this agent refused or rolled back, by the stage that failed |
-| `haptic_agent_reloads_total` | Counter | `result` | Reloads this agent asked the master process for |
+| `haptic_agent_reloads_total` | Counter | `result`, `reason` | HAProxy reloads on this pod, by `reason` (see [Reload reasons](#reload-reasons)). `result="ok"` started a new worker; `result="failed"` is a reload HAProxy refused or the master socket didn't answer |
 | `haptic_agent_rollbacks_total` | Counter | — | Applies whose file set was restored to the last known good |
 | `haptic_agent_op_errors_total` | Counter | `kind` | Runtime ops HAProxy rejected, by op kind |
 | `haptic_agent_invariant_violations_total` | Counter | `name` | Invariants the agent observed failing. Any increment is a defect — alert on it |
@@ -163,6 +163,43 @@ sum by (name) (increase(haptic_agent_invariant_violations_total[1h])) > 0
 ```
 
 The controller and the agents count the same applies from either end: `haptic_deploy_apply_total{pod,mode}` on the controller, `haptic_agent_apply_total{mode}` on each pod. They agree in steady state; a difference is an apply one side never saw.
+
+### Reload reasons
+
+Every new HAProxy worker is counted once, under the reason that started it. The
+agent counts it in `haptic_agent_reloads_total{result="ok",reason}` and reports
+the same count to the controller, which adds it to
+`haptic_haproxy_reloads_total{reason}`.
+
+| Reason | Cause |
+|--------|-------|
+| `requested` | The controller's apply asked for a reload: a change HAProxy can't apply at runtime, or a pod without a known baseline (a new pod, a new leader without the pod's plan, a rejected previous apply) |
+| `revert` | The controller reverted the pod to its last known good set after HAProxy refused a render |
+| `rollback` | An apply failed after its runtime ops had already changed the worker, so the agent reloaded the last known good set |
+| `crash_recovery` | The agent restarted in the middle of an apply and reloaded what was on disk |
+| `divergence` | A read-back after runtime ops found the worker holding something other than the applied files |
+| `unknown_baseline`, `worker_changed` | The agent couldn't run the controller's runtime ops against the worker it found |
+| `op_rejected`, `unknown_op`, `backend_still_draining`, `deferred_delete_commit` | HAProxy refused a runtime op, or the agent couldn't run or finish one, so the agent reloaded instead |
+| `external` | A new worker the agent didn't start: a restarted HAProxy container, or a reload signalled from outside HAPTIC |
+
+A paced reload counts under the reason it was scheduled for, when it fires.
+Any `external` reload is one no HAPTIC component caused. To find a reload
+without a known cause:
+
+```promql
+# Reloads by reason, fleet-wide
+sum by (reason) (increase(haptic_agent_reloads_total{result="ok"}[1h]))
+
+# Reloads HAPTIC didn't start
+sum by (pod) (increase(haptic_agent_reloads_total{result="ok",reason="external"}[1h])) > 0
+
+# The controller's count; matches the sum above once each pod was read in the current leadership term
+sum by (reason) (increase(haptic_haproxy_reloads_total[1h]))
+```
+
+A reload that happens between the last state read of one leader and the first
+of the next is in the agents' count only. The controller log line `Reload
+required` names the controller's reasons for each `requested` reload.
 
 ## Where the old metrics went
 
