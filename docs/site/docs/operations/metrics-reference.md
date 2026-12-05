@@ -201,6 +201,17 @@ A reload that happens between the last state read of one leader and the first
 of the next is in the agents' count only. The controller log line `Reload
 required` names the controller's reasons for each `requested` reload.
 
+## Go runtime and process metrics
+
+The controller's and the agent's `/metrics` endpoints also serve the standard
+Go runtime (`go_*`) and process (`process_*`) series of the Prometheus Go
+client, such as `go_memstats_heap_inuse_bytes`, `go_gc_duration_seconds`,
+`go_goroutines` and `process_resident_memory_bytes`. Use them to tell live
+heap growth from GC headroom when a container's memory rises: a growing
+working set with a flat `go_memstats_heap_inuse_bytes` is headroom, not a leak.
+For a heap profile at one moment, see
+[debug endpoints](../development/debug-endpoints.md).
+
 ## Where the old metrics went
 
 | Removed | Replacement |

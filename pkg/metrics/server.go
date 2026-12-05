@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -34,10 +35,13 @@ import (
 // to ensure metrics are garbage collected when the server stops.
 //
 // The server provides a /metrics endpoint for Prometheus scraping and gracefully shuts down
-// when the context is cancelled.
+// when the context is cancelled. Besides the current registry it serves the Go runtime
+// (go_*) and process (process_*) series, which describe the process rather than an
+// iteration and so stay across SetRegistry.
 type Server struct {
 	addr       string
 	addrMu     sync.RWMutex
+	runtime    *prometheus.Registry
 	registry   prometheus.Gatherer
 	registryMu sync.RWMutex
 	server     *http.Server
@@ -64,8 +68,15 @@ type Server struct {
 func NewServer(addr string, registry prometheus.Gatherer) *Server {
 	logger := slog.Default().With("component", "metrics-server")
 
+	runtime := prometheus.NewRegistry()
+	runtime.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+	)
+
 	s := &Server{
 		addr:      addr,
+		runtime:   runtime,
 		registry:  registry,
 		logger:    logger,
 		listening: make(chan struct{}),
@@ -167,14 +178,14 @@ func (s *Server) SetRegistry(registry prometheus.Gatherer) {
 	s.registry = registry
 }
 
-// handleMetrics serves Prometheus metrics from the current registry.
+// handleMetrics serves the runtime series and the current registry's metrics.
 // The registry is read under a read lock so it can be swapped via SetRegistry.
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	s.registryMu.RLock()
 	registry := s.registry
 	s.registryMu.RUnlock()
 
-	promhttp.HandlerFor(registry, promhttp.HandlerOpts{
+	promhttp.HandlerFor(prometheus.Gatherers{s.runtime, registry}, promhttp.HandlerOpts{
 		EnableOpenMetrics: true,
 	}).ServeHTTP(w, r)
 }

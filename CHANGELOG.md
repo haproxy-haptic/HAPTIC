@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The controller's and the agent's `/metrics` endpoints serve the Go runtime (`go_*`) and process (`process_*`) series, so heap, GC and goroutine trends are visible over time ([#802](https://github.com/haproxy-haptic/HAPTIC/issues/802)).
+
 - Select a built-in or managed HTTP hardening profile for the chart’s HTTP traffic listeners with `extraContext.httpFrontendHardeningProfile` on HAProxy 3.5.
 
 - On HAProxy 3.5, HAPTIC applies edits to flags in managed HTTP hardening profiles through the runtime socket. Children inherit edits unless they override the flag. See [HTTP hardening profiles](https://haproxy-haptic.org/docs/dev/operations/haproxy-versions/#managed-http-hardening-profiles).
