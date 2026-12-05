@@ -53,7 +53,7 @@ func runScopeTests(t *testing.T, cfg *config.Config, types map[string]reflect.Ty
 	declarations := helpers.BuildAdditionalDeclarations(cfg, &typebootstrap.Result{Types: types, Kinds: map[string]string{}, Errors: map[string]error{}})
 	engine, err := helpers.NewEngineFromConfigWithOptions(cfg, nil, nil, declarations, helpers.EngineOptions{})
 	require.NoError(t, err)
-	runner := New(cfg, engine, &dataplane.ValidationPaths{}, &Options{Workers: 2, TypedResourceTypes: types})
+	runner := New(cfg, engine, &dataplane.ValidationPaths{}, &Options{Workers: 2, TypedResourceTypes: types, RetainRendered: true})
 	results, err := runner.RunTests(t.Context(), "")
 	require.NoError(t, err)
 	return results

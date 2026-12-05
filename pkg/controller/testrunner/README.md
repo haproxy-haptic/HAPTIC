@@ -111,6 +111,7 @@ The automatic worker count is the smaller of twice `GOMAXPROCS` and one worker p
 - Fixtures are in-memory overlays built per-test; no shared mutable state between tests.
 - `RunTests` fans tests out over a channel, fans results back in, and preserves deterministic ordering in the result slice.
 - Safe to call `RunTests` multiple times on the same `Runner` — per-run state (rendered content, stores) is re-created each invocation.
+- A `TestResult` keeps the rendered output (`Rendered*` fields) only with `Options.RetainRendered`. The controller's load gate and live validator leave it off, so the suite's heap stays flat instead of growing with every finished test ([#794](https://github.com/haproxy-haptic/HAPTIC/issues/794)).
 
 ## Error Simplification
 

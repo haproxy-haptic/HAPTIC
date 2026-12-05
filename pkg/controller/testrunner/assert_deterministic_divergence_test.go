@@ -55,8 +55,9 @@ func determinismTestRunner(t *testing.T) *Runner {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 	return &Runner{
-		config: &config.Config{},
-		logger: logger,
+		config:         &config.Config{},
+		logger:         logger,
+		retainRendered: true,
 	}
 }
 

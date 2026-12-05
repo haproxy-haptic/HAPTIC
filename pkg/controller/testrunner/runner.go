@@ -94,6 +94,7 @@ func New(
 		config:             cfg,
 		logger:             logger.With("component", "test-runner"),
 		workers:            workers,
+		retainRendered:     options.RetainRendered,
 		debugFilters:       options.DebugFilters,
 		traceTemplates:     traceTemplates,
 		profileIncludes:    options.ProfileIncludes,
@@ -395,13 +396,7 @@ func (r *Runner) runSingleTest(ctx context.Context, testName string, test *confi
 		// Don't return early - continue to run assertions
 		// Some tests expect rendering to fail (negative tests with rendering_error assertions)
 	} else {
-		// Store rendered content for --dump-rendered flag
-		result.RenderedConfig = rendered.HAProxyConfig
-		r.storeAuxiliaryFiles(&result, rendered.AuxiliaryFiles)
-		r.storeK8sResources(&result, rendered.K8sResources)
-		if len(rendered.StatusPatches) > 0 {
-			result.RenderedStatusPatches = rendered.StatusPatches
-		}
+		r.storeRendered(&result, &rendered)
 		// Store include stats for --profile-includes flag
 		result.IncludeStats = rendered.IncludeStats
 	}
@@ -661,6 +656,20 @@ func currentConfigFromFixture(fixture map[string]map[string]config.ServerAddr) *
 		index[backend] = addresses
 	}
 	return &renderplan.CurrentConfig{ServerIndex: index}
+}
+
+// storeRendered keeps a successful render's output in the result when the
+// caller asked for it with Options.RetainRendered.
+func (r *Runner) storeRendered(result *TestResult, rendered *RenderOutput) {
+	if !r.retainRendered {
+		return
+	}
+	result.RenderedConfig = rendered.HAProxyConfig
+	r.storeAuxiliaryFiles(result, rendered.AuxiliaryFiles)
+	r.storeK8sResources(result, rendered.K8sResources)
+	if len(rendered.StatusPatches) > 0 {
+		result.RenderedStatusPatches = rendered.StatusPatches
+	}
 }
 
 // storeAuxiliaryFiles stores rendered auxiliary files in the test result for

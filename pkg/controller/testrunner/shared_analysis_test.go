@@ -71,7 +71,7 @@ func runSharedAnalysisGate(t *testing.T, cfg *config.Config, functions map[strin
 	engine, err := helpers.NewEngineFromConfigWithOptions(cfg, functions, nil, nil, helpers.EngineOptions{})
 	require.NoError(t, err)
 	paths := &dataplane.ValidationPaths{ConfigFile: filepath.Join(t.TempDir(), "haproxy.cfg")}
-	runner := New(cfg, engine, paths, &Options{Workers: 4})
+	runner := New(cfg, engine, paths, &Options{Workers: 4, RetainRendered: true})
 	results, err := runner.RunTests(t.Context(), "")
 	require.NoError(t, err)
 	require.Len(t, results.TestResults, len(cfg.ValidationTests))
@@ -120,6 +120,6 @@ func TestRunnerDoesNotShareAnalysisForNonComparableEngine(t *testing.T) {
 	engine, err := helpers.NewEngineFromConfigWithOptions(cfg, nil, nil, nil, helpers.EngineOptions{})
 	require.NoError(t, err)
 	wrapped := nonComparableTestEngine{Engine: engine, values: []string{"value"}}
-	runner := New(cfg, wrapped, nil, nil)
+	runner := New(cfg, wrapped, nil, &Options{RetainRendered: true})
 	assert.Nil(t, runner.coldAnalysisFor(wrapped))
 }

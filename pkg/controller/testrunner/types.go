@@ -42,6 +42,7 @@ type Runner struct {
 	// dedicated gate the workers serialize behind dataplane's single-slot default
 	// gate, defeating the pool; sized to the worker count in RunTests.
 	checkGate       *dataplane.CheckGate
+	retainRendered  bool
 	debugFilters    bool                   // Enable detailed filter operation logging
 	traceTemplates  bool                   // Enable template execution tracing
 	profileIncludes bool                   // Enable include timing profiling
@@ -84,6 +85,11 @@ type Options struct {
 	// Default (0): twice GOMAXPROCS, capped at one worker per 128 MiB of GOMEMLIMIT.
 	// Set to 1 for sequential execution.
 	Workers int
+
+	// RetainRendered keeps each test's rendered output in its TestResult (the
+	// Rendered* fields). Verdict-only callers leave it off: the suite would
+	// otherwise hold every test's render until the last test finishes.
+	RetainRendered bool
 
 	// DebugFilters enables detailed filter operation logging.
 	// When enabled, each sort comparison is logged with values and results.

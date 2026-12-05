@@ -97,6 +97,7 @@ func bundledChartSidecarConfigs(t *testing.T, values string) []sidecarConfig {
 	runner := testrunner.New(cfg, setup.Engine, setup.ValidationPaths, &testrunner.Options{
 		Logger:             logger,
 		Workers:            1,
+		RetainRendered:     true,
 		Capabilities:       setup.Capabilities,
 		HAProxyVersion:     setup.HAProxyVersion,
 		TypedResourceTypes: setup.TypedResourceTypes,
