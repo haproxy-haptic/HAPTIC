@@ -144,6 +144,11 @@ the literal admission string from `AdmissionReview.Request.Operation`:
 
 Anything else is denied because an unknown admission verb cannot be simulated.
 
+When every alias ignores the request (for example an Ingress of another
+class), the overlays are empty and the render would see only live inputs, so
+the request is admitted without rendering. Keep this tied to empty overlays:
+any object a store selects before or after the change takes the full check.
+
 ### Memory Management
 
 Overlay stores are:

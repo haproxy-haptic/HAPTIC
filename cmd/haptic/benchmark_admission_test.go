@@ -17,11 +17,17 @@ package main
 import (
 	"fmt"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/dryrunvalidator"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/pipeline"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/proposalvalidator"
 	"github.com/haproxy-haptic/HAPTIC/pkg/core/config"
 	"github.com/haproxy-haptic/HAPTIC/pkg/stores"
 )
@@ -94,4 +100,54 @@ func benchAdmissionFixtures(cfg *config.Config, apps int) map[string][]any {
 		benchEndpointSliceContent(admissionSubjectService, apps, 0),
 		benchEndpointSliceContent(admissionSubjectService, apps, 1))
 	return base
+}
+
+// BenchmarkDryRunAdmission measures one Ingress CREATE through the dry-run
+// validator on a warm render graph, for the configured class and for another
+// class. Every class's webhook receives every Ingress in the cluster; one no
+// store selects must cost no render. HAProxy's check is left out so the
+// benchmark needs no binary; it adds the same cost to every rendered case.
+func BenchmarkDryRunAdmission(b *testing.B) {
+	cfg, setup, logger, cleanup := bundledChartSetup(b)
+	b.Cleanup(cleanup)
+	storeMap, err := createStoresForBenchmark(cfg, setup.Engine, benchAdmissionFixtures(cfg, 100))
+	require.NoError(b, err)
+	lifecycle := newIncrementalBenchmarkCacheLifecycle(nil)
+	service := newBundledIncrementalBenchmarkService(cfg, setup, setup.Engine, logger, lifecycle)
+	b.Cleanup(func() { require.NoError(b, service.RetireIncrementalCache()) })
+	provider := stores.NewRealStoreProvider(storeMap)
+	_, err = runIncrementalBenchmarkRenderCacheReady(b.Context(), service, provider, lifecycle)
+	require.NoError(b, err)
+
+	proposals := proposalvalidator.NewService(&proposalvalidator.ServiceConfig{
+		Pipeline:          pipeline.New(&pipeline.PipelineConfig{Renderer: service, Logger: logger}),
+		BaseStoreProvider: provider,
+		Logger:            logger,
+	})
+	mapper := meta.NewDefaultRESTMapper(nil)
+	mapper.Add(schema.GroupVersionKind{Group: "networking.k8s.io", Version: "v1", Kind: "Ingress"}, meta.RESTScopeNamespace)
+	validator, err := dryrunvalidator.New(&dryrunvalidator.ComponentConfig{
+		ProposalValidator: proposals,
+		RESTMapper:        mapper,
+		WatchedResources:  cfg.WatchedResources,
+		Logger:            logger,
+	})
+	require.NoError(b, err)
+	selectedClass, found := strings.CutPrefix(cfg.WatchedResources[ingressStoreName].FieldSelector, "spec.ingressClassName=")
+	require.True(b, found, "the bundled chart selects Ingresses by class")
+
+	for _, class := range []string{selectedClass, "other"} {
+		subject := &unstructured.Unstructured{Object: benchIngressContent(admissionSubjectName, admissionSubjectService)}
+		require.NoError(b, unstructured.SetNestedField(subject.Object, class, "spec", "ingressClassName"))
+		b.Run("class="+class, func(b *testing.B) {
+			b.ReportAllocs()
+			for range b.N {
+				allowed, reason, _ := validator.ValidateDirect(b.Context(), "networking.k8s.io/v1.Ingress",
+					subject.GetNamespace(), subject.GetName(), subject, nil, "CREATE")
+				if !allowed {
+					b.Fatalf("admission denied: %s", reason)
+				}
+			}
+		})
+	}
 }
