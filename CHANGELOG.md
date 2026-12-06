@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The bundled SPOA hub keeps reading a connection while a frame on it waits for a full plugin. Before, the frames HAProxy pipelined behind it sat unread while their `timeout processing` ran, and during a burst the hub evaluated them after HAProxy had already continued the requests without a verdict ([#817](https://github.com/haproxy-haptic/HAPTIC/issues/817)).
 - The bundled SPOA hub no longer evaluates frames whose SPOE agent's `timeout processing` has passed; the chart sends each agent's timeout to the hub as its frame deadline ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
 - The bundled SPOA hub admits a burst of plain requests up to each plugin's concurrency limit, so requests no longer wait until HAProxy's processing timeout without a WAF verdict.
 - Admission no longer renders and checks the configuration for an object that no watched resource selects before or after the change, such as an Ingress of another class ([#795](https://github.com/haproxy-haptic/HAPTIC/issues/795)).
