@@ -112,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
+- With trace export enabled, an upgrade no longer makes new controllers run the `validationTests` suite twice. The chart wrote its version into the HAProxyTemplateConfig as `tracing.otlp.serviceVersion`, so each upgrade also changed the config. The `service.version` span attribute now defaults to the running controller's version, which templates read as `runtimeEnvironment.ControllerVersion` ([#823](https://github.com/haproxy-haptic/HAPTIC/issues/823)).
 - With both `controller.templateLibraries.gateway` and `controller.templateLibraries.hapticAnnotations` disabled, the configuration renders again instead of failing with `incremental group "jwt-resource-metadata" is not configured`. This also fixes the playground's Ingress and vendor-annotation presets.
 - WAF routes with deny enforcement return HTTP 503 when inspection is unavailable, including when Coraza times out.
 - An invalid self-service WAF catalog no longer makes admission reject every Ingress and configuration change. Admission still rejects the catalog itself and any Ingress that selects a policy from it.

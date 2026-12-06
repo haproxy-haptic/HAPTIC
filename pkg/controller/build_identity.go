@@ -14,7 +14,7 @@ func SetBuildSourceHash(value string) { buildSourceHash = value }
 
 func registerBuildIdentity(server *introspection.Server) {
 	identity := buildinfo.Identity{
-		Version: buildVersionInfo.version, SourceHash: buildSourceHash,
+		Version: buildinfo.Version(), SourceHash: buildSourceHash,
 		HAProxyVersion: buildVersionInfo.haproxyVersion,
 	}
 	server.RegisterHandler("/build", buildIdentityHandler(identity))

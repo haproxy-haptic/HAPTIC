@@ -666,8 +666,9 @@ templateSnippets:
       {#- Same for every other value spliced into that prefix. clusterName is
           operator-supplied; the rest are chart-derived and safe in practice, but
           one guard over all of them cannot go stale as values are added. -#}
+      {%- var otlpDefaults = map[string]string{"serviceVersion": runtimeEnvironment.ControllerVersion} -%}
       {%- for _, f := range []string{"clusterName", "serviceNamespace", "serviceVersion", "deploymentName"} -%}
-        {%- var v = tostring(extraContext | dig_string("", "tracing", "otlp", f)) -%}
+        {%- var v = tostring(extraContext | dig_string(otlpDefaults[f], "tracing", "otlp", f)) -%}
         {%- if regex_search(v, "[^A-Za-z0-9._-]") -%}
           {{- fail("controller.config.templatingSettings.extraContext.tracing.otlp." + f + " may only contain A-Za-z0-9, '.', '_' and '-', got '" + v + "'. It is embedded in a JSON string literal in the OTLP payload, where a quote or backslash would make every exported batch invalid — and the only symptom is that spans stop arriving.") -}}
         {%- end -%}

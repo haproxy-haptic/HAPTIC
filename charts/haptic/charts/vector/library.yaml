@@ -145,7 +145,7 @@ files:
         var addRes = func(k string, v string) { if v != "" { resAttrs = append(resAttrs, "{\"key\":\"" + k + "\",\"value\":{\"stringValue\":\"" + v + "\"}}") } }
         addRes("service.name", otlpService)
         addRes("service.namespace", tostring(extraContext | dig_string("", "tracing", "otlp", "serviceNamespace")))
-        addRes("service.version", tostring(extraContext | dig_string("", "tracing", "otlp", "serviceVersion")))
+        addRes("service.version", tostring(extraContext | dig_string(runtimeEnvironment.ControllerVersion, "tracing", "otlp", "serviceVersion")))
         addRes("k8s.namespace.name", tostring(extraContext | dig_string("", "tracing", "otlp", "serviceNamespace")))
         addRes("k8s.deployment.name", tostring(extraContext | dig_string("", "tracing", "otlp", "deploymentName")))
         addRes("k8s.cluster.name", tostring(extraContext | dig_string("", "tracing", "otlp", "clusterName")))
@@ -1030,6 +1030,10 @@ validationTests:
           is the release namespace, so it must not be pinned: these tests run on
           the operator's own config, where asserting "default" is a load-gate
           failure for every install that is not in that namespace
+      - type: contains
+        target: file:vector.yaml
+        pattern: '"key":"service\.version","value":\{"stringValue":"[^"]+"\}'
+        description: Defaults to the running controller's version
       - type: contains
         target: file:vector.yaml
         pattern: '"key":"k8s\.deployment\.name","value":\{"stringValue":"[^"]+-haproxy"\}'

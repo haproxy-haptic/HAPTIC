@@ -152,4 +152,8 @@ type RuntimeEnvironment struct {
 	// GOMAXPROCS is the maximum number of OS threads for parallel execution.
 	// Used by sharding logic to calculate optimal shard count.
 	GOMAXPROCS int
+
+	// ControllerVersion is the running controller's version. Templates read it
+	// here because a version rendered into the config changes it on every upgrade.
+	ControllerVersion string
 }
