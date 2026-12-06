@@ -35,7 +35,7 @@ validationTests:
     fixtures: {}
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-client-connections\](?s:.*?)option var-prefix +hubcc(?s:.*?)args key=var\(txn\.cc_key\) limit=str\(20\) period=str\(5\) req_id=unique-id'}
+      - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-client-connections\](?s:.*?)option var-prefix +hubcc(?s:.*?)args key=var\(txn\.cc_key\) limit=str\(20\) period=str\(5\) req_id=unique-id hub\.started_us=date\(0,us\)'}
       - {type: contains, target: haproxy.cfg, pattern: 'filter spoe engine spoa-hub-client-connections config'}
       - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var-fmt\(txn\.cc_key\) client-connections\|%\[src\] if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \}'}
       - {type: contains, target: "map:client-connections-exempt.map", pattern: '(?m)^203\.0\.113\.0/24 1$'}
@@ -59,7 +59,7 @@ validationTests:
     fixtures: {}
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: file:spoe.conf, pattern: 'args key=var\(txn\.cc_key\) limit=str\(100\) period=str\(10\) req_id=unique-id'}
+      - {type: contains, target: file:spoe.conf, pattern: 'args key=var\(txn\.cc_key\) limit=str\(100\) period=str\(10\) req_id=unique-id hub\.started_us=date\(0,us\)'}
       - {type: contains, target: haproxy.cfg, pattern: 'set-var\(sess\.cc_verdict\) str\(detect\) if \{ var\(txn\.hubcc\.rate_limit\.allowed\) -m found \} !\{ var\(txn\.hubcc\.rate_limit\.allowed\) -m bool \}'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'haptic_client_conn_deny|cc_verdict\) -m str deny'}
 

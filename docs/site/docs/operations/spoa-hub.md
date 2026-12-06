@@ -56,7 +56,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 
 | Component       | Pinned version                          |
 | --------------- | --------------------------------------- |
-| Hub               | `v0.13.1-rc.10`                     |
+| Hub               | `v0.13.1-rc.11`                     |
 | `api-gateway`    | `v0.1.1`      |
 | `coraza`          | `v0.12.0-rc.9`           |
 | `external-auth`   | `v0.6.1`    |
@@ -498,6 +498,17 @@ request without a verdict, so the hub replies without evaluating the frame and
 counts the message in `spoa_messages_expired_total`. A rising rate means the
 plugins lack capacity for the load: give the hub more CPU or add HAProxy
 replicas.
+
+HAProxy's processing timeout starts before HAProxy has a connection to the hub,
+so time spent opening connections or waiting for a CPU never shows up in the
+hub's own latency. Every message carries HAProxy's start time, and the hub
+reports two histograms per message, counted from that start:
+`spoa_frame_receive_delay_seconds` until the hub read the frame, and
+`spoa_frame_reply_delay_seconds` until it sent the reply. Replies above the
+message's processing timeout reached HAProxy after it had continued the request
+without a verdict. A high receive delay with a low
+`spoa_message_duration_seconds` points at HAProxy or CPU contention in the pod
+rather than at the plugins.
 
 ## See also
 

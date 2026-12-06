@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The bundled SPOA hub reports `spoa_frame_receive_delay_seconds` and `spoa_frame_reply_delay_seconds` by `message`: how long a frame took from HAProxy starting to process its message until the hub read it and until the hub answered it. The chart's SPOE messages send HAProxy's start as `hub.started_us`, which plugins never see. These show WAF verdicts lost to time spent before the hub, such as SPOP connection setup or CPU contention, which the hub's own latency metrics do not include.
 - A `collapse_blank_lines` post-processor replaces each run of empty or whitespace-only lines with one empty line in a single pass ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - The bundled SPOA hub's `spoa_messages_expired_total`, by `message`, counts the messages it skipped because their processing timeout had passed ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
 - The controller's and the agent's `/metrics` endpoints serve the Go runtime (`go_*`) and process (`process_*`) series, so heap, GC and goroutine trends are visible over time ([#802](https://github.com/haproxy-haptic/HAPTIC/issues/802)).

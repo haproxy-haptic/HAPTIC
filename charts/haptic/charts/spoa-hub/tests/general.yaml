@@ -252,6 +252,57 @@ validationTests:
       # hub falls back to its own — losing the correlation the argument exists for.
       - {type: contains, target: haproxy.cfg, pattern: 'unique-id-format %\[uuid\(7\)\]'}
 
+  test-spoa-hub-spoe-messages-carry-started-us:
+    _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
+    description: >-
+      Every spoe-message carries hub.started_us=date(0,us), HAProxy's processing
+      start, so the hub measures how much of `timeout processing` passed before
+      it read a frame and before it answered. Each message body is a separate
+      snippet, so each is asserted on its own args line.
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub:
+        enabled: true
+        haproxy:
+          socketPath: /run/spoa/hub.sock
+          modeSpop: true
+          messages:
+            - check-auth
+            - check-request
+            - check-ratelimit
+            - validate-request
+            - mirror
+            - check-sso-auth
+            - get-fingerprint
+          timeoutHello: 2s
+          timeoutIdle: 5m
+          timeoutProcessing: 500ms
+          poolMaxConn: 100
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message check-auth$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message check-request$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message check-ratelimit$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message validate-request$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message mirror$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message check-sso-auth$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+      - type: contains
+        target: file:spoe.conf
+        pattern: '(?m)^spoe-message get-fingerprint$\n\s+args [^\n]*\bhub\.started_us=date\(0,us\)'
+
   test-spoa-hub-req-id-is-never-client-controlled:
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
     description: >-
