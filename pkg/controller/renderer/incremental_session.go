@@ -657,6 +657,9 @@ func (r *incrementalRenderSession) startGraphSession(ctx context.Context) error 
 		return fmt.Errorf("applying render subject: %w", err)
 	}
 	inputs := sortedInputs(r.inputChanges)
+	// The graph session keeps its own copy of every input; nothing reads these
+	// again, and holding them doubled the encoded resources of a cold render.
+	clear(r.inputChanges)
 	if r.cold {
 		r.graphSession.Abort()
 		r.graphSession, err = r.state.graph.BeginColdResetWithConcurrentResolver(r.resolveInput, inputs...)

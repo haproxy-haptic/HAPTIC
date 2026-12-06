@@ -280,7 +280,7 @@ func TestApplyInputsWhileIdleRejectsPoisonedBatchAtomically(t *testing.T) {
 	if _, changed := session.inputChanges[leftKey]; changed {
 		t.Fatal("rejected batch staged its valid prefix")
 	}
-	if got := session.inputChanges[rightKey]; string(got.value) != "right" {
+	if got := session.inputChanges[rightKey]; got.value != "right" {
 		t.Fatalf("rejected batch changed existing input = %#v", got)
 	}
 }
@@ -338,7 +338,7 @@ func runExactRevisionReuseTest(t *testing.T, changes []Input, reused Input, want
 	if err == nil || !strings.Contains(err.Error(), "reused an exact revision") {
 		t.Fatalf("ApplyInputsWhileIdle() error = %v", err)
 	}
-	if got := string(session.inputChanges[selectorKey].value); got != wantCurrent {
+	if got := session.inputChanges[selectorKey].value; got != wantCurrent {
 		t.Fatalf("rejected revision changed current input to %q", got)
 	}
 	if err := session.Commit(context.Background(), acceptRevisions); err == nil {

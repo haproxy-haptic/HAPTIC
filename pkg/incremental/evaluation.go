@@ -389,7 +389,7 @@ func (r *batchQueryReader) Input(key InputKey) (value []byte, found bool, err er
 	if err != nil {
 		return nil, false, err
 	}
-	return cloneBytes(input.Value), input.Found, nil
+	return input.Value, input.Found, nil
 }
 
 func (r *batchQueryReader) ExactInput(key InputKey) (Input, error) {
@@ -397,9 +397,7 @@ func (r *batchQueryReader) ExactInput(key InputKey) (Input, error) {
 		return Input{}, err
 	}
 	defer r.invocations.RUnlock()
-	input, err := r.exactInputOwned(key)
-	input.Value = cloneBytes(input.Value)
-	return input, err
+	return r.exactInputOwned(key)
 }
 
 func (r *batchQueryReader) ExactInputOwned(key InputKey) (Input, error) {
@@ -515,21 +513,31 @@ func (r *batchQueryReader) newExactValue(value string) (ExactValueRoot, error) {
 	), nil
 }
 
+func (r *batchQueryReader) ExactImmutableInput(key InputKey) (ImmutableInput, error) {
+	if err := r.begin(); err != nil {
+		return ImmutableInput{}, err
+	}
+	defer r.invocations.RUnlock()
+	return r.exactImmutableInput(key)
+}
+
 func (r *batchQueryReader) exactInputOwned(key InputKey) (Input, error) {
-	entry, err := r.loadInput(key)
+	input, err := r.exactImmutableInput(key)
 	if err != nil {
 		return Input{}, err
 	}
-	detached := cloneInputEntry(entry)
-	if err := r.recordInput(key, entry); err != nil {
-		return Input{}, err
+	return ownedInputOf(input), nil
+}
+
+func (r *batchQueryReader) exactImmutableInput(key InputKey) (ImmutableInput, error) {
+	entry, err := r.loadInput(key)
+	if err != nil {
+		return ImmutableInput{}, err
 	}
-	return Input{
-		Key:      key,
-		Revision: detached.revision,
-		Found:    detached.found,
-		Value:    detached.value,
-	}, nil
+	if err := r.recordInput(key, entry); err != nil {
+		return ImmutableInput{}, err
+	}
+	return immutableInputOf(key, entry), nil
 }
 
 func (r *batchQueryReader) loadInput(key InputKey) (inputEntry, error) {
@@ -892,37 +900,38 @@ func (r *queryReader) Input(key InputKey) (value []byte, found bool, err error) 
 }
 
 func (r *queryReader) ExactInput(key InputKey) (input Input, err error) {
-	input, err = r.ExactInputOwned(key)
-	input.Value = cloneBytes(input.Value)
-	return input, err
+	return r.ExactInputOwned(key)
 }
 
-func (r *queryReader) ExactInputOwned(key InputKey) (input Input, err error) {
+func (r *queryReader) ExactInputOwned(key InputKey) (Input, error) {
+	input, err := r.ExactImmutableInput(key)
+	if err != nil {
+		return Input{}, err
+	}
+	return ownedInputOf(input), nil
+}
+
+func (r *queryReader) ExactImmutableInput(key InputKey) (ImmutableInput, error) {
 	if r.err != nil {
-		return Input{}, r.err
+		return ImmutableInput{}, r.err
 	}
 	entry, exists, err := r.session.currentInput(key)
 	if err != nil {
 		r.err = err
-		return Input{}, err
+		return ImmutableInput{}, err
 	}
 	if !exists {
 		entry, err = r.session.resolveInput(r.ctx, key)
 		if err != nil {
 			r.err = err
-			return Input{}, err
+			return ImmutableInput{}, err
 		}
 	}
 	if err := r.frame.addInput(key, entry); err != nil {
 		r.err = err
-		return Input{}, err
+		return ImmutableInput{}, err
 	}
-	return Input{
-		Key:      key,
-		Revision: entry.revision,
-		Found:    entry.found,
-		Value:    entry.value,
-	}, nil
+	return immutableInputOf(key, entry), nil
 }
 
 func (r *queryReader) ObserveExactInput(expected InputRevision) error {
@@ -1025,8 +1034,7 @@ func (r *queryReader) ObserveExactImmutableInput(expected ImmutableInput) error 
 func (*queryReader) exactImmutableInputObserver() {}
 
 func (s *Session) resolveInput(ctx context.Context, key InputKey) (inputEntry, error) {
-	entry, err := s.resolveInputBorrowed(ctx, key)
-	return cloneInputEntry(entry), err
+	return s.resolveInputBorrowed(ctx, key)
 }
 
 func (s *Session) resolveInputBorrowed(ctx context.Context, key InputKey) (inputEntry, error) {
@@ -1059,7 +1067,7 @@ func (s *Session) resolveInputEntry(ctx context.Context, key InputKey) (inputEnt
 	return inputEntry{
 		revision:  resolved.Revision,
 		found:     resolved.Found,
-		value:     cloneBytes(resolved.Value),
+		value:     string(resolved.Value),
 		changedAt: s.targetGeneration,
 	}, nil
 }

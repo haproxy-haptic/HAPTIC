@@ -535,23 +535,22 @@ func buildIncrementalColdCertifiedSourceInput(
 			err = fmt.Errorf("incremental cold source-frame input construction panicked: %v", recovered)
 		}
 	}()
-	input, err := exactOwnedIncrementalInput(reader, slot.key)
+	input, err := exactImmutableIncrementalInput(reader, slot.key)
 	if err != nil {
 		return nil, err
 	}
 	if err := validateIncrementalColdSourceInput(slot.key, input); err != nil {
 		return nil, err
 	}
-	encoded := string(input.Value)
 	value = &incrementalColdCertifiedSourceInput{
 		authority: generation.authority,
 		key:       input.Key,
 		revision:  input.Revision,
 		found:     input.Found,
-		encoded:   encoded,
+		encoded:   input.Value,
 	}
 	if input.Found {
-		certified, certifyErr := generation.session.certifyDecodedValueIdentity(encoded, input.Value, nil)
+		certified, certifyErr := generation.session.certifyDecodedValueIdentity(input.Value, nil)
 		if certifyErr != nil {
 			return nil, fmt.Errorf("decoding incremental component %s: %w", slot.kind.label(), certifyErr)
 		}
@@ -585,10 +584,10 @@ func buildIncrementalColdCertifiedSourceInput(
 
 func validateIncrementalColdSourceInput(
 	expected incremental.InputKey,
-	input incremental.Input,
+	input incremental.ImmutableInput,
 ) error {
 	if expected.Opaque() == "" || input.Key != expected || input.Revision.Opaque() == "" ||
-		(!input.Found && len(input.Value) != 0) {
+		(!input.Found && input.Value != "") {
 		return errors.New("incremental cold source-frame input has invalid provenance")
 	}
 	return nil
@@ -646,15 +645,14 @@ func observeIncrementalColdCertifiedSourceInput(
 			Key: value.key, Revision: value.revision, Found: value.found, Value: []byte(value.encoded),
 		})
 	}
-	actual, err := exactOwnedIncrementalInput(reader, value.key)
+	actual, err := exactImmutableIncrementalInput(reader, value.key)
 	if err != nil {
 		return err
 	}
 	if err := validateIncrementalColdSourceInput(value.key, actual); err != nil {
 		return err
 	}
-	if actual.Revision != value.revision || actual.Found != value.found ||
-		!stringBytesEqual(value.encoded, actual.Value) {
+	if actual.Revision != value.revision || actual.Found != value.found || value.encoded != actual.Value {
 		return incremental.ErrRevisionConflict
 	}
 	return nil

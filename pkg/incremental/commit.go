@@ -646,7 +646,7 @@ func (s *Session) incrementalChangedEntries() (
 ) {
 	inputs = make(map[InputKey]inputEntry, len(s.inputChanges))
 	for key, entry := range s.inputChanges {
-		inputs[key] = cloneInputEntry(entry)
+		inputs[key] = entry
 	}
 	nodes = make(map[QueryKey]nodeEntry, len(s.nodeChanges))
 	for key, entry := range s.nodeChanges {

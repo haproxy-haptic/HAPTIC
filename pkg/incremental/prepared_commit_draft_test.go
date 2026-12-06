@@ -235,7 +235,7 @@ func TestPreparedGraphCommitOwnsSpeculativeLeafStorage(t *testing.T) {
 	session := fixture.prepared.prepared.session
 
 	input := session.inputChanges[fixture.inputKey]
-	input.value[0] = 'X'
+	input.value = "X" + input.value[1:]
 	session.inputChanges[fixture.inputKey] = input
 	node := session.nodeChanges[fixture.queryKey]
 	node.deps[0].revision = NewRevision("poison-dependency")

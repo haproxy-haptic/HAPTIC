@@ -133,6 +133,13 @@ type OwnedInputReader interface {
 	ExactInputOwned(InputKey) (Input, error)
 }
 
+// ImmutableInputReader lends one input's immutable value, without copying it,
+// while recording its dependency.
+type ImmutableInputReader interface {
+	Reader
+	ExactImmutableInput(InputKey) (ImmutableInput, error)
+}
+
 // ExactInputObserver records an input dependency only when its exact identity
 // still matches, without exposing or copying the input bytes.
 type ExactInputObserver interface {
@@ -275,10 +282,6 @@ type missingInputError struct {
 
 func (e *missingInputError) Error() string {
 	return fmt.Sprintf("incremental query read input %s without an exact snapshot", e.key)
-}
-
-func cloneBytes(value []byte) []byte {
-	return append([]byte(nil), value...)
 }
 
 func validInputKey(key InputKey) bool {

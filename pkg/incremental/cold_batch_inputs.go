@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"slices"
 	"sync"
 )
 
@@ -40,6 +39,15 @@ func (q ColdExactBatchQuery) ExactInputOwned(key InputKey) (Input, error) {
 	}
 	defer state.lifetime.RUnlock()
 	return state.exactInputOwned(q.index, key)
+}
+
+func (q ColdExactBatchQuery) ExactImmutableInput(key InputKey) (ImmutableInput, error) {
+	state, err := q.begin()
+	if err != nil {
+		return ImmutableInput{}, err
+	}
+	defer state.lifetime.RUnlock()
+	return state.exactImmutableInput(q.index, key)
 }
 
 func (q ColdExactBatchQuery) ObserveExactInput(expected InputRevision) error {
@@ -127,20 +135,22 @@ func (s *coldExactBatchState) validateWaveInputs(inputs []InputRevision) error {
 }
 
 func (s *coldExactBatchState) exactInputOwned(index int, key InputKey) (Input, error) {
-	entry, err := s.loadInput(index, key)
+	input, err := s.exactImmutableInput(index, key)
 	if err != nil {
 		return Input{}, err
 	}
-	detached := cloneInputEntry(entry)
-	if err := s.recordInput(index, key, entry); err != nil {
-		return Input{}, err
+	return ownedInputOf(input), nil
+}
+
+func (s *coldExactBatchState) exactImmutableInput(index int, key InputKey) (ImmutableInput, error) {
+	entry, err := s.loadInput(index, key)
+	if err != nil {
+		return ImmutableInput{}, err
 	}
-	return Input{
-		Key:      key,
-		Revision: detached.revision,
-		Found:    detached.found,
-		Value:    detached.value,
-	}, nil
+	if err := s.recordInput(index, key, entry); err != nil {
+		return ImmutableInput{}, err
+	}
+	return immutableInputOf(key, entry), nil
 }
 
 func (s *coldExactBatchState) loadInput(index int, key InputKey) (inputEntry, error) {
@@ -273,14 +283,14 @@ func (s *Session) publishColdExactBatchInputs(state *coldExactBatchState) error 
 func (s *Session) validateColdExactBatchInput(key InputKey, entry inputEntry) error {
 	if current, exists := s.inputChanges[key]; exists {
 		if current.revision != entry.revision || current.found != entry.found ||
-			!slices.Equal(current.value, entry.value) {
+			current.value != entry.value {
 			return ErrRevisionConflict
 		}
 		return nil
 	}
 	versionKey := inputVersionKey{key: key, revision: entry.revision}
 	if previous, exists := s.inputVersions[versionKey]; exists &&
-		(previous.found != entry.found || !slices.Equal(previous.value, entry.value)) {
+		(previous.found != entry.found || previous.value != entry.value) {
 		return fmt.Errorf("incremental input reused an exact revision for different bytes")
 	}
 	observation := InputRevision{Key: key, Revision: entry.revision, Found: entry.found}

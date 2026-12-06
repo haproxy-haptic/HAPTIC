@@ -70,6 +70,24 @@ type incrementalDecodedResourceValueIdentity struct {
 	encoded string
 }
 
+// exactImmutableIncrementalInput borrows the graph's immutable input value when
+// the reader can lend it, so a cache keyed by the value does not copy it.
+func exactImmutableIncrementalInput(
+	reader incremental.Reader,
+	key incremental.InputKey,
+) (incremental.ImmutableInput, error) {
+	if immutable, ok := reader.(incremental.ImmutableInputReader); ok {
+		return immutable.ExactImmutableInput(key)
+	}
+	input, err := exactOwnedIncrementalInput(reader, key)
+	if err != nil {
+		return incremental.ImmutableInput{}, err
+	}
+	return incremental.ImmutableInput{
+		Key: input.Key, Revision: input.Revision, Found: input.Found, Value: string(input.Value),
+	}, nil
+}
+
 func exactOwnedIncrementalInput(reader incremental.Reader, key incremental.InputKey) (incremental.Input, error) {
 	if owned, ok := reader.(incremental.OwnedInputReader); ok {
 		return owned.ExactInputOwned(key)
@@ -181,7 +199,7 @@ func (r *incrementalRenderSession) decodePublicationInput(
 		candidate.seal = candidate
 		if input.Found {
 			var certifyErr error
-			candidate.value, certifyErr = r.certifyDecodedValueIdentity(candidate.encoded, input.Value, nil)
+			candidate.value, certifyErr = r.certifyDecodedValueIdentity(candidate.encoded, nil)
 			if certifyErr != nil {
 				return nil, certifyErr
 			}
@@ -271,7 +289,7 @@ func (r *incrementalRenderSession) decodeComponentInputWithEncoding(
 		}
 		candidate.seal = candidate
 		if input.Found {
-			candidate.value, err = r.certifyDecodedValueIdentity(candidate.encoded, input.Value, nil)
+			candidate.value, err = r.certifyDecodedValueIdentity(candidate.encoded, nil)
 			if err != nil {
 				return nil, fmt.Errorf(
 					"decoding incremental component %q %s: %w", component, label, err,
@@ -350,13 +368,11 @@ func (r *incrementalRenderSession) certifyDecodedValue(
 	encoded []byte,
 	decoded any,
 ) (*incrementalCertifiedDecodedValue, error) {
-	identity := string(encoded)
-	return r.certifyDecodedValueIdentity(identity, encoded, decoded)
+	return r.certifyDecodedValueIdentity(string(encoded), decoded)
 }
 
 func (r *incrementalRenderSession) certifyDecodedValueIdentity(
 	identity string,
-	encoded []byte,
 	decoded any,
 ) (*incrementalCertifiedDecodedValue, error) {
 	hash := incrementalDecodedCacheStringHash(identity)
@@ -366,7 +382,7 @@ func (r *incrementalRenderSession) certifyDecodedValueIdentity(
 		func() (*incrementalCertifiedObject, error) {
 			if decoded == nil {
 				var decodeErr error
-				decoded, decodeErr = decodeResourceValue(encoded)
+				decoded, decodeErr = decodeResourceString(identity)
 				if decodeErr != nil {
 					return nil, decodeErr
 				}
