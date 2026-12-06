@@ -1022,8 +1022,8 @@ validationTests:
     fixtures: *clientPenaltyFixtures
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-waf-penalty-read\](?s:.*?)option var-prefix +hubwpr(?s:.*?)args key=var\(txn\.waf_client_key\) limit=str\(30\) period=str\(300\) mode=str\(meter\) req_id=unique-id'}
-      - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-waf-penalty-charge\](?s:.*?)args key=var\(txn\.waf_client_key\) limit=str\(30\) period=str\(300\) mode=str\(meter\) cost=var\(txn\.waf_client_cost\) req_id=unique-id'}
+      - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-waf-penalty-read\](?s:.*?)option var-prefix +hubwpr(?s:.*?)args key=var\(txn\.waf_client_key\) limit=str\(30\) period=str\(300\) mode=str\(meter\) req_id=unique-id hub\.started_us=date\(0,us\)'}
+      - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-waf-penalty-charge\](?s:.*?)args key=var\(txn\.waf_client_key\) limit=str\(30\) period=str\(300\) mode=str\(meter\) cost=var\(txn\.waf_client_cost\) req_id=unique-id hub\.started_us=date\(0,us\)'}
       - {type: contains, target: haproxy.cfg, pattern: 'filter spoe engine spoa-hub-waf-penalty-read config'}
       - type: contains
         target: haproxy.cfg
