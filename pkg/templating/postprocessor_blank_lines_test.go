@@ -76,7 +76,7 @@ func TestNewPostProcessorBuildsCollapseBlankLines(t *testing.T) {
 }
 
 // BenchmarkCollapseBlankLines compares the regexp template post-processor with
-// collapse_blank_lines on a rendered configuration of about 200 KB.
+// collapse_blank_lines on a rendered configuration of about 160 KB.
 func BenchmarkCollapseBlankLines(b *testing.B) {
 	input := syntheticRenderedConfig(2000)
 	template, err := NewTemplatePostProcessor(

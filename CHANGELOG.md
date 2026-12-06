@@ -105,7 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 
-- The base library collapses blank lines in `haproxy.cfg` with `collapse_blank_lines` instead of a regular-expression template; the output is unchanged and the step is about ten times faster ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
+- The base library collapses blank lines in `haproxy.cfg` with `collapse_blank_lines` instead of a regular-expression template; the output is unchanged and the step is about 20 times faster ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - **BREAKING:** `vector.socketPath` is removed because HAProxy now reaches Vector over loopback UDP. A render that still sets it fails until you delete it from your values.
 - Backends without an explicit algorithm use `balance random` (power of two choices) instead of `roundrobin`, steering requests away from loaded pods. Set `haproxy-haptic.org/load-balance: roundrobin` to keep the previous distribution.
 - **BREAKING:** `haproxy-haptic.org/auth-secret`, `api-key-secret`, `hmac-secret`, `consumer-groups-secret`, `backend-crt-secret`, and `request-schema-secret` read Secrets only from the Ingress's namespace. Admission rejects a reference to another namespace, and an existing Ingress with one answers `503` with a Warning Event. To migrate, copy the Secret into the Ingress's namespace and reference it by name. `backend-ca-secret`, `auth-tls-secret`, and `jwt-secret` still accept other namespaces.
