@@ -657,7 +657,7 @@ Every template-bearing entry — `haproxyConfig` and each entry under `maps`, `f
 
 | Field | Type | Required | Default |
 |-------|------|----------|---------|
-| `type` | string (`regex_replace` / `template`) | Yes | — |
+| `type` | string (`regex_replace` / `template` / `collapse_blank_lines`) | Yes | — |
 | `params` | `map[string]string` | Yes | — |
 
 Params per type:
@@ -666,6 +666,7 @@ Params per type:
 |------|--------|
 | `regex_replace` | `pattern` (regular expression), `replace` (replacement string) — applied line by line |
 | `template` | `source` (a template; the rendered output is available as the `input` variable) |
+| `collapse_blank_lines` | none (`params: {}`) — replaces each run of empty or whitespace-only lines with one empty line |
 
 ```yaml
 haproxyConfig:

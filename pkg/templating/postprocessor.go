@@ -92,6 +92,10 @@ const (
 	// The template receives the rendered output as the `input` variable (string)
 	// and has access to all standard Scriggo builtins.
 	PostProcessorTypeTemplate PostProcessorType = "template"
+
+	// PostProcessorTypeCollapseBlankLines replaces each run of empty or
+	// whitespace-only lines with one empty line. It takes no parameters.
+	PostProcessorTypeCollapseBlankLines PostProcessorType = "collapse_blank_lines"
 )
 
 // PostProcessorConfig defines configuration for a post-processor.
@@ -128,6 +132,9 @@ func NewPostProcessor(config PostProcessorConfig) (PostProcessor, error) {
 		}
 
 		return NewRegexReplaceProcessor(pattern, replace)
+
+	case PostProcessorTypeCollapseBlankLines:
+		return &CollapseBlankLinesProcessor{}, nil
 
 	default:
 		return nil, fmt.Errorf("unknown post-processor type: %s", config.Type)

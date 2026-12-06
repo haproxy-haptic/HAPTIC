@@ -319,7 +319,7 @@ func registerScriggoBuiltinCore(decl native.Declarations) {
 	decl[builtinQueryEscape] = builtin.QueryEscape
 
 	// regexp
-	decl[declRegexp] = builtin.RegExp
+	decl[declRegexp] = newScriggoRegexpCache().RegExp
 
 	// sort
 	decl["reverse"] = scriggoReverse

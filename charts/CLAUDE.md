@@ -372,7 +372,7 @@ validationTests:
     assertions: ...
 ```
 
-The `haproxyConfig` section also supports a `postProcessing` list that transforms rendered output. Available types: `regex_replace` (line-by-line regex find/replace) and `template` (Scriggo template transformation with `input` variable). See `pkg/templating/README.md` for details.
+The `haproxyConfig` section also supports a `postProcessing` list that transforms rendered output. Available types: `regex_replace` (line-by-line regex find/replace), `template` (Scriggo template transformation with `input` variable) and `collapse_blank_lines` (one empty line per run of blank lines). See `pkg/templating/README.md` for details.
 
 ### Plugin Pattern
 

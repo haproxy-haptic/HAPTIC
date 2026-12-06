@@ -3540,10 +3540,8 @@ haproxyConfig:
     # Collapse runs of blank / whitespace-only lines (left behind by empty
     # extension-point snippets and render_glob boundaries) into a single blank
     # line. HAProxy ignores blank lines, so this is purely for readability.
-    - type: template
-      params:
-        source: |-
-          {{- regexp("\\n([ \\t]*\\n)+").ReplaceAll(input, "\n\n") -}}
+    - type: collapse_blank_lines
+      params: {}
 
 validationTests:
   test-http-bind-hardening:

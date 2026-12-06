@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A `collapse_blank_lines` post-processor replaces each run of empty or whitespace-only lines with one empty line in a single pass ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - The bundled SPOA hub's `spoa_messages_expired_total`, by `message`, counts the messages it skipped because their processing timeout had passed ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
 - The controller's and the agent's `/metrics` endpoints serve the Go runtime (`go_*`) and process (`process_*`) series, so heap, GC and goroutine trends are visible over time ([#802](https://github.com/haproxy-haptic/HAPTIC/issues/802)).
 
@@ -62,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Admission, HTTP-store promotion and input selection run `haproxy -c` and the rendered-output validators at the same time, so validation takes the longer of the two instead of their sum. A configuration both refuse still reports HAProxy's error ([#822](https://github.com/haproxy-haptic/HAPTIC/issues/822)).
+- Templates compile each `regexp()` pattern and each `regex_search` pattern with a counted repeat such as `{0,62}` once per engine instead of on every call. The `regex_search` cache bounds the total size of the programs it keeps rather than each one ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - Admission reuses HAProxy's strict-DNS verdict on an identical configuration for `controller.config.controller.admissionVerdictMaxAge` (default `30s`, `0` checks every admission), so repeated server-side dry runs of an unchanged object no longer each run `haproxy -c`. Reused checks count in `haptic_haproxy_checks_reused_total{validator="admission"}` ([#810](https://github.com/haproxy-haptic/HAPTIC/issues/810)).
 - The bundled SPOA hub no longer exports `spoa_inflight_gate_capacity`. `spoa_backpressure_waits_total` and `spoa_backpressure_wait_seconds` now count waits for a plugin slot.
 - A deploy that changes nothing no longer re-applies each HAProxy pod's unchanged `HAProxyCfg` status entry. The controller skips the apply while its informer cache shows the entry as the pod last applied it; drift-prevention rounds still verify every entry with live reads ([#791](https://github.com/haproxy-haptic/HAPTIC/issues/791)).
@@ -103,6 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 
+- The base library collapses blank lines in `haproxy.cfg` with `collapse_blank_lines` instead of a regular-expression template; the output is unchanged and the step is about ten times faster ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - **BREAKING:** `vector.socketPath` is removed because HAProxy now reaches Vector over loopback UDP. A render that still sets it fails until you delete it from your values.
 - Backends without an explicit algorithm use `balance random` (power of two choices) instead of `roundrobin`, steering requests away from loaded pods. Set `haproxy-haptic.org/load-balance: roundrobin` to keep the previous distribution.
 - **BREAKING:** `haproxy-haptic.org/auth-secret`, `api-key-secret`, `hmac-secret`, `consumer-groups-secret`, `backend-crt-secret`, and `request-schema-secret` read Secrets only from the Ingress's namespace. Admission rejects a reference to another namespace, and an existing Ingress with one answers `503` with a Warning Event. To migrate, copy the Secret into the Ingress's namespace and reference it by name. `backend-ca-secret`, `auth-tls-secret`, and `jwt-secret` still accept other namespaces.
