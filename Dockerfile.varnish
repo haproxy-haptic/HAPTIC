@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM varnish:9.1@sha256:f97e894d90bccc585e5847e766696b7785c98046c29f76007f06d2e2c3228a4e
+FROM varnish:9.1@sha256:a1bcb3c09d4f7e8496ee42c342b8bbe8395c3631256c41e5856676a9e7f3bdff
 
 # Non-root exec needs a file capability to retain the Pod's IPC_LOCK grant.
 USER root
