@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	regexSearchCacheEntries   = 64
+	regexCacheEntries         = 64
 	regexCachePatternMaxBytes = 256
-	regexCacheMaxComplexity   = 256
+	// Shared rather than per entry, so a few counted repeats fit within the same bound.
+	regexCacheComplexityBudget = regexCacheEntries * 256
 )
 
 type regexCacheEntry[T any] struct {
@@ -32,9 +33,10 @@ type regexCacheEntry[T any] struct {
 }
 
 type boundedRegexCache[T any] struct {
-	mu         sync.RWMutex
-	maxEntries int
-	entries    map[string]regexCacheEntry[T]
+	mu                 sync.RWMutex
+	maxEntries         int
+	retainedComplexity int
+	entries            map[string]regexCacheEntry[T]
 }
 
 func (c *boundedRegexCache[T]) compile(pattern string, compile func(string) (T, error)) (T, error) {
@@ -64,7 +66,7 @@ func (c *boundedRegexCache[T]) compile(pattern string, compile func(string) (T, 
 		return zero, err
 	}
 	// Cost the unsimplified AST because simplification expands counted repeats.
-	cacheable := regexCacheable(ownedPattern)
+	complexity := regexRetainedComplexity(ownedPattern)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -79,21 +81,24 @@ func (c *boundedRegexCache[T]) compile(pattern string, compile func(string) (T, 
 			c.entries = make(map[string]regexCacheEntry[T])
 		}
 		entry := regexCacheEntry[T]{compiled: compiled}
-		if !cacheable {
+		if complexity > regexCacheComplexityBudget-c.retainedComplexity {
 			// Avoid reparsing repeated misses without retaining the compiled program.
 			entry = regexCacheEntry[T]{compileEveryTime: true}
+		} else {
+			c.retainedComplexity += complexity
 		}
 		c.entries[ownedPattern] = entry
 	}
 	return compiled, nil
 }
 
-func regexCacheable(pattern string) bool {
+// regexRetainedComplexity exceeds the budget for a pattern the cache must not retain.
+func regexRetainedComplexity(pattern string) int {
 	parsed, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
-		return false
+		return regexCacheComplexityBudget + 1
 	}
-	return regexComplexity(parsed, regexCacheMaxComplexity) <= regexCacheMaxComplexity
+	return regexComplexity(parsed, regexCacheComplexityBudget)
 }
 
 func regexComplexity(expr *syntax.Regexp, limit int) int {

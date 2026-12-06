@@ -120,6 +120,7 @@ pkg/templating/
 ├── postprocessor.go            # Post-processor pipeline runner
 ├── postprocessor_regex.go      # regex_replace post-processor
 ├── postprocessor_template.go   # template post-processor (second Scriggo pass with `input`)
+├── postprocessor_blank_lines.go # collapse_blank_lines post-processor
 ├── profiling.go                # IncludeStats accumulation for --profile-includes
 ├── shared_context.go           # *SharedContext (ComputeIfAbsent / Get) for per-render caching
 ├── sorting.go                  # Comparator construction for sort_by

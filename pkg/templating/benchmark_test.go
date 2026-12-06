@@ -72,6 +72,33 @@ func BenchmarkEngine_Render_RegexReuse(b *testing.B) {
 	}
 }
 
+// BenchmarkEngine_Render_RegexCompilation renders 100 matches against patterns
+// a template repeats on every render: a counted repeat through regex_search
+// and a short pattern through the regexp builtin.
+func BenchmarkEngine_Render_RegexCompilation(b *testing.B) {
+	templates := map[string]string{
+		"regex_search_counted_repeat": `{% for i := 0; i < 100; i++ %}{{ regex_search("value", "^[A-Za-z0-9/_.:~=&*+@,-]{1,256}$") }}{% end %}`,
+		"regexp_builtin":              `{% for i := 0; i < 100; i++ %}{{ regexp("^[a-z][a-z0-9_-]{0,62}$").Match("value") }}{% end %}`,
+	}
+	for name, source := range templates {
+		b.Run(name, func(b *testing.B) {
+			engine, err := New(map[string]string{name: source}, &Options{EntryPoints: []string{name}})
+			if err != nil {
+				b.Fatalf("creating engine: %v", err)
+			}
+			ctx := context.Background()
+			if _, err = engine.Render(ctx, name, nil); err != nil {
+				b.Fatalf("warming engine: %v", err)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				benchResultString, benchResultErr = engine.Render(ctx, name, nil)
+			}
+		})
+	}
+}
+
 func BenchmarkBoundedRegexCache(b *testing.B) {
 	b.Run("direct_compile", benchmarkRegexDirectCompile)
 	b.Run("hot", benchmarkRegexCacheHot)
@@ -117,8 +144,8 @@ func benchmarkRegexCacheHotParallel(b *testing.B) {
 }
 
 func benchmarkRegexCacheSaturatedMiss(b *testing.B) {
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
-	for i := range regexSearchCacheEntries {
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
+	for i := range regexCacheEntries {
 		if _, err := cache.compile(fmt.Sprintf("^value-%d$", i), regexp.Compile); err != nil {
 			b.Fatal(err)
 		}
@@ -147,7 +174,7 @@ func benchmarkRegexCacheNegativeDecision(b *testing.B) {
 
 func warmedRegexCache(b *testing.B, pattern string) *boundedRegexCache[*regexp.Regexp] {
 	b.Helper()
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
 	if _, err := cache.compile(pattern, regexp.Compile); err != nil {
 		b.Fatal(err)
 	}

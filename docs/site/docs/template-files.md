@@ -465,6 +465,7 @@ Available types:
 |------|-------------|
 | `regex_replace` | Line-by-line regex find/replace (`pattern` and `replace` params) |
 | `template` | Template transformation with access to the rendered output via the `input` variable (`source` param) |
+| `collapse_blank_lines` | Replaces each run of empty or whitespace-only lines with one empty line (no params) |
 
 The config below renders a `__REGION__` marker, then runs two post-processors in order: a `template` step rewrites the marker to a value, and a `regex_replace` step renames the header. The **haproxy.cfg** tab shows the final, post-processed output.
 

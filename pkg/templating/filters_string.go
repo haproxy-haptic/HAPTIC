@@ -22,6 +22,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/haproxy-haptic/scriggo/builtin"
 	"github.com/haproxy-haptic/scriggo/native"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -322,7 +323,7 @@ func scriggoSanitizeRegex(s any) string {
 //
 //	{% if regex_search(name, "ssl.*passthrough") %}
 func newScriggoRegexSearch() func(native.Env, any, any) bool {
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
 	return func(env native.Env, s, pattern any) bool {
 		str := scriggoToString(s)
 		patternStr := scriggoToString(pattern)
@@ -333,6 +334,25 @@ func newScriggoRegexSearch() func(native.Env, any, any) bool {
 		}
 		return re.MatchString(str)
 	}
+}
+
+// scriggoRegexpCache backs the regexp builtin with an engine-scoped cache.
+type scriggoRegexpCache struct {
+	cache boundedRegexCache[builtin.Regexp]
+}
+
+func newScriggoRegexpCache() *scriggoRegexpCache {
+	return &scriggoRegexpCache{cache: boundedRegexCache[builtin.Regexp]{maxEntries: regexCacheEntries}}
+}
+
+// RegExp compiles expression like builtin.RegExp, which panics on an invalid one.
+func (c *scriggoRegexpCache) RegExp(expression string) builtin.Regexp {
+	compiled, _ := c.cache.compile(expression, compileScriggoRegexp)
+	return compiled
+}
+
+func compileScriggoRegexp(expression string) (builtin.Regexp, error) {
+	return builtin.RegExp(expression), nil
 }
 
 // scriggoIsDigit checks if a value contains only digits.

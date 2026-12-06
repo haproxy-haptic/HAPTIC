@@ -46,7 +46,7 @@ func (e *regexCacheEnv) Stop(error)                          {}
 func (e *regexCacheEnv) TypeOf(v reflect.Value) reflect.Type { return v.Type() }
 
 func TestBoundedRegexCacheReusesSuccessfulCompilation(t *testing.T) {
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
 	var compileCalls atomic.Int64
 	compile := func(pattern string) (*regexp.Regexp, error) {
 		compileCalls.Add(1)
@@ -81,7 +81,7 @@ func TestBoundedRegexCacheOwnsRetainedPattern(t *testing.T) {
 }
 
 func TestBoundedRegexCacheDoesNotRetainInvalidOrLongPatterns(t *testing.T) {
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
 
 	for range 2 {
 		_, err := cache.compile("[", regexp.Compile)
@@ -99,7 +99,7 @@ func TestBoundedRegexCacheDoesNotRetainInvalidOrLongPatterns(t *testing.T) {
 }
 
 func TestBoundedRegexCacheDoesNotRetainLargeCompiledPrograms(t *testing.T) {
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
 	var compileCalls atomic.Int64
 	compile := func(pattern string) (*regexp.Regexp, error) {
 		compileCalls.Add(1)
@@ -124,45 +124,88 @@ func TestBoundedRegexCacheDoesNotRetainLargeCompiledPrograms(t *testing.T) {
 }
 
 func TestRegexCacheBounds(t *testing.T) {
-	assert.Equal(t, 64, regexSearchCacheEntries)
+	assert.Equal(t, 64, regexCacheEntries)
 	assert.Equal(t, 256, regexCachePatternMaxBytes)
-	assert.Equal(t, 256, regexCacheMaxComplexity)
+	assert.Equal(t, 64*256, regexCacheComplexityBudget)
+}
+
+// Counted repeats such as a{0,62} cost more than an equal share of the budget,
+// yet a template that repeats one must compile it once per engine.
+func TestBoundedRegexCacheRetainsCountedRepeatsWithinBudget(t *testing.T) {
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
+	var compileCalls atomic.Int64
+	compile := func(pattern string) (*regexp.Regexp, error) {
+		compileCalls.Add(1)
+		return regexp.Compile(pattern)
+	}
+	patterns := []string{`^[a-z0-9][a-z0-9._-]{0,62}$`, `^[A-Za-z0-9/_.:~=&*+@,-]{1,256}$`}
+
+	for range 3 {
+		for _, pattern := range patterns {
+			_, err := cache.compile(pattern, compile)
+			require.NoError(t, err)
+		}
+	}
+
+	assert.Equal(t, int64(len(patterns)), compileCalls.Load())
+}
+
+func TestBoundedRegexCacheBoundsRetainedComplexity(t *testing.T) {
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
+	for index := range regexCacheEntries {
+		_, err := cache.compile(fmt.Sprintf("^%d[a-z]{0,600}$", index), regexp.Compile)
+		require.NoError(t, err)
+	}
+
+	retained, complexity := 0, 0
+	for pattern, entry := range cache.entries {
+		if entry.compileEveryTime {
+			continue
+		}
+		retained++
+		parsed, err := syntax.Parse(pattern, syntax.Perl)
+		require.NoError(t, err)
+		complexity += regexComplexity(parsed, regexCacheComplexityBudget)
+	}
+	assert.Positive(t, retained)
+	assert.Less(t, retained, regexCacheEntries)
+	assert.LessOrEqual(t, complexity, regexCacheComplexityBudget)
+	assert.Equal(t, complexity, cache.retainedComplexity)
 }
 
 func TestRegexCacheComplexity(t *testing.T) {
 	atLimitPattern := strings.Repeat("a", 127) + ".$"
 	overLimitPattern := "^" + atLimitPattern
 
+	const limit = 256
 	tests := []struct {
-		name      string
-		pattern   string
-		cost      int
-		cacheable bool
+		name    string
+		pattern string
+		cost    int
 	}{
-		{name: "literal", pattern: "value", cost: 10, cacheable: true},
-		{name: "empty", pattern: "(?:)", cost: 1, cacheable: true},
-		{name: "anchor", pattern: "^", cost: 1, cacheable: true},
-		{name: "wildcard", pattern: ".", cost: 1, cacheable: true},
-		{name: "character class", pattern: "[ab]", cost: 3, cacheable: true},
-		{name: "capture", pattern: "(a)", cost: 4, cacheable: true},
-		{name: "star", pattern: "a*", cost: 4, cacheable: true},
-		{name: "plus", pattern: "a+", cost: 3, cacheable: true},
-		{name: "question", pattern: "a?", cost: 3, cacheable: true},
-		{name: "alternation", pattern: "ab|cd", cost: 9, cacheable: true},
-		{name: "finite repeat", pattern: "a{2,3}", cost: 7, cacheable: true},
-		{name: "unbounded repeat", pattern: "a{2,}", cost: 5, cacheable: true},
-		{name: "at limit", pattern: atLimitPattern, cost: 256, cacheable: true},
-		{name: "over limit", pattern: overLimitPattern, cost: 257, cacheable: false},
-		{name: "unicode class", pattern: `\p{L}`, cost: 257, cacheable: false},
-		{name: "large counted repeat", pattern: "a{1000}", cost: 257, cacheable: false},
+		{name: "literal", pattern: "value", cost: 10},
+		{name: "empty", pattern: "(?:)", cost: 1},
+		{name: "anchor", pattern: "^", cost: 1},
+		{name: "wildcard", pattern: ".", cost: 1},
+		{name: "character class", pattern: "[ab]", cost: 3},
+		{name: "capture", pattern: "(a)", cost: 4},
+		{name: "star", pattern: "a*", cost: 4},
+		{name: "plus", pattern: "a+", cost: 3},
+		{name: "question", pattern: "a?", cost: 3},
+		{name: "alternation", pattern: "ab|cd", cost: 9},
+		{name: "finite repeat", pattern: "a{2,3}", cost: 7},
+		{name: "unbounded repeat", pattern: "a{2,}", cost: 5},
+		{name: "at limit", pattern: atLimitPattern, cost: 256},
+		{name: "saturated above limit", pattern: overLimitPattern, cost: 257},
+		{name: "unicode class", pattern: `\p{L}`, cost: 257},
+		{name: "large counted repeat", pattern: "a{1000}", cost: 257},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			parsed, err := syntax.Parse(tt.pattern, syntax.Perl)
 			require.NoError(t, err)
-			assert.Equal(t, tt.cost, regexComplexity(parsed, regexCacheMaxComplexity))
-			assert.Equal(t, tt.cacheable, regexCacheable(tt.pattern))
+			assert.Equal(t, tt.cost, regexComplexity(parsed, limit))
 		})
 	}
 
@@ -172,8 +215,8 @@ func TestRegexCacheComplexity(t *testing.T) {
 		Max: -1,
 		Sub: []*syntax.Regexp{{Op: syntax.OpLiteral, Rune: []rune{'a'}}},
 	}
-	assert.Equal(t, 4, regexComplexity(zeroMinimumRepeat, regexCacheMaxComplexity))
-	assert.Equal(t, 1, regexComplexity(&syntax.Regexp{Op: syntax.OpNoMatch}, regexCacheMaxComplexity))
+	assert.Equal(t, 4, regexComplexity(zeroMinimumRepeat, limit))
+	assert.Equal(t, 1, regexComplexity(&syntax.Regexp{Op: syntax.OpNoMatch}, limit))
 }
 
 func TestBoundedRegexCachePatternLengthBoundary(t *testing.T) {
@@ -224,7 +267,7 @@ func TestBoundedRegexCacheHasFixedCapacity(t *testing.T) {
 }
 
 func TestBoundedRegexCacheConcurrentColdHit(t *testing.T) {
-	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexSearchCacheEntries}
+	cache := &boundedRegexCache[*regexp.Regexp]{maxEntries: regexCacheEntries}
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	results := make(chan *regexp.Regexp, 64)
@@ -325,7 +368,7 @@ func TestRegexSearchCachePreservesTemplateResults(t *testing.T) {
 		{name: "empty", template: `{{ regex_search("", "") }}`, expected: "true\n"},
 		{name: "unicode", template: `{{ regex_search("Grüße", "üß") }}`, expected: "true\n"},
 		{name: "lenient coercion", template: `{{ regex_search(12345, 234) }} {{ regex_search(true, "ru") }}`, expected: "true true\n"},
-		{name: "regexp identity remains fresh", template: `{{ regexp("value") == regexp("value") }}`, expected: "false\n"},
+		{name: "regexp reuses its compiled pattern", template: `{{ regexp("value") == regexp("value") }}`, expected: "true\n"},
 	}
 
 	for _, tt := range tests {
@@ -356,4 +399,14 @@ func TestRegexSearchCanBeOverridden(t *testing.T) {
 	output, err := engine.Render(context.Background(), "test", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "custom-search\n", output)
+}
+
+func TestRegexpInvalidPatternFailsEveryRender(t *testing.T) {
+	engine, err := New(map[string]string{"test": `{{ regexp("[").Match("value") }}`}, &Options{EntryPoints: []string{"test"}})
+	require.NoError(t, err)
+
+	for range 2 {
+		_, renderErr := engine.Render(context.Background(), "test", nil)
+		require.ErrorContains(t, renderErr, "missing closing ]")
+	}
 }

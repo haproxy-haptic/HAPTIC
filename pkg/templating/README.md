@@ -173,7 +173,7 @@ The engine depends on a forked Scriggo (`github.com/haproxy-haptic/scriggo`) con
 
 Nothing in here expects vanilla Scriggo; don't swap the dep for upstream without running the template benchmarks.
 
-Each engine owns the bounded `regex_search` cache, so concurrent renders share compiled patterns and replacing the engine makes them eligible for garbage collection.
+Each engine owns bounded caches for `regex_search` and `regexp()`, so concurrent renders share compiled patterns and replacing the engine makes them eligible for garbage collection.
 
 ## Sandbox Posture
 

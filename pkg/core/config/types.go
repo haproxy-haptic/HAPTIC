@@ -658,7 +658,7 @@ type HAProxyConfig struct {
 // PostProcessorConfig defines a post-processor to apply to rendered template output.
 type PostProcessorConfig struct {
 	// Type specifies the post-processor type.
-	// Supported values: "regex_replace"
+	// Supported values: "regex_replace", "template", "collapse_blank_lines"
 	Type string `yaml:"type"`
 
 	// Params contains type-specific configuration parameters.

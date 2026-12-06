@@ -21,7 +21,6 @@ import (
 	"maps"
 	"reflect"
 	"strings"
-	"sync"
 
 	"github.com/haproxy-haptic/scriggo"
 	"github.com/haproxy-haptic/scriggo/builtin"
@@ -40,48 +39,6 @@ import (
 type TemplatePostProcessor struct {
 	compiled  *scriggo.Template
 	cacheable bool
-}
-
-const postProcessorRegexpCacheCapacity = 64
-
-type postProcessorRegexpCache struct {
-	mu      sync.Mutex
-	values  map[string]builtin.Regexp
-	order   []string
-	replace int
-}
-
-func newPostProcessorRegexpCache() *postProcessorRegexpCache {
-	return &postProcessorRegexpCache{
-		values: make(map[string]builtin.Regexp, postProcessorRegexpCacheCapacity),
-		order:  make([]string, 0, postProcessorRegexpCacheCapacity),
-	}
-}
-
-func (c *postProcessorRegexpCache) compile(expression string) builtin.Regexp {
-	c.mu.Lock()
-	compiled, exists := c.values[expression]
-	c.mu.Unlock()
-	if exists {
-		return compiled
-	}
-
-	compiled = builtin.RegExp(expression)
-	c.mu.Lock()
-	if existing, exists := c.values[expression]; exists {
-		c.mu.Unlock()
-		return existing
-	}
-	if len(c.order) < postProcessorRegexpCacheCapacity {
-		c.order = append(c.order, expression)
-	} else {
-		delete(c.values, c.order[c.replace])
-		c.order[c.replace] = expression
-		c.replace = (c.replace + 1) % postProcessorRegexpCacheCapacity
-	}
-	c.values[expression] = compiled
-	c.mu.Unlock()
-	return compiled
 }
 
 // NewTemplatePostProcessor creates a new template post-processor from Scriggo source.
@@ -109,10 +66,10 @@ func NewTemplatePostProcessor(source string, globals native.Declarations) (*Temp
 	maps.Copy(ppGlobals, globals)
 	ppGlobals[declInput] = (*string)(nil)
 	var trustedRegexp any
+	// Method values of one method share a code pointer, which an override lacks.
 	if regexpDeclaration, exists := ppGlobals[declRegexp]; exists &&
-		samePostProcessorDeclaration(regexpDeclaration, builtin.RegExp) {
-		regexpCache := newPostProcessorRegexpCache()
-		trustedRegexp = regexpCache.compile
+		samePostProcessorDeclaration(regexpDeclaration, (*scriggoRegexpCache)(nil).RegExp) {
+		trustedRegexp = regexpDeclaration
 		ppGlobals[declRegexp] = native.Synchronous(trustedRegexp, memberReplaceAll)
 	}
 
