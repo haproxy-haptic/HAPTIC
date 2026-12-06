@@ -19,10 +19,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
+	"sigs.k8s.io/yaml"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/testrunner"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/typebootstrap"
@@ -169,11 +176,12 @@ func TestRenderAllFilesIncludesK8sResourceRoots(t *testing.T) {
 }
 
 // benchScaleFixtures builds a self-consistent corpus of `apps` routing units,
-// each a class-haproxy Ingress, its Service, and two EndpointSlices (the 1:1:2
-// mix a real cluster has). The EndpointSlices are what give each backend real
-// server lines; without them every backend renders empty and the per-object
-// cost — which lives in server emission — vanishes. Merged with the _global
-// baseline (the isolated default certificate) so the render matches the load gate.
+// each an Ingress of the chart's class, its Service, and two EndpointSlices
+// (the 1:1:2 mix a real cluster has). The EndpointSlices are what give each
+// backend real server lines; without them every backend renders empty and the
+// per-object cost — which lives in server emission — vanishes. Merged with the
+// _global baseline (the isolated default certificate) so the render matches the
+// load gate.
 func benchScaleFixtures(cfg *config.Config, apps int) map[string][]any {
 	services := make([]any, 0, apps)
 	ingresses := make([]any, 0, apps)
@@ -195,16 +203,45 @@ func benchScaleFixtures(cfg *config.Config, apps int) map[string][]any {
 	return testrunner.MergeFixtures(cfg.ValidationTests["_global"].Fixtures, synthetic)
 }
 
-// benchIngressContent is one class-haproxy Ingress routing host <name>.example.com
-// to service svc on port 80 — the minimal shape the base library turns into a
-// backend.
+// bundledChartClasses holds the IngressClass and GatewayClass names in the
+// bundled chart's default values, which its watches select by.
+type bundledChartClasses struct {
+	IngressClass struct {
+		Name string `json:"name"`
+	} `json:"ingressClass"`
+	GatewayClass struct {
+		Name string `json:"name"`
+	} `json:"gatewayClass"`
+}
+
+// bundledChartClassNames reads the classes once from the chart's values.yaml,
+// so the fixtures follow a change of the chart's defaults.
+// TestBenchFixturesMatchBundledChartWatches checks the rendered watches agree.
+var bundledChartClassNames = sync.OnceValue(func() bundledChartClasses {
+	data, err := os.ReadFile(filepath.Join("..", "..", "charts", "haptic", "values.yaml"))
+	if err != nil {
+		panic(err)
+	}
+	var classes bundledChartClasses
+	if err := yaml.Unmarshal(data, &classes); err != nil {
+		panic(err)
+	}
+	if classes.IngressClass.Name == "" || classes.GatewayClass.Name == "" {
+		panic("charts/haptic/values.yaml sets no ingressClass.name or gatewayClass.name")
+	}
+	return classes
+})
+
+// benchIngressContent is one Ingress of the bundled chart's class routing host
+// <name>.example.com to service svc on port 80 — the minimal shape the base
+// library turns into a backend.
 func benchIngressContent(name, svc string) map[string]any {
 	return map[string]any{
 		"apiVersion": "networking.k8s.io/v1",
 		"kind":       "Ingress",
 		"metadata":   map[string]any{"name": name, "namespace": "default"},
 		"spec": map[string]any{
-			"ingressClassName": "haproxy",
+			"ingressClassName": bundledChartClassNames().IngressClass.Name,
 			"rules": []any{map[string]any{
 				"host": name + ".example.com",
 				"http": map[string]any{"paths": []any{map[string]any{
@@ -254,5 +291,37 @@ func benchEndpointSliceContent(svc string, app, slice int) map[string]any {
 			"targetRef": map[string]any{"kind": "Pod", "name": pod},
 		}},
 		"ports": []any{map[string]any{"port": int64(8080), "protocol": "TCP"}},
+	}
+}
+
+// TestBenchFixturesMatchBundledChartWatches keeps the scale fixtures inside
+// what the bundled chart watches. createStoresForBenchmark loads fixtures
+// without applying the watches' field selectors, so a fixture of a class the
+// chart does not select still renders in the benchmarks, although a controller
+// would never store it and its admission webhook would not render it.
+func TestBenchFixturesMatchBundledChartWatches(t *testing.T) {
+	cfg, _, _, cleanup := bundledChartSetup(t)
+	t.Cleanup(cleanup)
+
+	for _, fixture := range []struct {
+		store  string
+		object map[string]any
+	}{
+		{ingressStoreName, benchIngressContent("app-0", "svc-0")},
+		{"gateways", benchGatewayContent()},
+		{"gateways", benchGatewayTopologyContent(0, 1)},
+	} {
+		raw := cfg.WatchedResources[fixture.store].FieldSelector
+		require.NotEmpty(t, raw, "the bundled chart selects %s by field", fixture.store)
+		selector, err := fields.ParseSelector(raw)
+		require.NoError(t, err)
+		set := fields.Set{}
+		for _, requirement := range selector.Requirements() {
+			value, _, err := unstructured.NestedString(fixture.object, strings.Split(requirement.Field, ".")...)
+			require.NoError(t, err)
+			set[requirement.Field] = value
+		}
+		require.True(t, selector.Matches(set),
+			"%s fixture %v is outside the bundled chart's watch %q", fixture.store, set, raw)
 	}
 }
