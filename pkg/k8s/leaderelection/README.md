@@ -78,7 +78,7 @@ Configuration for leader election:
 Event callbacks:
 
 - `OnStartedLeading(ctx)`: Called when becoming leader
-- `OnStoppedLeading()`: Called when losing leadership
+- `OnStoppedLeading()`: Called when losing leadership; not called when the loop ends on a replica that never led
 - `OnNewLeader(identity)`: Called when new leader observed
 
 ### Elector

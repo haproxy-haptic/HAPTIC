@@ -26,6 +26,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/component"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
@@ -43,6 +44,27 @@ const (
 	// EventBufferSize matches the Coordinator's: the trigger stream is one
 	// event per resource change, and the mailbox collapses it to one render.
 	EventBufferSize = busevents.ResourceChurnSubscriberBuffer
+)
+
+// RenderOutcome is how the last follower render ended, which tells a cold
+// hand-over why it found no graph.
+type RenderOutcome int32
+
+const (
+	// RenderNotRun: no follower render has ended yet.
+	RenderNotRun RenderOutcome = iota
+	// RenderWarm: the render left a committed graph.
+	RenderWarm
+	// RenderNoGraph: the render succeeded but left no committed graph.
+	RenderNoGraph
+	// RenderFailed: the render failed; the warmer logged the error.
+	RenderFailed
+	// RenderDiscarded: an input changed while the render ran.
+	RenderDiscarded
+	// RenderSkipped: rendering was paused, or the deployed files unavailable.
+	RenderSkipped
+	// RenderCancelled: leadership or shutdown cancelled the render.
+	RenderCancelled
 )
 
 // PipelineExecutor renders and commits; the warmer never reads the output.
@@ -87,8 +109,14 @@ type Component struct {
 	requests       chan context.Context
 	inFlightMu     sync.Mutex
 	inFlight       chan struct{}
+	lastRender     atomic.Int32
 	// failing is whether the last follower render failed; only transitions log above Debug.
 	failing bool
+}
+
+// LastRender reports how the last follower render ended.
+func (c *Component) LastRender() RenderOutcome {
+	return RenderOutcome(c.lastRender.Load())
 }
 
 // Warmed is closed once a render left a committed graph behind, which is when
@@ -174,7 +202,10 @@ func (c *Component) renderTracked(ctx context.Context) {
 		c.inFlightMu.Unlock()
 		close(done)
 	}()
-	component.SafeDispatch(c.Logger(), ComponentName, nil, func() { c.render(ctx) })
+	// A panic counts as a failure: SafeDispatch logs it as an error.
+	outcome := RenderFailed
+	component.SafeDispatch(c.Logger(), ComponentName, nil, func() { outcome = c.render(ctx) })
+	c.lastRender.Store(int32(outcome))
 }
 
 // CoalescesOn collapses a burst of triggers to the latest one: every render
@@ -210,25 +241,24 @@ func (c *Component) HandleEvent(event busevents.Event) {
 	}
 }
 
-func (c *Component) render(ctx context.Context) {
+func (c *Component) render(ctx context.Context) RenderOutcome {
 	source, err := c.currentFiles()
 	if err != nil {
 		c.Logger().Debug("Follower render skipped", "reason", err)
-		return
+		return RenderSkipped
 	}
 	result, err := c.pipeline.Execute(
 		ctx, c.storeProvider, rendercontext.RenderModeReconcile, rendercontext.WithCurrentAuxFilesSource(source),
 	)
 	if ctx.Err() != nil {
-		return
+		return RenderCancelled
 	}
 	if pipeline.RenderHeld(err) {
 		c.Logger().Debug("Follower render skipped while rendering is paused", "error", err)
-		return
+		return RenderSkipped
 	}
 	if err != nil {
-		c.renderFailed(err)
-		return
+		return c.renderFailed(err)
 	}
 	if c.failing {
 		c.failing = false
@@ -237,32 +267,35 @@ func (c *Component) render(ctx context.Context) {
 	if c.metrics != nil {
 		c.metrics.RecordRender(result.CacheState)
 	}
-	if c.graphWarm == nil || c.graphWarm() {
-		c.warmedOnce.Do(func() { close(c.warmed) })
-	}
 	c.Logger().Debug("Follower render completed",
 		"render_ms", result.RenderDurationMs,
 		"cache_state", result.CacheState,
 		"cache_build_ms", result.CacheBuildMs)
+	if c.graphWarm != nil && !c.graphWarm() {
+		return RenderNoGraph
+	}
+	c.warmedOnce.Do(func() { close(c.warmed) })
+	return RenderWarm
 }
 
-func (c *Component) renderFailed(err error) {
+func (c *Component) renderFailed(err error) RenderOutcome {
 	graphWarm := c.graphWarm == nil || c.graphWarm()
 	if pipeline.InputsChanged(err) {
 		if c.metrics != nil {
 			c.metrics.RecordRenderDiscarded(graphWarm, metrics.RenderDiscardedInputsChanged)
 		}
 		c.Logger().Debug("Follower render discarded: an input changed while it ran", "error", err)
-		return
+		return RenderDiscarded
 	}
 	if c.metrics != nil {
 		c.metrics.RecordRenderFailure(graphWarm)
 	}
 	if c.failing {
 		c.Logger().Debug("Follower render failed", "error", err)
-		return
+		return RenderFailed
 	}
 	c.failing = true
 	c.Logger().Warn("Follower render failed, so a leadership change on this replica starts cold. Fix the error it reports.",
 		"error", err)
+	return RenderFailed
 }

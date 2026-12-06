@@ -16,16 +16,23 @@ package leaderelection
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	coordinationv1 "k8s.io/api/coordination/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/testutil"
+	busevents "github.com/haproxy-haptic/HAPTIC/pkg/events"
 	k8sleaderelection "github.com/haproxy-haptic/HAPTIC/pkg/k8s/leaderelection"
 )
 
@@ -336,4 +343,107 @@ func TestComponent_Run_PublishesLeaderElectionStartedEvent(t *testing.T) {
 			t.Fatal("timeout waiting for LeaderElectionStartedEvent")
 		}
 	}
+}
+
+// electionEvents records what the component publishes.
+type electionEvents struct {
+	mu        sync.Mutex
+	published []busevents.Event
+}
+
+func (r *electionEvents) all() []busevents.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]busevents.Event(nil), r.published...)
+}
+
+func eventsOf[T busevents.Event](published []busevents.Event) []T {
+	var matching []T
+	for _, event := range published {
+		if typed, ok := event.(T); ok {
+			matching = append(matching, typed)
+		}
+	}
+	return matching
+}
+
+// runElection runs the component until stop ends its loop and returns every
+// event it published; stop gets the loop's cancel and the recorded events.
+func runElection(t *testing.T, clientset *fake.Clientset, stop func(context.CancelFunc, *electionEvents)) []busevents.Event {
+	t.Helper()
+	bus, logger := testutil.NewTestBusAndLogger()
+	eventChan := bus.Subscribe("test-sub", 50)
+	bus.Start()
+	recorded := &electionEvents{}
+	go func() {
+		for event := range eventChan {
+			recorded.mu.Lock()
+			recorded.published = append(recorded.published, event)
+			recorded.mu.Unlock()
+		}
+	}()
+	component, err := New(&k8sleaderelection.Config{
+		Enabled: true, Identity: "test-pod", LeaseName: "test-lease", LeaseNamespace: "test-ns",
+		LeaseDuration: time.Second, RenewDeadline: 200 * time.Millisecond, RetryPeriod: 50 * time.Millisecond,
+	}, clientset, bus, k8sleaderelection.Callbacks{}, nil, logger)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- component.Start(ctx) }()
+	stop(cancel, recorded)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("the election loop did not stop")
+	}
+	time.Sleep(testutil.NoEventTimeout)
+	return recorded.all()
+}
+
+// A replica that never led leaves the election without a leader.lost event:
+// it would warn, and count as a leadership transition that never happened.
+func TestComponent_FollowerLeavingTheElectionPublishesNoLostLeadership(t *testing.T) {
+	clientset := fake.NewClientset()
+	holder := "other-pod"
+	now := metav1.NewMicroTime(time.Now())
+	duration := int32(60)
+	_, err := clientset.CoordinationV1().Leases("test-ns").Create(context.Background(), &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-lease", Namespace: "test-ns"},
+		Spec: coordinationv1.LeaseSpec{
+			HolderIdentity: &holder, LeaseDurationSeconds: &duration, AcquireTime: &now, RenewTime: &now,
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	published := runElection(t, clientset, func(cancel context.CancelFunc, recorded *electionEvents) {
+		require.Eventually(t, func() bool {
+			observed := eventsOf[*events.NewLeaderObservedEvent](recorded.all())
+			return len(observed) > 0 && observed[0].NewLeaderIdentity == "other-pod"
+		}, 3*time.Second, 10*time.Millisecond)
+		cancel()
+	})
+	assert.Empty(t, eventsOf[*events.LostLeadershipEvent](published))
+}
+
+func TestComponent_LeaderLosingTheLeasePublishesLostLeadership(t *testing.T) {
+	clientset := fake.NewClientset()
+	var rejectRenewal atomic.Bool
+	clientset.PrependReactor("update", "leases", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if rejectRenewal.Load() {
+			return true, nil, errors.New("lease renewal failed")
+		}
+		return false, nil, nil
+	})
+
+	published := runElection(t, clientset, func(_ context.CancelFunc, recorded *electionEvents) {
+		require.Eventually(t, func() bool {
+			return len(eventsOf[*events.BecameLeaderEvent](recorded.all())) > 0
+		}, 3*time.Second, 10*time.Millisecond)
+		rejectRenewal.Store(true)
+	})
+	lost := eventsOf[*events.LostLeadershipEvent](published)
+	require.Len(t, lost, 1)
+	assert.Equal(t, events.LeadershipLostReasonLeaseLost, lost[0].Reason)
 }

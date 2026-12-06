@@ -376,6 +376,9 @@ func testWarmerCancellation(t *testing.T, stop bool) {
 	case <-time.After(testutil.EventTimeout):
 		t.Fatal("promotion did not cancel the in-flight follower render")
 	}
+	require.Eventually(t, func() bool {
+		return c.LastRender() == RenderCancelled
+	}, testutil.EventTimeout, 5*time.Millisecond)
 
 	leaderCtx, cancelLeader := context.WithCancel(ctx)
 	leaderDone := make(chan error, 1)
@@ -443,6 +446,42 @@ func TestWarmerReportsWarmOnlyOnceARenderLeftAGraph(t *testing.T) {
 	case <-h.component.Warmed():
 	case <-time.After(testutil.EventTimeout):
 		t.Fatal("the graph was not reported warm after a render left a cache")
+	}
+}
+
+// A cold hand-over names why the graph is cold from how the last render ended.
+func TestWarmerReportsHowTheLastRenderEnded(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		graphWarm bool
+		noFiles   bool
+		want      RenderOutcome
+	}{
+		{name: "warm", graphWarm: true, want: RenderWarm},
+		{name: "no graph", want: RenderNoGraph},
+		{name: "failed", err: errors.New("render exploded"), want: RenderFailed},
+		{name: "discarded", err: fmt.Errorf("commit: %w", incremental.ErrRevisionConflict), want: RenderDiscarded},
+		{name: "held", err: fmt.Errorf("%w: source down", pipeline.ErrRenderHeld), want: RenderSkipped},
+		{name: "no current files", noFiles: true, want: RenderSkipped},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &recordingPipeline{result: warmResult(), err: tt.err, ran: make(chan struct{}, 8)}
+			h := newHarness(t, p)
+			h.graphWarm.Store(tt.graphWarm)
+			if tt.noFiles {
+				h.files = func() (rendercontext.CurrentAuxFilesSource, error) {
+					return nil, errors.New("published set is ambiguous")
+				}
+			}
+			require.Equal(t, RenderNotRun, h.component.LastRender())
+
+			h.bus.Publish(events.NewReconciliationTriggeredEvent("resource_change", true))
+			require.Eventually(t, func() bool {
+				return h.component.LastRender() == tt.want
+			}, testutil.EventTimeout, 5*time.Millisecond)
+		})
 	}
 }
 
