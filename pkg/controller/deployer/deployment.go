@@ -251,6 +251,15 @@ func (c *Component) retainFleet(endpoints []dataplane.Endpoint) {
 	c.plans.Retain(c.fleetPlanRefs(endpoints))
 	c.clients.Retain(endpoints)
 	c.retainHeldBlobs(endpoints)
+	c.retainContentProofs(endpoints)
+	c.keeper.Retain(endpoints)
+	if c.metrics != nil {
+		pods := make([]string, len(endpoints))
+		for i := range endpoints {
+			pods[i] = endpoints[i].PodName
+		}
+		c.metrics.RetainPods(pods)
+	}
 }
 
 func (c *Component) newDeployRequest(

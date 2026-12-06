@@ -339,6 +339,15 @@ func podKey(endpoint *dataplane.Endpoint) string {
 	return endpoint.PodUID + "\x00" + endpoint.PodRuntimeID + "\x00" + endpoint.URL
 }
 
+// fleetKeys is the set of the fleet's podKeys.
+func fleetKeys(endpoints []dataplane.Endpoint) map[string]struct{} {
+	keys := make(map[string]struct{}, len(endpoints))
+	for i := range endpoints {
+		keys[podKey(&endpoints[i])] = struct{}{}
+	}
+	return keys
+}
+
 // invalidateBaseline makes this pod's next apply carry the complete file set
 // and a reload. A refused apply may have left the pod somewhere the render
 // plans cannot describe, so no ops may be composed against it.
@@ -384,12 +393,9 @@ func (c *Component) notePodPlans(endpoint *dataplane.Endpoint, proofs ...string)
 // keeps its last answer: a blip that failed every pod would otherwise evict
 // the whole cache and reload the fleet on the next round.
 func (c *Component) fleetPlanRefs(endpoints []dataplane.Endpoint) []planCacheKey {
+	live := fleetKeys(endpoints)
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
-	live := make(map[string]struct{}, len(endpoints))
-	for i := range endpoints {
-		live[podKey(&endpoints[i])] = struct{}{}
-	}
 	for key := range c.podSkew {
 		if _, wanted := live[key]; !wanted {
 			delete(c.podSkew, key)

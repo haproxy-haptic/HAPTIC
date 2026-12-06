@@ -382,6 +382,20 @@ func (c *Component) filePatches(attempt *podApply, manifest *api.Manifest, holds
 	return patches
 }
 
+// retainContentProofs forgets the file contents of pods that left the fleet.
+// Each entry holds the complete file set its pod last accepted, so a replaced
+// pod's entry would pin a whole render's files for the controller's lifetime.
+func (c *Component) retainContentProofs(endpoints []dataplane.Endpoint) {
+	keep := fleetKeys(endpoints)
+	c.contentProofMu.Lock()
+	defer c.contentProofMu.Unlock()
+	for key := range c.contentProofs {
+		if _, ok := keep[key]; !ok {
+			delete(c.contentProofs, key)
+		}
+	}
+}
+
 type contentProof struct {
 	proof   string
 	digest  string
