@@ -318,6 +318,8 @@ validationTests:
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'frame_deadline_ms_by_message = \{[^\n]* "check-auth" = 6000[, ]'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'frame_deadline_ms_by_message = \{[^\n]* "check-request" = 115[, ]'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'frame_deadline_ms_by_message = \{[^\n]* "mirror" = 0[, ]'}
+      # Sorted by message, so the TOML stays byte-identical.
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'frame_deadline_ms_by_message = \{ "check-auth" = 6000,[^\n]* "check-request" = 115,[^\n]* "mirror" = 0[, ]'}
       - {type: contains, target: file:spoe.conf, pattern: 'spoe-agent spoa-hub-check-request-agent(\n.*)*?\n    timeout processing 115ms\n'}
       - {type: contains, target: file:spoe.conf, pattern: 'spoe-agent spoa-hub-check-auth-agent(\n.*)*?\n    timeout processing 6s\n'}
 
