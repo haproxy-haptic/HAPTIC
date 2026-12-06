@@ -38,6 +38,7 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/validation"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/webhook"
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
+	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane"
 	"github.com/haproxy-haptic/HAPTIC/pkg/k8s/client"
 	"github.com/haproxy-haptic/HAPTIC/pkg/stores"
 	pkgwebhook "github.com/haproxy-haptic/HAPTIC/pkg/webhook"
@@ -227,19 +228,7 @@ func createDryRunValidator(
 		return nil, errors.New("dry-run validation requires the reconciliation render service")
 	}
 	renderService := wiring.renderService
-
-	// Create ValidationService (pure service for validation)
-	// Use strict DNS validation for webhook (catch DNS issues before admission)
-	dirConfig := extractValidationDirConfig(&cfg.Dataplane)
-	validationService := validation.NewValidationService(&validation.ValidationServiceConfig{
-		Logger:            logger,
-		SkipDNSValidation: false, // Strict mode for webhook validation
-		CheckObserver:     wiring.admissionChecks,
-		BaseDir:           dirConfig.BaseDir,
-		MapsDir:           dirConfig.MapsDir,
-		SSLCertsDir:       dirConfig.SSLCertsDir,
-		GeneralDir:        dirConfig.GeneralDir,
-	})
+	validationService := newAdmissionValidator(cfg, logger, wiring.admissionChecks)
 
 	var admissionStoreProvider func(context.Context, stores.StoreProvider) (stores.StoreProvider, bool, error)
 	var observedStoreProvider func(context.Context, stores.StoreProvider) (stores.StoreProvider, error)
@@ -248,6 +237,24 @@ func createDryRunValidator(
 		observedStoreProvider = wiring.inputIsolation.ObservedInputs
 	}
 	return buildDryRunValidator(renderService, validationService, storeProvider, outputValidator, wiring.gvrMapper, cfg.WatchedResources, wiring.publishedCurrentFiles.get, wiring.freshStoreProvider, admissionStoreProvider, observedStoreProvider, logger)
+}
+
+// newAdmissionValidator builds the webhook's strict-DNS `haproxy -c` service,
+// which resolves server names to warn before admission. Its verdict store is
+// its own, so a `-dr` verdict never answers it, and it reuses a verdict only
+// for the configured max age (ADR-0035).
+func newAdmissionValidator(cfg *coreconfig.Config, logger *slog.Logger, observer validation.CheckObserver) *validation.ValidationService {
+	dirConfig := extractValidationDirConfig(&cfg.Dataplane)
+	return validation.NewValidationService(&validation.ValidationServiceConfig{
+		Logger:            logger,
+		SkipDNSValidation: false,
+		Verdicts:          dataplane.NewCheckVerdicts(checkVerdictCapacity, cfg.Controller.GetAdmissionVerdictMaxAge()),
+		CheckObserver:     observer,
+		BaseDir:           dirConfig.BaseDir,
+		MapsDir:           dirConfig.MapsDir,
+		SSLCertsDir:       dirConfig.SSLCertsDir,
+		GeneralDir:        dirConfig.GeneralDir,
+	})
 }
 
 // buildDryRunValidator connects the admission service to resource overlay handling.

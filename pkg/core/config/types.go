@@ -248,6 +248,13 @@ type ControllerConfig struct {
 	// Format: Go duration string (e.g., "1s", "500ms")
 	// Default: 1s
 	RenderGateInterval string `yaml:"render_gate_interval"`
+
+	// AdmissionVerdictMaxAge is how long the admission webhook reuses a
+	// strict-DNS `haproxy -c` verdict for byte-identical inputs. "0" checks
+	// every admission.
+	// Format: Go duration string (e.g., "30s", "0")
+	// Default: 30s
+	AdmissionVerdictMaxAge string `yaml:"admission_verdict_max_age"`
 }
 
 // LeaderElectionConfig configures leader election for running multiple replicas.

@@ -384,6 +384,7 @@ For HAProxy behind a layer-4 load balancer. See [PROXY protocol](haproxy-deploym
 | `controller.config.controller.leaderElection.renewDeadline` | duration | `20s` | Leader renewal timeout |
 | `controller.config.controller.leaderElection.retryPeriod` | duration | `5s` | Retry interval between attempts |
 | `controller.config.controller.renderGateInterval` | duration | `1s` | Minimum interval between background HAProxy configuration checks. Increase to reduce validation CPU use during frequent updates. |
+| `controller.config.controller.admissionVerdictMaxAge` | duration | `30s` | How long the admission webhook reuses HAProxy's verdict for an identical configuration, such as repeated server-side dry runs of an unchanged object. Admission resolves server names only as an early warning; deployments check without DNS. `0` checks every admission. |
 
 ## Agent configuration
 

@@ -84,14 +84,16 @@ func validateSemantics(ctx context.Context, mainConfig string, auxFiles *Auxilia
 		return false, cause
 	}
 	key, reusable := verdicts.key(mainConfig, auxFiles, paths, skipDNSValidation)
+	var startedAt time.Time
 	if reusable {
 		if verdict, found := verdicts.lookup(key); found {
 			return true, verdict.err
 		}
+		startedAt = verdicts.now()
 	}
 	err = runSemanticCheck(ctx, mainConfig, auxFiles, paths, skipDNSValidation, gate)
 	if reusable && context.Cause(ctx) == nil && (err == nil || errors.Is(err, ErrHAProxyRefused)) {
-		verdicts.remember(key, checkVerdict{err: err})
+		verdicts.remember(key, err, skipDNSValidation, startedAt)
 	}
 	return false, err
 }

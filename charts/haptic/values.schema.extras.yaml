@@ -107,6 +107,7 @@ controller:
       metricsPort: null  # @schema anyOf: [{}]; description: Removed, use controller.ports.metrics.
       configPublishing:
         compressionThreshold: 0
+      admissionVerdictMaxAge: 30s
     dataplane:
       port: null  # @schema anyOf: [{}]; description: Removed, haproxy.ports.dataplane is the single source.
       configPublishInterval: 10s

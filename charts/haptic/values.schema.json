@@ -192,6 +192,9 @@
             "controller": {
               "type": "object",
               "properties": {
+                "admissionVerdictMaxAge": {
+                  "type": "string"
+                },
                 "configPublishing": {
                   "type": "object",
                   "properties": {

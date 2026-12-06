@@ -258,6 +258,17 @@ type ControllerConfig struct {
 	// Default: 1s
 	// +optional
 	RenderGateInterval string `json:"renderGateInterval,omitempty"`
+
+	// AdmissionVerdictMaxAge is how long the admission webhook reuses a
+	// strict-DNS `haproxy -c` verdict for byte-identical inputs.
+	//
+	// Admission resolves server names as an early warning; the reconcile path
+	// checks with -dr, so a reused verdict never changes what reaches the
+	// fleet. "0" checks every admission.
+	// Format: Go duration string (e.g., "30s", "0")
+	// Default: 30s
+	// +optional
+	AdmissionVerdictMaxAge string `json:"admissionVerdictMaxAge,omitempty"`
 }
 
 // LeaderElectionConfig configures leader election for running multiple replicas.
