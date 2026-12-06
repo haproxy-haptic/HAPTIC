@@ -3026,7 +3026,7 @@ func benchGatewayTopologyContent(index, listeners int) map[string]any {
 		"kind":       "Gateway",
 		"metadata":   map[string]any{"name": fmt.Sprintf("gw-%d", index), "namespace": "default"},
 		"spec": map[string]any{
-			"gatewayClassName": "haproxy",
+			"gatewayClassName": bundledChartClassNames().GatewayClass.Name,
 			"listeners":        specListeners,
 		},
 	}
@@ -3046,7 +3046,7 @@ func benchGatewayContent() map[string]any {
 		"kind":       "Gateway",
 		"metadata":   map[string]any{"name": "main-gateway", "namespace": "default"},
 		"spec": map[string]any{
-			"gatewayClassName": "haproxy",
+			"gatewayClassName": bundledChartClassNames().GatewayClass.Name,
 			"listeners": []any{map[string]any{
 				"name": "http", "port": int64(80), "protocol": "HTTP",
 			}},
