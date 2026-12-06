@@ -52,6 +52,19 @@ templateSnippets:
         %%}
       {%- end macro -%}
 
+  # The `timeout processing` of the SPOE agent that sends a message: its
+  # messageTimeouts entry, else the default. Every spoa-hub agent and the hub's
+  # frame deadlines read it here, so the hub stops evaluating a frame exactly
+  # when HAProxy stops waiting for it.
+  util-spoa-processing-timeout:
+    template: |-
+      {%- macro SpoeDefaultProcessingTimeout() string -%}
+        {{- extraContext | dig("spoaHub", "haproxy", "timeoutProcessing") | fallback("500ms") -}}
+      {%- end macro -%}
+      {%- macro SpoeProcessingTimeout(message string) string -%}
+        {{- extraContext | dig("spoaHub", "haproxy", "messageTimeouts", message) | fallback(SpoeDefaultProcessingTimeout()) -}}
+      {%- end macro -%}
+
   # Renders the SPOA hub's runtime config.toml. Called from features-spoa-hub
   # via fileRegistry.Register("file", "spoa-hub-config.toml", ...). The
   # agent delivers the rendered file to the haproxy pod, where the
@@ -76,6 +89,8 @@ templateSnippets:
       {%- import "util-waf-crs-directives" for CrsDirectives -%}
       {%- import "util-coraza-rule-sets" for CorazaRuleSetKey, CorazaDefaultWafReachable, CorazaMemoryGuard -%}
       {%- import "util-maxmind-params" for MaxmindParams -%}
+      {%- import "util-haproxy-duration" for HAProxyDurationMs -%}
+      {%- import "util-spoa-processing-timeout" for SpoeDefaultProcessingTimeout, SpoeProcessingTimeout -%}
       {%- var hub = extraContext | dig("spoaHub", "hub") | fallback(map[string]any{}) -%}
       {%- var plugins = extraContext | dig("spoaHub", "plugins") | fallback([]any{}) | toSlice() -%}
       {%- var socketPath = extraContext | dig_string("/run/spoa/hub.sock", "spoaHub", "haproxy", "socketPath") -%}
@@ -144,6 +159,25 @@ templateSnippets:
       [[listeners]]
       type = "unix"
       address = "{{ socketPath }}"
+      {#- The hub answers a frame without evaluating it once its agent's
+          `timeout processing` has passed: HAProxy discards the late ACK. A
+          duration the hub can't take in milliseconds (us) leaves the deadline
+          off, so the hub never gives up on a frame HAProxy still waits for. -#}
+      {%- var defaultDeadlineMs = HAProxyDurationMs(SpoeDefaultProcessingTimeout()) %}
+      {%- if defaultDeadlineMs != "" %}
+      frame_deadline_ms = {{ defaultDeadlineMs }}
+      {%- end %}
+      {%- var timeoutMessages = []any{} -%}
+      {%- for message := range extraContext | dig("spoaHub", "haproxy", "messageTimeouts") | fallback(map[string]any{}) -%}
+        {%- timeoutMessages = append(timeoutMessages, tostring(message)) -%}
+      {%- end -%}
+      {%- if len(timeoutMessages) > 0 %}
+      frame_deadline_ms_by_message = {
+        {%- for i, message := range sort_strings(timeoutMessages) -%}
+          {%- var deadlineMs = HAProxyDurationMs(SpoeProcessingTimeout(tostring(message))) -%}
+          {%- if i > 0 %},{% end %} "{{ message }}" = {% if deadlineMs != "" %}{{ deadlineMs }}{% else %}0{% end -%}
+        {%- end %} }
+      {%- end %}
       {% for _, plugin := range plugins %}
         {%%
           var p = plugin.(map[string]any)
@@ -346,10 +380,9 @@ templateSnippets:
   spoe-conf-content:
     template: |
       {%- import "util-waf-client-penalty" for WafClientPenaltyMode -%}
+      {%- import "util-spoa-processing-timeout" for SpoeProcessingTimeout -%}
       {%- var messagesAny = extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{}) %}
       {%- var messages = toStringSlice(messagesAny) %}
-      {%- var messageTimeouts = extraContext | dig("spoaHub", "haproxy", "messageTimeouts") | fallback(map[string]any{}) %}
-      {%- var defaultProcessingTimeout = extraContext | dig("spoaHub", "haproxy", "timeoutProcessing") | fallback("500ms") %}
       {%- for _, msg := range messages %}
       [spoa-hub-{{ msg }}]
 
@@ -360,7 +393,7 @@ templateSnippets:
           option async
           timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
           timeout idle       {{ extraContext | dig("spoaHub", "haproxy", "timeoutIdle") | fallback("5m") }}
-          timeout processing {{ messageTimeouts | dig(msg) | fallback(defaultProcessingTimeout) }}
+          timeout processing {{ SpoeProcessingTimeout(msg) }}
           use-backend spoa-hub
       {{ on_own_lines(render_glob "spoe-agents-*") }}
 
@@ -410,7 +443,7 @@ templateSnippets:
           option async
           timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
           timeout idle       {{ extraContext | dig("spoaHub", "haproxy", "timeoutIdle") | fallback("5m") }}
-          timeout processing {{ messageTimeouts | dig("check-ratelimit") | fallback(defaultProcessingTimeout) }}
+          timeout processing {{ SpoeProcessingTimeout("check-ratelimit") }}
           use-backend spoa-hub
 
       spoe-message check-ratelimit

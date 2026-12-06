@@ -82,6 +82,7 @@ templateSnippets:
   # Its own var-prefix keeps the verdict apart from the routes' shared rate limit.
   spoe-engine-client-connections:
     template: |-
+      {%- import "util-spoa-processing-timeout" for SpoeProcessingTimeout -%}
       {%- var _ = render "util-client-connections" %}
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any) %}
       {%- if state["mode"] != "off" %}
@@ -95,7 +96,7 @@ templateSnippets:
           option async
           timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
           timeout idle       {{ extraContext | dig("spoaHub", "haproxy", "timeoutIdle") | fallback("5m") }}
-          timeout processing {{ extraContext | dig("spoaHub", "haproxy", "messageTimeouts", "check-ratelimit") | fallback(extraContext | dig("spoaHub", "haproxy", "timeoutProcessing") | fallback("500ms")) }}
+          timeout processing {{ SpoeProcessingTimeout("check-ratelimit") }}
           use-backend spoa-hub
 
       spoe-message check-ratelimit
