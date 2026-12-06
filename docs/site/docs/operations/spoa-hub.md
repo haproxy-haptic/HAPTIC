@@ -56,7 +56,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 
 | Component       | Pinned version                          |
 | --------------- | --------------------------------------- |
-| Hub               | `v0.13.1-rc.8`                     |
+| Hub               | `v0.13.1-rc.9`                     |
 | `api-gateway`    | `v0.1.1`      |
 | `coraza`          | `v0.12.0-rc.9`           |
 | `external-auth`   | `v0.6.1`    |
@@ -491,6 +491,13 @@ Use these settings to adjust the connection and processing deadlines:
 Set each plugin's processing limit with `spoaHub.plugins.<name>.timeoutMs`.
 Automatic HAProxy deadlines include sequential plugin stages plus
 `timeoutProcessingMarginMs`.
+
+The hub gets the same deadlines. When a message's processing timeout passes
+while its frame still waits for a plugin, HAProxy has already continued the
+request without a verdict, so the hub replies without evaluating the frame and
+counts the message in `spoa_messages_expired_total`. A rising rate means the
+plugins lack capacity for the load: give the hub more CPU or add HAProxy
+replicas.
 
 ## See also
 

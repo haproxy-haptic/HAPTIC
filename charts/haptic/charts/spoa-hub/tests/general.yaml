@@ -280,6 +280,44 @@ validationTests:
         target: file:spoe.conf
         pattern: 'req_id=(req\.hdr|hdr|urlp|cook|req\.cook|url_param)'
 
+  test-spoa-hub-frame-deadlines-follow-processing-timeouts:
+    # Skip on HAProxy <3.1: fixture pins haproxyVersion=3.2 so the
+    # spoa-hub backend renders `mode spop`, which 3.0 can't parse.
+    _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
+    description: "The hub's frame deadlines are the SPOE agents' processing timeouts: frame_deadline_ms is the default timeoutProcessing, and frame_deadline_ms_by_message carries each message's own timeout in milliseconds, so the hub stops evaluating a frame exactly when HAProxy stops waiting for it. A timeout the hub can't take in milliseconds leaves that message's deadline off. The keys are sorted so the TOML stays byte-identical between renders."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub:
+        enabled: true
+        haproxy:
+          socketPath: /run/spoa/hub.sock
+          modeSpop: true
+          messages: ["check-request", "check-auth", "mirror"]
+          messageTimeouts:
+            check-request: 115ms
+            check-auth: 6s
+            mirror: 1500us
+          timeoutHello: 2s
+          timeoutIdle: 5m
+          timeoutProcessing: 7s
+          poolMaxConn: 100
+          poolPurgeDelay: 30s
+        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
+        plugins:
+          - name: noop
+            library: libnoop_plugin.so
+            messages: ["check-request", "check-auth", "mirror"]
+            timeoutMs: 15
+            dependsOn: []
+            params: ""
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'address = "/run/spoa/hub.sock"\nframe_deadline_ms = 7000\nframe_deadline_ms_by_message = \{ "[^\n]*\}\n'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'frame_deadline_ms_by_message = \{ "check-auth" = 6000, "check-request" = 115, [^\n]*"mirror" = 0 \}'}
+      - {type: contains, target: file:spoe.conf, pattern: 'spoe-agent spoa-hub-check-request-agent(\n.*)*?\n    timeout processing 115ms\n'}
+      - {type: contains, target: file:spoe.conf, pattern: 'spoe-agent spoa-hub-check-auth-agent(\n.*)*?\n    timeout processing 6s\n'}
+
   test-spoa-hub-config-render-default:
     # Skip on HAProxy <3.1: fixture pins haproxyVersion=3.2 so the
     # spoa-hub backend renders `mode spop`, which 3.0 can't parse.
