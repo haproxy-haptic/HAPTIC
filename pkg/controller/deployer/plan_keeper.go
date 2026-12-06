@@ -112,7 +112,7 @@ func (k *planKeeper) drain(ctx context.Context, key string) {
 		offer := k.pending[key]
 		delete(k.pending, key)
 		if offer == nil || ctx.Err() != nil {
-			k.running[key] = false
+			delete(k.running, key)
 			k.mu.Unlock()
 			return
 		}
@@ -148,6 +148,18 @@ func (k *planKeeper) upload(ctx context.Context, key string, offer *planOffer) {
 		// The next apply's offer tries again; until then a cold leader adopts
 		// no baseline from this pod, which costs it one reload, never correctness.
 		k.logger.Debug("Plan blob not delivered", "pod", offer.endpoint.PodName, "plan", offer.planID, "error", err)
+	}
+}
+
+// Retain forgets the pods that left the fleet.
+func (k *planKeeper) Retain(endpoints []dataplane.Endpoint) {
+	keep := fleetKeys(endpoints)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for key := range k.noEndpoint {
+		if _, ok := keep[key]; !ok {
+			delete(k.noEndpoint, key)
+		}
 	}
 }
 

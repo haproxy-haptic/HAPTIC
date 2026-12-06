@@ -256,10 +256,7 @@ func (c *Component) noteBlobPushed(endpoint *dataplane.Endpoint, digest string) 
 
 // retainHeldBlobs forgets the blobs of pods that left the fleet.
 func (c *Component) retainHeldBlobs(endpoints []dataplane.Endpoint) {
-	keep := make(map[string]struct{}, len(endpoints))
-	for i := range endpoints {
-		keep[podKey(&endpoints[i])] = struct{}{}
-	}
+	keep := fleetKeys(endpoints)
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
 	for key := range c.podBlobs {

@@ -31,6 +31,7 @@ import (
 
 const (
 	cacheStateLabel = "cache_state"
+	podLabel        = "pod"
 	reasonLabel     = "reason"
 	resultLabel     = "result"
 	validatorLabel  = "validator"
@@ -332,13 +333,13 @@ func NewMetrics(registry prometheus.Registerer) *Metrics {
 			registry,
 			"haptic_deploy_apply_total",
 			"Applies the HAPTIC agent accepted, by pod and by the mode it reported (runtime, file_only, reload, scheduled, noop). The reload-free share of a rollout is the runtime+file_only+noop fraction.",
-			[]string{"pod", "mode"},
+			[]string{podLabel, "mode"},
 		),
 		ApplyRejectedTotal: pkgmetrics.NewCounterVec(
 			registry,
 			"haptic_apply_rejected_total",
 			"Applies the HAPTIC agent refused (NACK), by pod. The pod keeps serving its previous config and its next apply carries the complete file set plus a reload; sustained growth means a render HAProxy will not accept.",
-			[]string{"pod"},
+			[]string{podLabel},
 		),
 		AgentVersionSkewTotal: pkgmetrics.NewCounter(
 			registry,
@@ -717,6 +718,50 @@ func (m *Metrics) RecordAgentApply(pod, mode string) {
 // RecordApplyRejected records one apply a pod's agent refused.
 func (m *Metrics) RecordApplyRejected(pod string) {
 	m.ApplyRejectedTotal.WithLabelValues(pod).Inc()
+}
+
+// RetainPods deletes the per-pod series of every pod not in pods. A replaced
+// pod never reports again, so its series would otherwise stay for the
+// controller's lifetime.
+func (m *Metrics) RetainPods(pods []string) {
+	keep := make(map[string]struct{}, len(pods))
+	for _, pod := range pods {
+		keep[pod] = struct{}{}
+	}
+	for _, vec := range []*prometheus.CounterVec{m.AgentApplyTotal, m.ApplyRejectedTotal} {
+		for _, pod := range labelValues(vec, podLabel) {
+			if _, wanted := keep[pod]; !wanted {
+				vec.DeletePartialMatch(prometheus.Labels{podLabel: pod})
+			}
+		}
+	}
+}
+
+// labelValues returns the distinct values label takes across vec's series.
+func labelValues(vec prometheus.Collector, label string) []string {
+	series := make(chan prometheus.Metric)
+	go func() {
+		vec.Collect(series)
+		close(series)
+	}()
+	seen := map[string]struct{}{}
+	var values []string
+	for metric := range series {
+		var written dto.Metric
+		if err := metric.Write(&written); err != nil {
+			continue
+		}
+		for _, pair := range written.GetLabel() {
+			if pair.GetName() != label {
+				continue
+			}
+			if _, dup := seen[pair.GetValue()]; !dup {
+				seen[pair.GetValue()] = struct{}{}
+				values = append(values, pair.GetValue())
+			}
+		}
+	}
+	return values
 }
 
 // RecordAgentVersionSkew records one pod whose agent speaks a contract this
