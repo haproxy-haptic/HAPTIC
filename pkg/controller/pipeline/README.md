@@ -12,7 +12,11 @@ has no event-bus dependency; callers provide a resource store and render mode.
 | Follower warmer | Full validation before accepting new HTTP inputs | The leader owns deployment checks |
 
 `PipelineConfig.Validator` enables synchronous HAProxy checks.
-`OutputValidator` checks auxiliary formats. `CommitValidator` gates the acceptance
+`OutputValidator` checks auxiliary formats. The two run concurrently on the same
+render output. When HAProxy's check fails, the pipeline cancels the output
+validators, waits for them to return, and reports HAProxy's error, as if they
+had run in sequence. A cancellation that stops either check is reported in the
+`external` subphase. `CommitValidator` gates the acceptance
 of new external inputs when the normal synchronous validator is absent. Only
 `Renderer` is required; `New` panics if it's nil.
 

@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Admission, HTTP-store promotion and input selection run `haproxy -c` and the rendered-output validators at the same time, so validation takes the longer of the two instead of their sum. A configuration both refuse still reports HAProxy's error ([#822](https://github.com/haproxy-haptic/HAPTIC/issues/822)).
 - Admission reuses HAProxy's strict-DNS verdict on an identical configuration for `controller.config.controller.admissionVerdictMaxAge` (default `30s`, `0` checks every admission), so repeated server-side dry runs of an unchanged object no longer each run `haproxy -c`. Reused checks count in `haptic_haproxy_checks_reused_total{validator="admission"}` ([#810](https://github.com/haproxy-haptic/HAPTIC/issues/810)).
 - The bundled SPOA hub no longer exports `spoa_inflight_gate_capacity`. `spoa_backpressure_waits_total` and `spoa_backpressure_wait_seconds` now count waits for a plugin slot.
 - A deploy that changes nothing no longer re-applies each HAProxy pod's unchanged `HAProxyCfg` status entry. The controller skips the apply while its informer cache shows the entry as the pod last applied it; drift-prevention rounds still verify every entry with live reads ([#791](https://github.com/haproxy-haptic/HAPTIC/issues/791)).
