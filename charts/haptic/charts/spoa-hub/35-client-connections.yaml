@@ -100,7 +100,7 @@ templateSnippets:
           use-backend spoa-hub
 
       spoe-message check-ratelimit
-          args key=var(txn.cc_key) limit=str({{ state["limit"] }}) period=str({{ state["periodSeconds"] }}) req_id=unique-id
+          args key=var(txn.cc_key) limit=str({{ state["limit"] }}) period=str({{ state["periodSeconds"] }}) req_id=unique-id hub.started_us=date(0,us)
 
       spoe-group client-connections-group
           messages check-ratelimit

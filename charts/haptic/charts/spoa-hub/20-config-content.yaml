@@ -411,7 +411,7 @@ templateSnippets:
       {{ render "spoe-message-check-sso-auth-body" }}
       {%- else -%}
       spoe-message {{ msg }}
-          args ip=src req_id=unique-id
+          args ip=src req_id=unique-id hub.started_us=date(0,us)
       {%- end %}
 
       spoe-group {{ msg }}-group
@@ -447,7 +447,7 @@ templateSnippets:
           use-backend spoa-hub
 
       spoe-message check-ratelimit
-          args key=var(txn.waf_client_key) limit=str({{ scoreLimit }}) period=str({{ windowSeconds }}) mode=str(meter){% if engine == "charge" %} cost=var(txn.waf_client_cost){% end %} req_id=unique-id
+          args key=var(txn.waf_client_key) limit=str({{ scoreLimit }}) period=str({{ windowSeconds }}) mode=str(meter){% if engine == "charge" %} cost=var(txn.waf_client_cost){% end %} req_id=unique-id hub.started_us=date(0,us)
 
       spoe-group waf-penalty-{{ engine }}-group
           messages check-ratelimit
@@ -520,7 +520,7 @@ templateSnippets:
         {%- extraArgs += " " + arg -%}
       {%- end -%}
       spoe-message check-auth
-          args auth_url=var(txn.auth_url) path=path method=var(txn.auth_method) forward_headers=var(txn.auth_forward_headers) extract_headers=var(txn.auth_extract_headers) hdr_authorization=req.hdr(Authorization) hdr_cookie=req.hdr(Cookie) hdr_x_forwarded_for=req.hdr(X-Forwarded-For) hdr_x_forwarded_proto=req.hdr(X-Forwarded-Proto) hdr_x_forwarded_host=req.hdr(X-Forwarded-Host) hdr_x_forwarded_uri=req.hdr(X-Forwarded-Uri) req_id=unique-id{{ extraArgs }}
+          args auth_url=var(txn.auth_url) path=path method=var(txn.auth_method) forward_headers=var(txn.auth_forward_headers) extract_headers=var(txn.auth_extract_headers) hdr_authorization=req.hdr(Authorization) hdr_cookie=req.hdr(Cookie) hdr_x_forwarded_for=req.hdr(X-Forwarded-For) hdr_x_forwarded_proto=req.hdr(X-Forwarded-Proto) hdr_x_forwarded_host=req.hdr(X-Forwarded-Host) hdr_x_forwarded_uri=req.hdr(X-Forwarded-Uri) req_id=unique-id hub.started_us=date(0,us){{ extraArgs }}
 
   # sso-auth plugin contract: specs/001-sso-auth-plugin/contracts/spoe-interface.md
   # in haproxy-spoa-hub-plugin-sso-auth. Session cookies arrive in up to three
@@ -528,7 +528,7 @@ templateSnippets:
   spoe-message-check-sso-auth-body:
     template: |-
       spoe-message check-sso-auth
-          args provider=var(txn.sso_provider) allowed_groups=var(txn.sso_groups) cookie=req.cook(sso_session) cookie_1=req.cook(sso_session_1) cookie_2=req.cook(sso_session_2) auth_state_cookie=req.cook(sso_auth_state) request_path=pathq request_host=req.hdr(host) callback_code=url_param(code) callback_state=url_param(state) req_id=unique-id
+          args provider=var(txn.sso_provider) allowed_groups=var(txn.sso_groups) cookie=req.cook(sso_session) cookie_1=req.cook(sso_session_1) cookie_2=req.cook(sso_session_2) auth_state_cookie=req.cook(sso_auth_state) request_path=pathq request_host=req.hdr(host) callback_code=url_param(code) callback_state=url_param(state) req_id=unique-id hub.started_us=date(0,us)
 
   # Every message carries `req_id=unique-id` — the same value HAProxy's
   # `unique-id-format` puts in the JSON access log's `req_id` field
@@ -540,6 +540,14 @@ templateSnippets:
   # the charset but cannot know the value's provenance, and a plugin that keyed
   # a cache on a client-chosen id would let one request's state serve another.
   # `unique-id` is HAProxy's own generated value, which is why it is safe here.
+  #
+  # Every message also carries `hub.started_us=date(0,us)`: when HAProxy started
+  # processing it. `timeout processing` runs from there, before HAProxy has a
+  # connection to the hub, so the hub (spoa-hub >= v0.13.1-rc.11) measures how
+  # long frames took to reach it and to be answered on HAProxy's clock
+  # (spoa_frame_receive_delay_seconds, spoa_frame_reply_delay_seconds). Like
+  # every `hub.*` argument it never reaches a plugin, and older hubs drop it.
+  # It compares wall clocks, which holds because the hub is a sidecar.
   #
   # Canonical spoe-message check-request body. Args follow the
   # haproxy-spoa-hub-plugin-coraza message contract (plugin.rs:266-307):
@@ -586,7 +594,7 @@ templateSnippets:
   spoe-message-check-request-body:
     template: |-
       spoe-message check-request
-          args src-ip=src src-port=src_port dst-ip=dst dst-port=dst_port method=method path=path query=query version=req.ver headers=req.hdrs body=req.body body-mode=var(txn.coraza_body_mode) body-complete=var(txn.coraza_body_complete) detect-only=var(txn.coraza_detect_only) app=var(txn.coraza_app) req_id=unique-id
+          args src-ip=src src-port=src_port dst-ip=dst dst-port=dst_port method=method path=path query=query version=req.ver headers=req.hdrs body=req.body body-mode=var(txn.coraza_body_mode) body-complete=var(txn.coraza_body_complete) detect-only=var(txn.coraza_detect_only) app=var(txn.coraza_app) req_id=unique-id hub.started_us=date(0,us)
 
   # Canonical spoe-message check-ratelimit body. Rendered by name from
   # spoe-conf-content's per-message dispatch when "check-ratelimit" is in the
@@ -620,7 +628,7 @@ templateSnippets:
   spoe-message-check-ratelimit-body:
     template: |-
       spoe-message check-ratelimit
-          args key=var(txn.rl_key) limit=var(txn.rl_limit) period=var(txn.rl_period) burst=var(txn.rl_burst) mode=var(txn.rl_mode) req_id=unique-id
+          args key=var(txn.rl_key) limit=var(txn.rl_limit) period=var(txn.rl_period) burst=var(txn.rl_burst) mode=var(txn.rl_mode) req_id=unique-id hub.started_us=date(0,us)
 
   # Canonical spoe-message validate-request body. Rendered when the
   # api-gateway plugin is enabled. Args follow the plugin process() contract:
@@ -652,7 +660,7 @@ templateSnippets:
   spoe-message-validate-request-body:
     template: |-
       spoe-message validate-request
-          args schema_id=var(txn.req_schema_id) body=req.body content_type=req.hdr(Content-Type) max_body_bytes=var(txn.req_schema_max_body) fail_open=var(txn.req_schema_fail_open) req_id=unique-id
+          args schema_id=var(txn.req_schema_id) body=req.body content_type=req.hdr(Content-Type) max_body_bytes=var(txn.req_schema_max_body) fail_open=var(txn.req_schema_fail_open) req_id=unique-id hub.started_us=date(0,us)
 
   # Canonical spoe-message mirror body — a SINGLE static message that fans
   # out to every mirror target for the request. Rendered by name from
@@ -695,4 +703,4 @@ templateSnippets:
   spoe-message-mirror-body:
     template: |-
       spoe-message mirror
-          args arg_targets=var(txn.gw_mirror_targets) arg_method=method arg_path=path arg_query=query arg_ver=req.ver arg_hdrs=req.hdrs_bin arg_body=req.body req_id=unique-id
+          args arg_targets=var(txn.gw_mirror_targets) arg_method=method arg_path=path arg_query=query arg_ver=req.ver arg_hdrs=req.hdrs_bin arg_body=req.body req_id=unique-id hub.started_us=date(0,us)
