@@ -284,7 +284,7 @@ validationTests:
     # Skip on HAProxy <3.1: fixture pins haproxyVersion=3.2 so the
     # spoa-hub backend renders `mode spop`, which 3.0 can't parse.
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
-    description: "The hub's frame deadlines are the SPOE agents' processing timeouts: frame_deadline_ms is the default timeoutProcessing, and frame_deadline_ms_by_message carries each message's own timeout in milliseconds, so the hub stops evaluating a frame exactly when HAProxy stops waiting for it. A timeout the hub can't take in milliseconds leaves that message's deadline off. The keys are sorted so the TOML stays byte-identical between renders."
+    description: "The hub's frame deadlines are the SPOE agents' processing timeouts in milliseconds."
     extraContext:
       haproxyVersion: "3.2"
       spoaHub:

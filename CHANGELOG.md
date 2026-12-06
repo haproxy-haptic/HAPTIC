@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The bundled SPOA hub's `spoa_messages_expired_total`, by `message`, counts the messages it did not evaluate because HAProxy's processing timeout had passed. A rising rate means the plugins lack capacity for the load ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
+- The bundled SPOA hub's `spoa_messages_expired_total`, by `message`, counts the messages it skipped because their processing timeout had passed ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
 - The controller's and the agent's `/metrics` endpoints serve the Go runtime (`go_*`) and process (`process_*`) series, so heap, GC and goroutine trends are visible over time ([#802](https://github.com/haproxy-haptic/HAPTIC/issues/802)).
 
 - Select a built-in or managed HTTP hardening profile for the chart’s HTTP traffic listeners with `extraContext.httpFrontendHardeningProfile` on HAProxy 3.5.
@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The bundled SPOA hub no longer evaluates frames HAProxy has stopped waiting for. The chart gives the hub each SPOE agent's `timeout processing` as its frame deadline, and a frame still waiting for a plugin when it passes gets an empty reply, which HAProxy discards anyway. Before, frames that backed up behind a busy plugin all ran, and the time they took made the frames HAProxy still waited for miss their timeout too ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
+- The bundled SPOA hub no longer evaluates frames whose SPOE agent's `timeout processing` has passed; the chart sends each agent's timeout to the hub as its frame deadline ([#812](https://github.com/haproxy-haptic/HAPTIC/issues/812)).
 - The bundled SPOA hub admits a burst of plain requests up to each plugin's concurrency limit, so requests no longer wait until HAProxy's processing timeout without a WAF verdict.
 - Admission no longer renders and checks the configuration for an object that no watched resource selects before or after the change, such as an Ingress of another class ([#795](https://github.com/haproxy-haptic/HAPTIC/issues/795)).
 - The controller no longer keeps every `validationTest`'s rendered output while the startup load gate and live config validation run the suite. With about 1,100 tests, start-up memory peaked at twice what the suite needs ([#794](https://github.com/haproxy-haptic/HAPTIC/issues/794)).
