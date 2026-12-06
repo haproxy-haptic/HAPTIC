@@ -16,6 +16,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/testutil"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/warmer"
 )
 
 const coldTakeoverMessage = "Taking leadership with a cold graph"
@@ -33,6 +35,10 @@ type fakeWarmUp struct {
 	warmed   chan struct{}
 	mu       sync.Mutex
 	inFlight chan struct{}
+	last     warmer.RenderOutcome
+	// startsLate makes a render start right after the hand-over's deadline
+	// check found none running.
+	startsLate bool
 }
 
 func newFakeWarmUp() *fakeWarmUp {
@@ -44,7 +50,18 @@ func (w *fakeWarmUp) Warmed() <-chan struct{} { return w.warmed }
 func (w *fakeWarmUp) RenderInFlight() <-chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.inFlight
+	running := w.inFlight
+	if w.startsLate {
+		w.startsLate = false
+		w.inFlight = make(chan struct{})
+	}
+	return running
+}
+
+func (w *fakeWarmUp) LastRender() warmer.RenderOutcome {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.last
 }
 
 func (w *fakeWarmUp) startRender() {
@@ -53,12 +70,13 @@ func (w *fakeWarmUp) startRender() {
 	w.inFlight = make(chan struct{})
 }
 
-func (w *fakeWarmUp) finishRender(warm bool) {
+func (w *fakeWarmUp) finishRender(outcome warmer.RenderOutcome) {
 	w.mu.Lock()
 	done := w.inFlight
 	w.inFlight = nil
+	w.last = outcome
 	w.mu.Unlock()
-	if warm {
+	if outcome == warmer.RenderWarm {
 		close(w.warmed)
 	}
 	close(done)
@@ -69,12 +87,12 @@ type handoverRun struct {
 	logs *testutil.LogRecorder
 }
 
-func startHandover(ctx context.Context, warmer warmUp, deadline <-chan time.Time, shuttingDown bool) *handoverRun {
+func startHandover(ctx context.Context, source warmUp, deadline <-chan time.Time, shuttingDown bool) *handoverRun {
 	logger, logs := testutil.NewRecordingLogger()
 	run := &handoverRun{done: make(chan struct{}), logs: logs}
 	go func() {
 		defer close(run.done)
-		awaitHandover(ctx, warmer, deadline, func() bool { return shuttingDown }, logger)
+		awaitHandover(ctx, source, deadline, func() bool { return shuttingDown }, logger)
 	}()
 	return run
 }
@@ -106,49 +124,80 @@ func expiredDeadline() <-chan time.Time {
 // Issue #450: a cold render still running at the deadline is the warm-up
 // progressing. Taking over then cancelled it and the new leader repeated it.
 func TestHandoverAwaitsTheWarmUpRenderInFlightAtTheDeadline(t *testing.T) {
-	warmer := newFakeWarmUp()
-	warmer.startRender()
-	run := startHandover(t.Context(), warmer, expiredDeadline(), false)
+	warmUp := newFakeWarmUp()
+	warmUp.startRender()
+	run := startHandover(t.Context(), warmUp, expiredDeadline(), false)
 
 	run.requireWaiting(t)
-	warmer.finishRender(true)
+	warmUp.finishRender(warmer.RenderWarm)
 	run.requireDone(t)
 	assert.Empty(t, run.logs.Levels(coldTakeoverMessage))
 }
 
+const warmerErrorHint = "Fix the render-warmer error logged before this."
+
+// The cold take-over names why the graph is cold, and points at a
+// render-warmer error only when the warm-up render failed.
 func TestHandoverReportsAColdTakeover(t *testing.T) {
 	tests := []struct {
 		name         string
-		render       bool
+		outcome      warmer.RenderOutcome // how the render running at the deadline ends; zero: none ran
+		startsLate   bool
 		shuttingDown bool
 		want         slog.Level
+		cause        string
 	}{
-		{name: "warm-up render left no graph", render: true, want: slog.LevelWarn},
-		{name: "no warm-up render ran", want: slog.LevelWarn},
-		{name: "controller shutting down", render: true, shuttingDown: true, want: slog.LevelInfo},
+		{name: "warm-up render failed", outcome: warmer.RenderFailed, want: slog.LevelWarn,
+			cause: "the warm-up render failed. " + warmerErrorHint},
+		{name: "warm-up render left no graph", outcome: warmer.RenderNoGraph, want: slog.LevelWarn,
+			cause: "the warm-up render finished without leaving a graph"},
+		{name: "warm-up render cancelled", outcome: warmer.RenderCancelled, want: slog.LevelWarn,
+			cause: "the warm-up render was cancelled before it finished"},
+		{name: "warm-up render discarded", outcome: warmer.RenderDiscarded, want: slog.LevelWarn,
+			cause: "an input changed while the warm-up render ran, so it was discarded"},
+		{name: "warm-up render skipped", outcome: warmer.RenderSkipped, want: slog.LevelWarn,
+			cause: "the warm-up render was skipped"},
+		{name: "no warm-up render ran", want: slog.LevelWarn,
+			cause: "no warm-up render has run yet"},
+		{name: "warm-up render still running", startsLate: true, want: slog.LevelWarn,
+			cause: "the warm-up render is still running"},
+		{name: "controller shutting down", outcome: warmer.RenderFailed, shuttingDown: true, want: slog.LevelInfo},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			warmer := newFakeWarmUp()
-			if tt.render {
-				warmer.startRender()
+			warmUp := newFakeWarmUp()
+			warmUp.startsLate = tt.startsLate
+			if tt.outcome != warmer.RenderNotRun {
+				warmUp.startRender()
 			}
-			run := startHandover(t.Context(), warmer, expiredDeadline(), tt.shuttingDown)
-			if tt.render {
+			run := startHandover(t.Context(), warmUp, expiredDeadline(), tt.shuttingDown)
+			if tt.outcome != warmer.RenderNotRun {
 				run.requireWaiting(t)
-				warmer.finishRender(false)
+				warmUp.finishRender(tt.outcome)
 			}
 			run.requireDone(t)
 			assert.Equal(t, []slog.Level{tt.want}, run.logs.Levels(coldTakeoverMessage))
+			records := run.logs.Records(coldTakeoverMessage)
+			require.Len(t, records, 1)
+			var record struct {
+				Msg string `json:"msg"`
+			}
+			require.NoError(t, json.Unmarshal(records[0], &record))
+			if tt.cause != "" {
+				assert.Contains(t, record.Msg, coldTakeoverMessage+": "+tt.cause)
+			}
+			if tt.outcome != warmer.RenderFailed {
+				assert.NotContains(t, record.Msg, warmerErrorHint)
+			}
 		})
 	}
 }
 
 func TestHandoverEndsQuietlyWithTheIteration(t *testing.T) {
-	warmer := newFakeWarmUp()
-	warmer.startRender()
+	warmUp := newFakeWarmUp()
+	warmUp.startRender()
 	ctx, cancel := context.WithCancel(t.Context())
-	run := startHandover(ctx, warmer, expiredDeadline(), false)
+	run := startHandover(ctx, warmUp, expiredDeadline(), false)
 
 	run.requireWaiting(t)
 	cancel()
@@ -157,9 +206,9 @@ func TestHandoverEndsQuietlyWithTheIteration(t *testing.T) {
 }
 
 func TestHandoverProceedsOnceWarmBeforeTheDeadline(t *testing.T) {
-	warmer := newFakeWarmUp()
-	close(warmer.warmed)
-	run := startHandover(t.Context(), warmer, make(chan time.Time), false)
+	warmUp := newFakeWarmUp()
+	close(warmUp.warmed)
+	run := startHandover(t.Context(), warmUp, make(chan time.Time), false)
 
 	run.requireDone(t)
 	require.Empty(t, run.logs.Levels(coldTakeoverMessage))

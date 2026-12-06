@@ -110,6 +110,8 @@ OnNewLeader: func(observed string) {
 }
 ```
 
+client-go calls `OnStoppedLeading` whenever its election loop ends, also on a replica that never acquired the Lease. The pure elector passes it on only after `OnStartedLeading` ran, so a follower leaving the election publishes no `LostLeadershipEvent` and counts no transition.
+
 ## Events
 
 Leader election events live in `pkg/controller/events/leader.go`:

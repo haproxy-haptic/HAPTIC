@@ -47,7 +47,8 @@ type Callbacks struct {
 	// OnStartedLeading is called when the instance becomes the leader
 	OnStartedLeading func(ctx context.Context)
 
-	// OnStoppedLeading is called when the instance stops being the leader
+	// OnStoppedLeading is called when the instance stops being the leader,
+	// only after OnStartedLeading was called for the same election loop
 	OnStoppedLeading func()
 
 	// OnNewLeader is called when a new leader is observed (may be self or another instance)
@@ -72,6 +73,35 @@ type Elector struct {
 	// keepLease suppresses the release on stop: the Lease stays held for a
 	// successor with the same identity to resume.
 	keepLease bool
+}
+
+// runTerm records whether one election loop started a term. client-go calls
+// OnStoppedLeading whenever its loop returns, also when the Lease was never
+// acquired, and runs OnStartedLeading in a goroutine of its own, so a start
+// can still arrive after the loop ended; that term never runs.
+type runTerm struct {
+	mu      sync.Mutex
+	started bool
+	ended   bool
+}
+
+// start reports whether the term may start: not once its loop has ended.
+func (t *runTerm) start() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.ended {
+		return false
+	}
+	t.started = true
+	return true
+}
+
+// end reports whether a term started, and so has to be stopped.
+func (t *runTerm) end() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ended = true
+	return t.started
 }
 
 // KeepLeaseOnStop makes the next stop leave the Lease held instead of
@@ -165,6 +195,10 @@ func New(
 // call builds a fresh LeaderElector); the controller re-enters election in
 // place without disturbing the rest of the process — see
 // pkg/controller/leader.go's superviseElection.
+//
+// OnStoppedLeading runs only for a run whose OnStartedLeading ran: client-go
+// calls it whenever Run returns, also on a follower that never acquired the
+// Lease, which has no term to end.
 func (e *Elector) Start(ctx context.Context) error {
 	e.logger.Debug("Creating leader election lock",
 		"lease_name", e.config.LeaseName,
@@ -172,6 +206,7 @@ func (e *Elector) Start(ctx context.Context) error {
 		"identity", e.config.Identity)
 
 	lock := e.newLock()
+	term := &runTerm{}
 
 	// Create leader election config
 	leConfig := leaderelection.LeaderElectionConfig{
@@ -184,6 +219,9 @@ func (e *Elector) Start(ctx context.Context) error {
 		ReleaseOnCancel: false,
 		Callbacks: leaderelection.LeaderCallbacks{
 			OnStartedLeading: func(ctx context.Context) {
+				if !term.start() {
+					return
+				}
 				e.mu.Lock()
 				e.leader = e.config.Identity
 				e.mu.Unlock()
@@ -197,6 +235,12 @@ func (e *Elector) Start(ctx context.Context) error {
 				}
 			},
 			OnStoppedLeading: func() {
+				if !term.end() {
+					e.logger.Debug("Leader election loop ended without leading",
+						"identity", e.config.Identity,
+						"lease", e.config.LeaseName)
+					return
+				}
 				e.mu.RLock()
 				previousLeader := e.leader
 				e.mu.RUnlock()

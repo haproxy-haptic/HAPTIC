@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -711,4 +712,100 @@ func TestElector_ReleaseLeaseLeavesAnotherHolder(t *testing.T) {
 	require.NoError(t, err)
 	elector.ReleaseLease()
 	assert.Equal(t, "test-pod-keep", leaseHolder(t, clientset))
+}
+
+// holdLeaseFor writes the test Lease as held by another replica, renewed now.
+func holdLeaseFor(t *testing.T, clientset kubernetes.Interface, holder string) {
+	t.Helper()
+	now := metav1.NewMicroTime(time.Now())
+	duration := int32(60)
+	_, err := clientset.CoordinationV1().Leases("default").Create(context.Background(), &coordinationv1.Lease{
+		ObjectMeta: metav1.ObjectMeta{Name: "keep-lease", Namespace: "default"},
+		Spec: coordinationv1.LeaseSpec{
+			HolderIdentity: &holder, LeaseDurationSeconds: &duration, AcquireTime: &now, RenewTime: &now,
+		},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+}
+
+// client-go runs OnStoppedLeading whenever its loop ends, also on a replica
+// that never acquired the Lease. A follower leaving the election (shutdown,
+// or a config reinitialization handing over to the successor iteration) has
+// no term to end, so it must neither run the callback nor warn.
+func TestElector_FollowerLeavingTheElectionDoesNotStopLeading(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping leader election test in short mode")
+	}
+	for _, cause := range []error{context.Canceled, errors.New("successor iteration")} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			clientset := fake.NewClientset()
+			holdLeaseFor(t, clientset, "other-pod")
+			var output bytes.Buffer
+			var stopped atomic.Bool
+			observed := make(chan string, 4)
+			elector, err := New(keepLeaseTestConfig(), clientset, Callbacks{
+				OnStoppedLeading: func() { stopped.Store(true) },
+				OnNewLeader:      func(identity string) { observed <- identity },
+			}, slog.New(slog.NewTextHandler(&output, nil)))
+			require.NoError(t, err)
+			ctx, cancel := context.WithCancelCause(t.Context())
+			done := make(chan error, 1)
+			go func() { done <- elector.Start(ctx) }()
+			select {
+			case identity := <-observed:
+				require.Equal(t, "other-pod", identity)
+			case <-time.After(3 * time.Second):
+				t.Fatal("the follower never observed the leader")
+			}
+			cancel(cause)
+			select {
+			case err := <-done:
+				require.NoError(t, err)
+			case <-time.After(3 * time.Second):
+				t.Fatal("elector did not stop")
+			}
+			assert.False(t, stopped.Load(), "OnStoppedLeading ran on a replica that never led")
+			assert.NotContains(t, output.String(), "level=WARN")
+			assert.NotContains(t, output.String(), "Stopped leading")
+			assert.Equal(t, "other-pod", leaseHolder(t, clientset))
+		})
+	}
+}
+
+// A leader whose renewal fails still ends its term through OnStoppedLeading.
+func TestElector_LeaderLosingTheLeaseStopsLeading(t *testing.T) {
+	clientset := fake.NewClientset()
+	var rejectRenewal atomic.Bool
+	clientset.PrependReactor("update", "leases", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if rejectRenewal.Load() {
+			return true, nil, errors.New("lease renewal failed")
+		}
+		return false, nil, nil
+	})
+	cfg := validConfig()
+	cfg.LeaseDuration = time.Second
+	cfg.RenewDeadline = 200 * time.Millisecond
+	cfg.RetryPeriod = 50 * time.Millisecond
+	started := make(chan struct{})
+	var stopped atomic.Bool
+	elector, err := New(cfg, clientset, Callbacks{
+		OnStartedLeading: func(context.Context) { close(started) },
+		OnStoppedLeading: func() { stopped.Store(true) },
+	}, nil)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- elector.Start(t.Context()) }()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("elector did not become leader")
+	}
+	rejectRenewal.Store(true)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("elector did not stop")
+	}
+	assert.True(t, stopped.Load(), "a lost lease must end the term")
 }

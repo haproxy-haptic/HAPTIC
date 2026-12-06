@@ -28,6 +28,7 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/metrics"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/pluggablevalidator"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/validator"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/warmer"
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
 	"github.com/haproxy-haptic/HAPTIC/pkg/introspection"
 	"github.com/haproxy-haptic/HAPTIC/pkg/k8s/client"
@@ -361,24 +362,25 @@ func completeFailedStartup(setup *componentSetup, authority *iterationReloadAuth
 type warmUp interface {
 	Warmed() <-chan struct{}
 	RenderInFlight() <-chan struct{}
+	LastRender() warmer.RenderOutcome
 }
 
 // takeOverLeadership retires the predecessor's term once this iteration's
 // graph is warm, right before this one enters election.
-func takeOverLeadership(ctx context.Context, previous *liveIteration, warmer warmUp, shuttingDown func() bool, logger *slog.Logger) {
+func takeOverLeadership(ctx context.Context, previous *liveIteration, w warmUp, shuttingDown func() bool, logger *slog.Logger) {
 	if previous == nil {
 		return
 	}
 	timer := time.NewTimer(handoverWarmupWait)
 	defer timer.Stop()
-	awaitHandover(ctx, warmer, timer.C, shuttingDown, logger)
+	awaitHandover(ctx, w, timer.C, shuttingDown, logger)
 	previous.retireLeadership()
 }
 
 // awaitHandover waits for a warm graph and reports a cold take-over.
-func awaitHandover(ctx context.Context, warmer warmUp, deadline <-chan time.Time, shuttingDown func() bool, logger *slog.Logger) {
+func awaitHandover(ctx context.Context, w warmUp, deadline <-chan time.Time, shuttingDown func() bool, logger *slog.Logger) {
 	started := time.Now()
-	if awaitWarmGraph(ctx, warmer, deadline) || ctx.Err() != nil {
+	if awaitWarmGraph(ctx, w, deadline) || ctx.Err() != nil {
 		return
 	}
 	waited := time.Since(started)
@@ -386,24 +388,45 @@ func awaitHandover(ctx context.Context, warmer warmUp, deadline <-chan time.Time
 		logger.Info("Taking leadership with a cold graph while the controller shuts down", "waited", waited)
 		return
 	}
-	logger.Warn("Taking leadership with a cold graph: the warm-up render left no graph. "+
-		"The first render as leader rebuilds the whole configuration and deployments wait for it. "+
-		"Fix the render-warmer error logged before this.",
+	logger.Warn("Taking leadership with a cold graph: "+coldGraphCause(w)+
+		" The first render as leader rebuilds the whole configuration and deployments wait for it.",
 		"waited", waited)
+}
+
+// coldGraphCause says why the warm-up left no graph, pointing at a
+// render-warmer error only when the warm-up render failed.
+func coldGraphCause(w warmUp) string {
+	if w.RenderInFlight() != nil {
+		return "the warm-up render is still running."
+	}
+	switch w.LastRender() {
+	case warmer.RenderFailed:
+		return "the warm-up render failed. Fix the render-warmer error logged before this."
+	case warmer.RenderCancelled:
+		return "the warm-up render was cancelled before it finished."
+	case warmer.RenderDiscarded:
+		return "an input changed while the warm-up render ran, so it was discarded."
+	case warmer.RenderSkipped:
+		return "the warm-up render was skipped while rendering was paused or the deployed files were unavailable."
+	case warmer.RenderNotRun:
+		return "no warm-up render has run yet."
+	default:
+		return "the warm-up render finished without leaving a graph."
+	}
 }
 
 // awaitWarmGraph reports whether the graph is warm. Past the deadline it still
 // waits for the render in flight: that is the warm-up progressing, and a cold
 // leader would discard and repeat it while nothing deploys.
-func awaitWarmGraph(ctx context.Context, warmer warmUp, deadline <-chan time.Time) bool {
+func awaitWarmGraph(ctx context.Context, w warmUp, deadline <-chan time.Time) bool {
 	select {
-	case <-warmer.Warmed():
+	case <-w.Warmed():
 		return true
 	case <-ctx.Done():
 		return false
 	case <-deadline:
 	}
-	if running := warmer.RenderInFlight(); running != nil {
+	if running := w.RenderInFlight(); running != nil {
 		select {
 		case <-running:
 		case <-ctx.Done():
@@ -411,7 +434,7 @@ func awaitWarmGraph(ctx context.Context, warmer warmUp, deadline <-chan time.Tim
 		}
 	}
 	select {
-	case <-warmer.Warmed():
+	case <-w.Warmed():
 		return true
 	default:
 		return false
