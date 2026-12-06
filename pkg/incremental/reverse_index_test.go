@@ -1,6 +1,7 @@
 package incremental
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -487,14 +488,14 @@ func (s *reverseOracleSources) change(name string, value []byte, found bool) {
 		Key:      key,
 		Revision: NewRevision(fmt.Sprintf("revision/%d", s.version)),
 		Found:    found,
-		Value:    cloneBytes(value),
+		Value:    bytes.Clone(value),
 	}
 }
 
 func (s *reverseOracleSources) all() []Input {
 	inputs := make([]Input, 0, len(s.values))
 	for _, input := range s.values {
-		input.Value = cloneBytes(input.Value)
+		input.Value = bytes.Clone(input.Value)
 		inputs = append(inputs, input)
 	}
 	slices.SortFunc(inputs, func(left, right Input) int {
@@ -509,7 +510,7 @@ func (s *reverseOracleSources) resolver() InputResolver {
 		if !exists {
 			return Input{}, fmt.Errorf("unknown source %q", key.id.String())
 		}
-		input.Value = cloneBytes(input.Value)
+		input.Value = bytes.Clone(input.Value)
 		return input, nil
 	}
 }

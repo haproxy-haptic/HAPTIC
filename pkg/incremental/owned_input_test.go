@@ -327,7 +327,7 @@ func TestExactImmutableInputObserverAllocatesNoSnapshot(t *testing.T) {
 	inputKey := NewInputKey("input")
 	revision := NewRevision("revision")
 	session := &Session{inputChanges: map[InputKey]inputEntry{
-		inputKey: {revision: revision, found: true, value: make([]byte, 32*1024)},
+		inputKey: {revision: revision, found: true, value: string(make([]byte, 32*1024))},
 	}}
 	reader := &queryReader{session: session, frame: newDependencyFrame(), ctx: t.Context()}
 	expected := ImmutableInput{Key: inputKey, Revision: revision, Found: true, Value: string(make([]byte, 32*1024))}
@@ -373,7 +373,7 @@ func BenchmarkExactInputObservation(b *testing.B) {
 		inputKey: {
 			revision: revision,
 			found:    true,
-			value:    make([]byte, 32*1024),
+			value:    string(make([]byte, 32*1024)),
 		},
 	}}
 	expected := InputRevision{Key: inputKey, Revision: revision, Found: true}
@@ -436,7 +436,7 @@ func BenchmarkSessionExactInputMatch(b *testing.B) {
 	revision := NewRevision("revision")
 	value := make([]byte, 32*1024)
 	session := &Session{inputChanges: map[InputKey]inputEntry{
-		inputKey: {revision: revision, found: true, value: value},
+		inputKey: {revision: revision, found: true, value: string(value)},
 	}}
 	expected := Input{Key: inputKey, Revision: revision, Found: true, Value: append([]byte(nil), value...)}
 

@@ -1,7 +1,6 @@
 package incremental
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -88,7 +87,7 @@ func (s *Session) ExactInput(key InputKey) (Input, bool, error) {
 		Key:      key,
 		Revision: entry.revision,
 		Found:    entry.found,
-		Value:    cloneBytes(entry.value),
+		Value:    []byte(entry.value),
 	}, true, nil
 }
 
@@ -251,7 +250,7 @@ func (s *Session) prepareInputBatch(inputs []Input) (*inputBatch, error) {
 		entry := inputEntry{
 			revision:  input.Revision,
 			found:     input.Found,
-			value:     cloneBytes(input.Value),
+			value:     string(input.Value),
 			changedAt: s.inputChangedAt(input, current, exists, baseline, baselineExists),
 		}
 		batch.changes[input.Key] = entry
@@ -270,10 +269,10 @@ func (s *Session) inputChangedAt(
 	baseline inputEntry,
 	baselineExists bool,
 ) uint64 {
-	if baselineExists && baseline.found == input.Found && bytes.Equal(baseline.value, input.Value) {
+	if baselineExists && baseline.found == input.Found && baseline.value == string(input.Value) {
 		return baseline.changedAt
 	}
-	if !baselineExists && currentExists && current.found == input.Found && bytes.Equal(current.value, input.Value) {
+	if !baselineExists && currentExists && current.found == input.Found && current.value == string(input.Value) {
 		return current.changedAt
 	}
 	return s.targetGeneration
@@ -309,19 +308,11 @@ func (s *Session) validateInputVersion(
 }
 
 func sameInputValue(entry inputEntry, input Input) bool {
-	return entry.found == input.Found && bytes.Equal(entry.value, input.Value)
+	return entry.found == input.Found && entry.value == string(input.Value)
 }
 
 func sameImmutableInputValue(entry inputEntry, input ImmutableInput) bool {
-	if entry.found != input.Found || len(entry.value) != len(input.Value) {
-		return false
-	}
-	for index := range entry.value {
-		if entry.value[index] != input.Value[index] {
-			return false
-		}
-	}
-	return true
+	return entry.found == input.Found && entry.value == input.Value
 }
 
 // RemoveQueries transactionally evicts queries and their cached dependents.
@@ -545,8 +536,7 @@ func (s *Session) enqueueUnvisitedDependents(
 }
 
 func (s *Session) currentInput(key InputKey) (inputEntry, bool, error) {
-	entry, exists, err := s.borrowInput(key)
-	return cloneInputEntry(entry), exists, err
+	return s.borrowInput(key)
 }
 
 func (s *Session) borrowInput(key InputKey) (inputEntry, bool, error) {
@@ -585,7 +575,7 @@ func (s *Session) baseInput(key InputKey) (inputEntry, bool, error) {
 		return inputEntry{}, false, nil
 	}
 	if entry, exists := s.baseInputs[key]; exists {
-		return cloneInputEntry(entry), true, nil
+		return entry, true, nil
 	}
 
 	s.graph.mu.RLock()
@@ -597,7 +587,7 @@ func (s *Session) baseInput(key InputKey) (inputEntry, bool, error) {
 	if exists {
 		entry := openCommittedInputEntry(committed)
 		s.baseInputs[key] = entry
-		return cloneInputEntry(entry), true, nil
+		return entry, true, nil
 	}
 	return inputEntry{}, false, nil
 }

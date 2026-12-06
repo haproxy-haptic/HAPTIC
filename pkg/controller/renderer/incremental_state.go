@@ -1711,7 +1711,18 @@ func decodeResourceValue(encoded []byte) (any, error) {
 	if !utf8.Valid(encoded) {
 		return nil, errors.New("incremental resource input is not valid UTF-8")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	return decodeResourceJSON(bytes.NewReader(encoded))
+}
+
+func decodeResourceString(encoded string) (any, error) {
+	if !utf8.ValidString(encoded) {
+		return nil, errors.New("incremental resource input is not valid UTF-8")
+	}
+	return decodeResourceJSON(strings.NewReader(encoded))
+}
+
+func decodeResourceJSON(encoded io.Reader) (any, error) {
+	decoder := json.NewDecoder(encoded)
 	decoder.UseNumber()
 	var value any
 	if err := decoder.Decode(&value); err != nil {

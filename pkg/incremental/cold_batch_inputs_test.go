@@ -342,7 +342,7 @@ func TestColdExactBatchInputPublicationIsDeterministicAndAtomic(t *testing.T) {
 		}
 	}
 
-	existing := inputEntry{revision: NewRevision("old"), found: true, value: []byte("old")}
+	existing := inputEntry{revision: NewRevision("old"), found: true, value: "old"}
 	session := &Session{
 		inputChanges:  map[InputKey]inputEntry{high: existing},
 		inputVersions: map[inputVersionKey]inputEntry{},
@@ -350,8 +350,8 @@ func TestColdExactBatchInputPublicationIsDeterministicAndAtomic(t *testing.T) {
 	}
 	state := &coldExactBatchState{}
 	for key, entry := range map[InputKey]inputEntry{
-		low:  {revision: NewRevision("new-low"), found: true, value: []byte("low")},
-		high: {revision: NewRevision("new-high"), found: true, value: []byte("high")},
+		low:  {revision: NewRevision("new-low"), found: true, value: "low"},
+		high: {revision: NewRevision("new-high"), found: true, value: "high"},
 	} {
 		shard := &state.inputShards[coldExactBatchInputShardIndex(key)]
 		if shard.inputs == nil {

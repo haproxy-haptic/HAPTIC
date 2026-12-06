@@ -40,10 +40,12 @@ type dependency struct {
 	found     bool
 }
 
+// inputEntry holds an input's bytes as an immutable string, so the session,
+// its readers and the committed generation share one copy.
 type inputEntry struct {
 	revision  Revision
 	found     bool
-	value     []byte
+	value     string
 	changedAt uint64
 }
 
@@ -585,30 +587,24 @@ func (g *Graph) reverseRootOfLocked(generation *graphGeneration, key dependencyK
 	return root, nil
 }
 
-func cloneInputEntry(entry inputEntry) inputEntry {
-	entry.value = cloneBytes(entry.value)
-	return entry
+func immutableInputOf(key InputKey, entry inputEntry) ImmutableInput {
+	return ImmutableInput{Key: key, Revision: entry.revision, Found: entry.found, Value: entry.value}
+}
+
+// ownedInputOf detaches a borrowed input into bytes the caller may change.
+func ownedInputOf(input ImmutableInput) Input {
+	return Input{Key: input.Key, Revision: input.Revision, Found: input.Found, Value: []byte(input.Value)}
 }
 
 func openCommittedInputEntry(entry committedInputEntry) inputEntry {
-	return inputEntry{
-		revision:  entry.revision,
-		found:     entry.found,
-		value:     []byte(entry.value),
-		changedAt: entry.changedAt,
-	}
+	return inputEntry(entry)
 }
 
 func sealCommittedInputEntry(entry inputEntry) (committedInputEntry, error) {
-	if !validRevision(entry.revision) || entry.changedAt == 0 || (!entry.found && len(entry.value) != 0) {
+	if !validRevision(entry.revision) || entry.changedAt == 0 || (!entry.found && entry.value != "") {
 		return committedInputEntry{}, errors.New("incremental committed input is invalid")
 	}
-	return committedInputEntry{
-		revision:  entry.revision,
-		found:     entry.found,
-		value:     strings.Clone(string(entry.value)),
-		changedAt: entry.changedAt,
-	}, nil
+	return committedInputEntry(entry), nil
 }
 
 func cloneNodeEntry(entry *nodeEntry) nodeEntry {

@@ -781,7 +781,7 @@ func (r *incrementalRenderSession) selectorPublicationInput(
 			return value, certificate, resolved, err
 		}
 	}
-	certified, err := r.certifyDecodedValueIdentity(string(expected.Value), expected.Value, nil)
+	certified, err := r.certifyDecodedValueIdentity(string(expected.Value), nil)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -811,7 +811,7 @@ func (r *incrementalRenderSession) selectorValuesPublicationInput(
 			return values, certificate, resolved, err
 		}
 	}
-	certified, err := r.certifyDecodedValueIdentity(string(expected.Value), expected.Value, nil)
+	certified, err := r.certifyDecodedValueIdentity(string(expected.Value), nil)
 	if err != nil {
 		return nil, nil, false, err
 	}
