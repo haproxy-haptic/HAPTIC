@@ -271,6 +271,13 @@
       "minimumReleaseAge": null
     },
     {
+      "description": "Container registries report no release timestamp for digests and most tags, and Renovate holds such updates as pending forever under the default minimumReleaseAgeBehaviour. One of them in the weekly group kept the whole group's stability check pending, so the group never automerged. The soak still applies to every update that has a timestamp.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "description": "Major updates keep their own MR (:separateMajorReleases in the shared preset) but share its weekly window, so they don't start a full pipeline mid-week. Vulnerability fixes ignore every schedule.",
       "matchUpdateTypes": [
         "major"
