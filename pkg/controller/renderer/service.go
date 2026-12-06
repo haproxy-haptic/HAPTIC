@@ -775,7 +775,7 @@ func (s *RenderService) captureRenderAttemptInputs(modes ...rendercontext.Render
 		capabilities:            s.currentCapabilities(),
 		extraContext:            extraContext,
 		extraContextCertificate: certificate,
-		runtimeEnvironment:      templating.RuntimeEnvironment{GOMAXPROCS: runtime.GOMAXPROCS(0)},
+		runtimeEnvironment:      rendercontext.CurrentRuntimeEnvironment(),
 	}
 	s.planMu.Lock()
 	if !s.skipCurrentConfigProjection {

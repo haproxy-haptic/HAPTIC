@@ -41,6 +41,7 @@ import (
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/apis/haproxytemplate/v1alpha1"
 	"github.com/haproxy-haptic/HAPTIC/pkg/blobstore"
+	"github.com/haproxy-haptic/HAPTIC/pkg/buildinfo"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/commentator"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/configchange"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/configloader"
@@ -75,27 +76,22 @@ const (
 )
 
 // buildVersionInfo holds build-time version information exposed via haptic_build_info metric.
+// The controller version itself comes from buildinfo.Version.
 // Set this before calling Run() using SetBuildInfo().
 var buildVersionInfo struct {
-	version        string
 	haproxyVersion string
 	goVersion      string
 }
 
 func init() {
-	buildVersionInfo.version = "dev"
 	buildVersionInfo.haproxyVersion = "unknown"
 	buildVersionInfo.goVersion = runtime.Version()
 }
 
-// SetBuildInfo configures version information exposed via the haptic_build_info Prometheus metric.
+// SetBuildInfo configures the HAProxy version (e.g., "3.2") the controller was
+// built for, exposed via the haptic_build_info Prometheus metric.
 // Must be called before Run() to take effect.
-//
-// Parameters:
-//   - version: Controller version (e.g., "0.1.0-alpha.10")
-//   - haproxyVersion: HAProxy version the controller was built for (e.g., "3.2")
-func SetBuildInfo(version, haproxyVersion string) {
-	buildVersionInfo.version = version
+func SetBuildInfo(haproxyVersion string) {
 	buildVersionInfo.haproxyVersion = haproxyVersion
 }
 
@@ -951,7 +947,7 @@ func setupComponents(
 
 	// Create metrics collector
 	domainMetrics := metrics.NewMetrics(registry)
-	domainMetrics.SetBuildInfo(buildVersionInfo.version, buildVersionInfo.haproxyVersion, buildVersionInfo.goVersion)
+	domainMetrics.SetBuildInfo(buildinfo.Version(), buildVersionInfo.haproxyVersion, buildVersionInfo.goVersion)
 	eventDropMetrics.Attach(domainMetrics)
 	if err := domainMetrics.CarryConfigValidation(previousMetrics); err != nil {
 		logger.Warn("Config validation metrics restart from zero in this iteration", "error", err)

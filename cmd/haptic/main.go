@@ -33,6 +33,8 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/haproxy-haptic/HAPTIC/pkg/buildinfo"
 )
 
 // binaryName is the cobra root command name; the Deployment/labels keep
@@ -83,6 +85,7 @@ func init() {
 }
 
 func main() {
+	buildinfo.SetVersion(version)
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

@@ -44,6 +44,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/haproxy-haptic/HAPTIC/pkg/buildinfo"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/names"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/typebootstrap"
 	"github.com/haproxy-haptic/HAPTIC/pkg/core/config"
@@ -281,6 +282,11 @@ func WithImmutableCertificates(certificates ...*templating.IncrementalImmutableC
 	}
 }
 
+// CurrentRuntimeEnvironment returns this process's runtimeEnvironment values.
+func CurrentRuntimeEnvironment() templating.RuntimeEnvironment {
+	return templating.RuntimeEnvironment{GOMAXPROCS: runtime.GOMAXPROCS(0), ControllerVersion: buildinfo.Version()}
+}
+
 // WithRuntimeEnvironment supplies the runtime values exposed to templates.
 func WithRuntimeEnvironment(environment templating.RuntimeEnvironment) Option {
 	return func(b *Builder) {
@@ -503,7 +509,7 @@ func (b *Builder) Build() *BuildResult {
 	// throwaway placeholder.
 	runtimeEnvironment := b.runtimeEnvironment
 	if !b.runtimeEnvironmentSet {
-		runtimeEnvironment.GOMAXPROCS = runtime.GOMAXPROCS(0)
+		runtimeEnvironment = CurrentRuntimeEnvironment()
 	}
 	templateContext := map[string]any{
 		"controller":                          controller,

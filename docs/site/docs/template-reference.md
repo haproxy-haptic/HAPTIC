@@ -23,7 +23,7 @@ All templates have access to the following top-level variables:
 | `dataplane` | `config.Dataplane` block | The CRD's `spec.dataplane` block — the agent port, timeouts, and the auxiliary paths |
 | `shared` | `*SharedContext` | Thread-safe compute-once cache for expensive computations (`shared.ComputeIfAbsent(key, factory)` + `shared.Get(key)`; no `Set` — prevents racy check-then-act patterns) |
 | `templateSnippets` | list | Names of all available template snippets — useful for dynamic `render_glob` patterns |
-| `runtimeEnvironment` | object | Runtime info exposed by the controller (for example `runtimeEnvironment.GOMAXPROCS`) |
+| `runtimeEnvironment` | object | Runtime info exposed by the controller: `runtimeEnvironment.GOMAXPROCS` and the controller's version, `runtimeEnvironment.ControllerVersion` |
 | `fileRegistry` | object | Register generated files and get their deployed paths. See [file registration](#register-generated-files). |
 | `http` | object | HTTP fetcher for `http.Fetch("https://example.com/...")` — see [Watching Resources — HTTP Resources](./watching-resources.md#http-resources) for the auto-registration and refresh mechanism |
 | `blob` | package | `blob.Fetch(url, options)` downloads a binary file to the controller and returns a handle with its `digest`, `size`, and data-plane `path` — see [Watching Resources — Binary blobs](./watching-resources.md#binary-blobs) |

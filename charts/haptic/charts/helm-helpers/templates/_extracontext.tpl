@@ -182,15 +182,14 @@
          backend. These become OTLP RESOURCE attributes, which describe the
          emitter, so they are derived from the release rather than configured.
          An operator value always wins; k8s.cluster.name has no default because
-         Kubernetes exposes no cluster name to a pod. */ -}}
+         Kubernetes exposes no cluster name to a pod. serviceVersion defaults to
+         runtimeEnvironment.ControllerVersion at render time: a version here
+         would change the config, and revalidate it, on every upgrade. */ -}}
   {{- if dig "tracing" "otlp" "endpoint" "" $extraContext }}
     {{- $tr := (dig "tracing" dict $extraContext) }}
     {{- $otlp := (dig "otlp" dict $tr) }}
     {{- if not (dig "serviceNamespace" "" $otlp) }}
       {{- $_ := set $otlp "serviceNamespace" .Release.Namespace }}
-    {{- end }}
-    {{- if not (dig "serviceVersion" "" $otlp) }}
-      {{- $_ := set $otlp "serviceVersion" (.Chart.AppVersion | toString) }}
     {{- end }}
     {{- if not (dig "deploymentName" "" $otlp) }}
       {{- $_ := set $otlp "deploymentName" (include "haptic.haproxyFullname" .) }}
