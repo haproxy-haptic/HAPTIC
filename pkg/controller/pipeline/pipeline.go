@@ -227,6 +227,10 @@ func (r *PipelineResult) authenticatedCycle() (*rendercycle.Snapshot, error) {
 	return r.CycleSnapshot, nil
 }
 
+// errHAProxyCheckFailed cancels the rendered-output validators once HAProxy's
+// check has failed: its result is the one reported.
+var errHAProxyCheckFailed = errors.New("the HAProxy check failed")
+
 // RenderedOutputValidator validates the complete rendered file set.
 type RenderedOutputValidator interface {
 	ValidateRenderedOutput(ctx context.Context, result *PipelineResult) (warnings []string, err error)
@@ -461,17 +465,6 @@ func (p *Pipeline) execute(ctx context.Context, provider stores.StoreProvider, m
 		return nil, nil, &PipelineError{Phase: PhaseRender, Cause: err}
 	}
 
-	// Phase 2: Validate configuration (pass pre-computed checksum to avoid rehashing)
-	validationResult := &validation.ValidationResult{Valid: true}
-	if p.validator != nil {
-		validationResult = p.validator.ValidateOutputSnapshotWithChecksum(
-			ctx, authenticatedOutput.snapshot, authenticatedOutput.checksum,
-		)
-	}
-	if err := pipelineCancellationError(ctx, PhaseValidation, validationResult.Phase, validationResult.Error); err != nil {
-		return nil, nil, err
-	}
-
 	result := &PipelineResult{
 		CycleSnapshot:            authenticatedOutput.cycle,
 		OutputSnapshot:           authenticatedOutput.snapshot,
@@ -486,15 +479,17 @@ func (p *Pipeline) execute(ctx context.Context, provider stores.StoreProvider, m
 		RenderDurationMs:         renderResult.DurationMs,
 		CacheState:               renderResult.CacheState,
 		CacheBuildMs:             renderResult.CacheBuildMs,
-		ValidateDurationMs:       validationResult.DurationMs,
-		TotalDurationMs:          time.Since(startTime).Milliseconds(),
-		ValidationPhase:          validationResult.Phase,
 	}
 
-	validationResult, err = p.validateExternalOutput(ctx, result, validationResult, startTime)
+	// Phase 2: Validate configuration
+	validationResult, err := p.validate(ctx, result, authenticatedOutput)
 	if err != nil {
 		return nil, nil, err
 	}
+	result.ValidateDurationMs = validationResult.DurationMs
+	result.ValidationPhase = validationResult.Phase
+	result.ValidationWarnings = validationResult.Warnings
+	result.TotalDurationMs = time.Since(startTime).Milliseconds()
 	if err := restoreAuthenticatedCycleResult(result, authenticatedOutput); err != nil {
 		return nil, nil, &PipelineError{Phase: PhaseValidation, ValidationPhase: "external", Cause: err}
 	}
@@ -512,37 +507,95 @@ func (p *Pipeline) execute(ctx context.Context, provider stores.StoreProvider, m
 	return result, validationResult, nil
 }
 
-func (p *Pipeline) validateExternalOutput(
+// validate runs HAProxy's check and the rendered-output validators
+// concurrently. Neither reads the other's result, so the phase takes the longer
+// check instead of their sum. The reported result is the one the sequential
+// order gave: a failed HAProxy check wins and cancels the rendered-output
+// validators; otherwise their verdict and warnings complete HAProxy's. A
+// cancellation that stops either check is reported in the external phase.
+func (p *Pipeline) validate(
 	ctx context.Context,
 	result *PipelineResult,
-	validationResult *validation.ValidationResult,
-	startTime time.Time,
+	output *authenticatedRenderOutput,
 ) (*validation.ValidationResult, error) {
-	if !validationResult.Valid || p.outputValidator == nil {
-		return validationResult, nil
+	startTime := time.Now()
+	external := p.startExternalValidation(ctx, result)
+	defer external.abandon(context.Canceled)
+
+	checked := &validation.ValidationResult{Valid: true}
+	if p.validator != nil {
+		checked = p.validator.ValidateOutputSnapshotWithChecksum(ctx, output.snapshot, output.checksum)
 	}
-	if err := pipelineCancellationError(ctx, PhaseValidation, "external", nil); err != nil {
+	haproxyVerdict := !checked.Valid &&
+		(context.Cause(ctx) == nil || errors.Is(checked.Error, dataplane.ErrHAProxyRefused))
+	if external == nil || haproxyVerdict {
+		external.abandon(errHAProxyCheckFailed)
+		if err := pipelineCancellationError(ctx, PhaseValidation, checked.Phase, checked.Error); err != nil {
+			return nil, err
+		}
+		checked.DurationMs = time.Since(startTime).Milliseconds()
+		return checked, nil
+	}
+
+	warnings, outputErr := external.wait()
+	if err := pipelineCancellationError(ctx, PhaseValidation, "external", outputErr); err != nil {
 		return nil, err
 	}
-	validationStart := time.Now()
-	warnings, outputErr := p.outputValidator.ValidateRenderedOutput(ctx, result)
-	result.ValidationWarnings = warnings
-	result.ValidateDurationMs += time.Since(validationStart).Milliseconds()
-	result.TotalDurationMs = time.Since(startTime).Milliseconds()
-
-	combined := *validationResult
+	combined := *checked
 	combined.Warnings = warnings
-	combined.DurationMs = result.ValidateDurationMs
+	combined.DurationMs = time.Since(startTime).Milliseconds()
 	if outputErr != nil {
 		combined.Valid = false
 		combined.Phase = "external"
 		combined.Error = outputErr
 	}
-	result.ValidationPhase = combined.Phase
-	if err := pipelineCancellationError(ctx, PhaseValidation, "external", outputErr); err != nil {
-		return nil, err
-	}
 	return &combined, nil
+}
+
+// externalValidation is one run of the rendered-output validators.
+type externalValidation struct {
+	cancel   context.CancelCauseFunc
+	done     chan struct{}
+	warnings []string
+	err      error
+	panicked any
+}
+
+// startExternalValidation starts the rendered-output validators on result, or
+// returns nil when none is configured. result must not change until they return.
+func (p *Pipeline) startExternalValidation(ctx context.Context, result *PipelineResult) *externalValidation {
+	if p.outputValidator == nil {
+		return nil
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	v := &externalValidation{cancel: cancel, done: make(chan struct{})}
+	go func() {
+		defer close(v.done)
+		defer func() { v.panicked = recover() }()
+		v.warnings, v.err = p.outputValidator.ValidateRenderedOutput(ctx, result)
+	}()
+	return v
+}
+
+// wait returns the validators' result. A validator's panic is re-raised in the
+// caller's goroutine, where the validators used to run.
+func (v *externalValidation) wait() ([]string, error) {
+	<-v.done
+	if v.panicked != nil {
+		panic(v.panicked)
+	}
+	return v.warnings, v.err
+}
+
+// abandon cancels the validators with cause and waits for them to return, so
+// no validator call outlives the pipeline. It is a no-op on nil or once they
+// returned.
+func (v *externalValidation) abandon(cause error) {
+	if v == nil {
+		return
+	}
+	v.cancel(cause)
+	<-v.done
 }
 
 func restoreAuthenticatedCycleResult(
