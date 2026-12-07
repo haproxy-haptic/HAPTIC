@@ -108,6 +108,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Changed
 
+- `spoaHub.plugins.coraza.maxQueue` defaults to `64` instead of `0`. A burst of parallel requests above Coraza's adaptive concurrency limit, such as a package manager fetching many index files at once, now waits for a slot within `timeoutMs` instead of being answered `overloaded` and marked `waf_degraded`. Set `0` to restore the previous behaviour.
 - The base library collapses blank lines in `haproxy.cfg` with `collapse_blank_lines` instead of a regular-expression template; the output is unchanged and the step is about 20 times faster ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - **BREAKING:** `vector.socketPath` is removed because HAProxy now reaches Vector over loopback UDP. A render that still sets it fails until you delete it from your values.
 - Backends without an explicit algorithm use `balance random` (power of two choices) instead of `roundrobin`, steering requests away from loaded pods. Set `haproxy-haptic.org/load-balance: roundrobin` to keep the previous distribution.

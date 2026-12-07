@@ -248,6 +248,30 @@ tests:
           path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="coraza")].library
           value: libcoraza_rust_plugin.so
 
+  # A burst of parallel requests above the adaptive limit must wait for a
+  # slot inside Coraza's budget instead of being refused at once as
+  # waf_degraded.
+  - it: should give Coraza a bounded queue by default
+    template: spoa-hub-configmap.yaml
+    set:
+      spoaHub.plugins.coraza.enabled: true
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'name = "coraza"\nlibrary = "[^"]+"\nmessages = [^\n]+\ntimeout_ms = \d+\nmax_concurrency = \d+\nmax_queue = 64\n'
+
+  - it: should give the controller-rendered Coraza plugin a bounded queue by default
+    template: haproxytemplateconfig.yaml
+    documentSelector:
+      path: metadata.name
+      value: haptic-config
+    set:
+      spoaHub.plugins.coraza.enabled: true
+    asserts:
+      - equal:
+          path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="coraza")].maxQueue
+          value: 64
+
   - it: should stage the fetched CRS setup alongside rules and data for admission
     template: haproxytemplateconfig.yaml
     documentSelector:
