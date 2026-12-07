@@ -54,8 +54,7 @@ type entry struct {
 
 var shared = newCache(helpers.NewScriggoEngineFromConfig)
 
-// Get returns the engine helpers.NewScriggoEngineFromConfig builds for cfg and
-// declarations, compiling it only when no caller holds one for the same input.
+// Get returns the shared helpers.NewScriggoEngineFromConfig engine for the input.
 func Get(cfg *config.Config, declarations map[string]any) (templating.Engine, error) {
 	return shared.Get(cfg, declarations)
 }
@@ -64,8 +63,7 @@ func newCache(compile compileFunc) *Cache {
 	return &Cache{compile: compile, entries: map[[sha256.Size]byte]*entry{}}
 }
 
-// Get returns the cached engine for the input, waits for a compilation of the
-// same input already in flight, or compiles it.
+// Get returns the held engine for the input, awaits its compilation, or compiles it.
 func (c *Cache) Get(cfg *config.Config, declarations map[string]any) (templating.Engine, error) {
 	key, err := inputKey(cfg, declarations)
 	if err != nil {

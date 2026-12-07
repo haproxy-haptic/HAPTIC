@@ -89,10 +89,7 @@ func NewEngineFromConfigWithOptions(
 	return engine, nil
 }
 
-// NewScriggoEngineFromConfig builds the engine the controller renders and
-// validates with: the configuration's own post-processors, no extra global
-// functions and no profiling. pkg/controller/enginecache shares one such
-// engine among the components that need it for the same configuration.
+// NewScriggoEngineFromConfig builds the controller's engine: the config's post-processors, no extra functions, no profiling.
 func NewScriggoEngineFromConfig(cfg *config.Config, additionalDeclarations map[string]any) (*templating.ScriggoEngine, error) {
 	return newScriggoEngineFromConfig(cfg, nil, nil, additionalDeclarations, EngineOptions{})
 }

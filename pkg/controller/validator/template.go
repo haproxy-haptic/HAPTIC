@@ -122,8 +122,7 @@ func validateTemplates(ctx context.Context, cfg *coreconfig.Config, bootstrap Ty
 		return verdictFromError(&SchemaAcquisitionError{Subject: "typed template access", Err: err})
 	}
 
-	// The engine the validationTests validator and the renderer use for this
-	// config: compiled once while any of them holds it.
+	// Shared with the validationTests validator and the renderer.
 	if _, err := enginecache.Get(cfg, helpers.BuildAdditionalDeclarations(cfg, bootstrapResult)); err != nil {
 		return verdictFromErrors([]string{templating.FormatCompilationError(err, "templates", "")})
 	}

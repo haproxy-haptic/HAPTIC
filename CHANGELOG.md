@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- After a config change, the template check, the validation tests and the renderer share one compiled template engine instead of each compiling its own at the same time, which lowers the controller's start-up memory peak.
+- The controller compiles the template engine once per configuration and shares it among the template check, the validation tests and the renderer.
 - A replica that never led no longer warns "Lost leadership", emits a `leader.lost` event or counts a `haptic_leader_election_transitions_total` transition when it leaves the election, as every follower did on a config change or shutdown.
 - The "Taking leadership with a cold graph" warning names why the warm-up left no graph: it failed, was cancelled, was discarded because an input changed, was skipped, is still running or has not run yet. Before, it always pointed at a render-warmer error, also when none was logged.
 - The controller's first render after start holds each watched resource once as a graph input and once decoded. Before, it also kept the encoded input, a second graph copy and a cache-key copy, and copied every input again at commit, so start-up memory peaked well above the watched data ([#819](https://github.com/haproxy-haptic/HAPTIC/issues/819)).
