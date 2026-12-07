@@ -80,6 +80,8 @@ haptic/
 │       ├── deployer/        # Scheduler + per-instance deployer + drift-prevention monitor
 │       ├── discovery/       # HAProxy pod discovery
 │       ├── dryrunvalidator/ # Webhook dry-run validator
+│       ├── enginecache/     # Shares one compiled template engine per config among the
+│       │                    #   renderer and the validators
 │       ├── eventemitter/    # Emits template-requested Kubernetes Events (recordEvent) via EventRecorder
 │       ├── events/          # Domain event type catalog
 │       ├── helpers/         # Template engine factories (NewEngineFromConfigWithOptions +

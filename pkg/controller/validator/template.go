@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/enginecache"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/helpers"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/typebootstrap"
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
@@ -121,14 +122,9 @@ func validateTemplates(ctx context.Context, cfg *coreconfig.Config, bootstrap Ty
 		return verdictFromError(&SchemaAcquisitionError{Subject: "typed template access", Err: err})
 	}
 
-	extraction := helpers.ExtractTemplatesFromConfig(cfg)
-	declarations := helpers.BuildAdditionalDeclarations(cfg, bootstrapResult)
-	if _, err := templating.New(extraction.AllTemplates, &templating.Options{
-		EntryPoints:                   extraction.EntryPoints,
-		IncrementalEntryPoints:        extraction.IncrementalEntryPoints,
-		IncrementalBindingEntryPoints: extraction.IncrementalBindingEntryPoints,
-		Declarations:                  declarations,
-	}); err != nil {
+	// The engine the validationTests validator and the renderer use for this
+	// config: compiled once while any of them holds it.
+	if _, err := enginecache.Get(cfg, helpers.BuildAdditionalDeclarations(cfg, bootstrapResult)); err != nil {
 		return verdictFromErrors([]string{templating.FormatCompilationError(err, "templates", "")})
 	}
 	return Verdict{Valid: true}

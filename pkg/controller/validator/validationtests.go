@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/configtest"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/enginecache"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/helpers"
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
@@ -234,11 +235,7 @@ func runValidationTests(ctx context.Context, cfg *coreconfig.Config, bootstrap T
 		return configtest.Result{}, &SchemaAcquisitionError{Subject: "typed validationTests", Err: err}
 	}
 
-	engine, err := helpers.NewEngineFromConfigWithOptions(
-		cfg, nil, nil,
-		helpers.BuildAdditionalDeclarations(cfg, bootstrapResult),
-		helpers.EngineOptions{},
-	)
+	engine, err := enginecache.Get(cfg, helpers.BuildAdditionalDeclarations(cfg, bootstrapResult))
 	if err != nil {
 		return configtest.Result{}, fmt.Errorf("building validation engine: %w", err)
 	}

@@ -82,6 +82,28 @@ func NewEngineFromConfigWithOptions(
 	additionalDeclarations map[string]any,
 	options EngineOptions,
 ) (templating.Engine, error) {
+	engine, err := newScriggoEngineFromConfig(cfg, globalFunctions, postProcessorConfigs, additionalDeclarations, options)
+	if err != nil {
+		return nil, err
+	}
+	return engine, nil
+}
+
+// NewScriggoEngineFromConfig builds the engine the controller renders and
+// validates with: the configuration's own post-processors, no extra global
+// functions and no profiling. pkg/controller/enginecache shares one such
+// engine among the components that need it for the same configuration.
+func NewScriggoEngineFromConfig(cfg *config.Config, additionalDeclarations map[string]any) (*templating.ScriggoEngine, error) {
+	return newScriggoEngineFromConfig(cfg, nil, nil, additionalDeclarations, EngineOptions{})
+}
+
+func newScriggoEngineFromConfig(
+	cfg *config.Config,
+	globalFunctions map[string]templating.GlobalFunc,
+	postProcessorConfigs map[string][]templating.PostProcessorConfig,
+	additionalDeclarations map[string]any,
+	options EngineOptions,
+) (*templating.ScriggoEngine, error) {
 	// Extract templates and entry points from config
 	extraction := ExtractTemplatesFromConfig(cfg)
 

@@ -51,7 +51,7 @@ For Scriggo with `inherit_context`, only entry points are compiled explicitly; s
 ## See Also
 
 - [`pkg/templating`](../../templating/) — the engine this helper constructs
-- [`pkg/controller/reconciliation.go`](../reconciliation.go) / [`validator/validationtests.go`](../validator/validationtests.go) — the main production callers
+- [`pkg/controller/enginecache`](../enginecache/) — the main production caller, which shares one engine among the renderer and the validators
 - `pkg/controller/helpers/CLAUDE.md` — design notes (why all filters live inside the engine, etc.)
 
 ## License
