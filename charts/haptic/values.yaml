@@ -2489,15 +2489,7 @@ spoaHub:
       # resource, not cores) so it self-scales: give the sidecar more memory and
       # the ceiling rises. Set adaptiveConcurrency: false for a fixed cap, or set
       # maxConcurrency to a literal to override the derived ceiling.
-      # maxQueue lets checks above the current limit wait for a slot
-      # instead of failing at once. Clients that fetch many small files in
-      # parallel (package indexes, for example) send bursts well above the
-      # limit, and the controller lowers the limit as latency rises, so
-      # without a queue such a burst ends in overloaded verdicts
-      # (waf_degraded) on a hub whose checks are only a little slower. A
-      # queued check still has to finish within timeoutMs, so the queue
-      # adds no latency beyond the existing budget. Set 0 to refuse
-      # excess checks immediately.
+      # maxQueue: checks above the limit wait for a slot within timeoutMs; 0 rejects them at once.
       adaptiveConcurrency: true
       maxConcurrency: '{{ include "haptic.spoaHub.adaptiveCeiling" . }}'  # @schema type: [integer, string]
       maxQueue: 64  # @schema type: [integer, string]
