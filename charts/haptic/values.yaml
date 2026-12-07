@@ -27,13 +27,13 @@ haproxyVersion: "3.4"  # @schema enum: ["3.0", "3.2", "3.3", "3.4", "3.5"]
 # renovate.json, so adding or removing a series needs no config change).
 haproxyPatchVersions:  # @schema skipProperties; additionalProperties: {type: string}
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.0": "3.0.31"
+  "3.0": "3.0.32"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.2": "3.2.27"
+  "3.2": "3.2.28"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.3": "3.3.18"
+  "3.3": "3.3.19"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.4": "3.4.8"
+  "3.4": "3.4.9"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
   "3.5": "3.5.0"
 
