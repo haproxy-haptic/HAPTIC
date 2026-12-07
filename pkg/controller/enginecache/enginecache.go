@@ -12,21 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package enginecache shares the controller's compiled template engine among
-// the components that need it for the same configuration.
-//
-// After a configuration change the template validator, the validationTests
-// validator and the renderer each need an engine for the new configuration,
-// and they ask for it at about the same time. Compiling a large configuration
-// takes tens to hundreds of MiB of transient heap, so three concurrent
-// compilations of the same input dominate the controller's peak memory. The
-// cache compiles each input once and hands every concurrent caller the same
-// engine, which is safe because an engine is immutable after construction and
-// safe for concurrent renders.
-//
-// The cache holds engines weakly: it never keeps one alive on its own, so it
-// adds no memory. Once every caller has dropped an engine, the next caller for
-// that input compiles it again.
+// Package enginecache shares one compiled template engine per input among its holders, without keeping it alive itself.
 package enginecache
 
 import (
@@ -47,8 +33,7 @@ import (
 
 type compileFunc func(cfg *config.Config, declarations map[string]any) (*templating.ScriggoEngine, error)
 
-// Cache shares compiled engines by their input. The zero value is not usable;
-// the controller uses the package-level cache through Get.
+// Cache shares compiled engines by their input; build one with newCache.
 type Cache struct {
 	compile compileFunc
 
@@ -60,9 +45,7 @@ type entry struct {
 	declarations map[string]reflect.Type
 	done         chan struct{}
 
-	// Set when done closes. engine is weak so the cache never keeps an engine
-	// alive; result holds it strongly only until the callers that waited for
-	// the compilation have picked it up.
+	// Set when done closes; result holds the engine only until its waiters have it.
 	engine  weak.Pointer[templating.ScriggoEngine]
 	result  *templating.ScriggoEngine
 	err     error
@@ -146,7 +129,7 @@ func (c *Cache) compileEntry(key [sha256.Size]byte, e *entry, cfg *config.Config
 			if e.waiters > 0 {
 				e.result = engine
 			}
-			runtime.AddCleanup(engine, c.forget, cleanupArg{key: key, entry: e})
+			runtime.AddCleanup(engine, c.forget, cleanupArg{key: key, done: e.done})
 		}
 		close(e.done)
 		c.mu.Unlock()
@@ -154,17 +137,17 @@ func (c *Cache) compileEntry(key [sha256.Size]byte, e *entry, cfg *config.Config
 	return c.compile(cfg, declarations)
 }
 
+// cleanupArg names an entry by its done channel, which cannot reach the engine.
 type cleanupArg struct {
-	key   [sha256.Size]byte
-	entry *entry
+	key  [sha256.Size]byte
+	done chan struct{}
 }
 
-// forget removes the entry of an engine the garbage collector reclaimed,
-// unless a newer entry for the same input replaced it meanwhile.
+// forget drops a reclaimed engine's entry unless a newer one replaced it.
 func (c *Cache) forget(arg cleanupArg) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.entries[arg.key] == arg.entry {
+	if current, ok := c.entries[arg.key]; ok && current.done == arg.done {
 		delete(c.entries, arg.key)
 	}
 }
@@ -183,9 +166,7 @@ func engineOrNil(engine *templating.ScriggoEngine, err error) (templating.Engine
 	return engine, nil
 }
 
-// inputKey digests everything helpers.NewScriggoEngineFromConfig reads from
-// the configuration, plus the declarations' names and type spellings. The
-// declarations' exact type identities are compared separately.
+// inputKey digests the engine's config input and declaration type names; Get compares exact types.
 func inputKey(cfg *config.Config, declarations map[string]any) ([sha256.Size]byte, error) {
 	extraction := helpers.ExtractTemplatesFromConfig(cfg)
 	declarationSpellings := make(map[string]string, len(declarations))
