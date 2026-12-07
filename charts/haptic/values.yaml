@@ -2489,9 +2489,10 @@ spoaHub:
       # resource, not cores) so it self-scales: give the sidecar more memory and
       # the ceiling rises. Set adaptiveConcurrency: false for a fixed cap, or set
       # maxConcurrency to a literal to override the derived ceiling.
+      # maxQueue: checks above the limit wait for a slot within timeoutMs; 0 rejects them at once.
       adaptiveConcurrency: true
       maxConcurrency: '{{ include "haptic.spoaHub.adaptiveCeiling" . }}'  # @schema type: [integer, string]
-      maxQueue: 0  # @schema type: [integer, string]
+      maxQueue: 64  # @schema type: [integer, string]
       # Coraza WAF rule directives. The chart appends these to the
       # rendered TOML's `directives = """..."""` field, then appends
       # any per-Ingress `nginx.ingress.kubernetes.io/modsecurity-snippet`
