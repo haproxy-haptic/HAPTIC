@@ -32,8 +32,7 @@ Creates a template engine from configuration with all standard filters and the
 
 **Used by:**
 
-- `pkg/controller/reconciliation.go` - Engine creation for the reconciliation pipeline
-- `pkg/controller/validator/validationtests.go` - Validation-test rendering
+- `pkg/controller/enginecache` - The shared engine of the renderer, the template validator and the validation-test validator (through `NewScriggoEngineFromConfig`)
 - `cmd/haptic/validate.go` - CLI validation command
 - `cmd/haptic/benchmark_render.go` - Benchmark rendering
 

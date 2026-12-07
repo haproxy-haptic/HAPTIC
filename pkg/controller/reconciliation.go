@@ -33,8 +33,8 @@ import (
 	ctrlconfigpublisher "github.com/haproxy-haptic/HAPTIC/pkg/controller/configpublisher"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/deployer"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/discovery"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/enginecache"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/eventemitter"
-	"github.com/haproxy-haptic/HAPTIC/pkg/controller/helpers"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/httpstore"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/inputisolation"
 	leaderelectionctrl "github.com/haproxy-haptic/HAPTIC/pkg/controller/leaderelection"
@@ -191,7 +191,7 @@ func createReconciliationComponents(
 	if err != nil {
 		return nil, err
 	}
-	engine, err := helpers.NewEngineFromConfigWithOptions(cfg, nil, nil, wiring.Declarations, helpers.EngineOptions{})
+	engine, err := enginecache.Get(cfg, wiring.Declarations)
 	if err != nil {
 		return nil, fmt.Errorf("creating template engine for reconciliation: %w", err)
 	}
