@@ -56,15 +56,15 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 
 | Component       | Pinned version                          |
 | --------------- | --------------------------------------- |
-| Hub               | `v0.13.1-rc.11`                     |
-| `api-gateway`    | `v0.1.1`      |
+| Hub               | `v0.13.1`                     |
+| `api-gateway`    | `v0.1.2`      |
 | `coraza`          | `v0.12.0-rc.9`           |
-| `external-auth`   | `v0.6.1`    |
-| `fingerprinting`  | `v0.3.1`   |
-| `maxmind`         | `v0.5.1`          |
-| `mirror`          | `v0.6.1`           |
-| `rate-limit`      | `v0.6.1`       |
-| `sso-auth`        | `v0.4.2`         |
+| `external-auth`   | `v0.6.2`    |
+| `fingerprinting`  | `v0.3.2`   |
+| `maxmind`         | `v0.5.2`          |
+| `mirror`          | `v0.6.2`           |
+| `rate-limit`      | `v0.6.2`       |
+| `sso-auth`        | `v0.4.3`         |
 
 Plugin `.so` files target glibc `2.36` (Debian bookworm).
 
