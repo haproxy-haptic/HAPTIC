@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The bundled SPOA hub is the v0.13.1 release instead of a release candidate, and the bundled plugins other than Coraza are new patch releases built with Rust 1.100: api-gateway v0.1.2, external-auth v0.6.2, fingerprinting v0.3.2, maxmind v0.5.2, mirror v0.6.2, rate-limit v0.6.2 and sso-auth v0.4.3. The mirror plugin's HTTPS client uses the aws-lc-rs crypto provider instead of ring.
 - Admission, HTTP-store promotion and input selection run `haproxy -c` and the rendered-output validators at the same time, so validation takes the longer of the two instead of their sum. A configuration both refuse still reports HAProxy's error ([#822](https://github.com/haproxy-haptic/HAPTIC/issues/822)).
 - Templates compile each `regexp()` pattern and each `regex_search` pattern with a counted repeat such as `{0,62}` once per engine instead of on every call. The `regex_search` cache bounds the total size of the programs it keeps rather than each one ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - Admission reuses HAProxy's strict-DNS verdict on an identical configuration for `controller.config.controller.admissionVerdictMaxAge` (default `30s`, `0` checks every admission), so repeated server-side dry runs of an unchanged object no longer each run `haproxy -c`. Reused checks count in `haptic_haproxy_checks_reused_total{validator="admission"}` ([#810](https://github.com/haproxy-haptic/HAPTIC/issues/810)).
@@ -82,6 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The bundled SPOA hub and its api-gateway and sso-auth plugins use serde_json 1.0.157, which fixes RUSTSEC-2026-0649.
 - Validation output (`haptic validate`, the startup load gate, and admission errors) no longer shows secret-file or SSL certificate content: the determinism check names a differing file without diffing it, and failed `secret:` and `cert:` assertions show no preview ([#675](https://github.com/haproxy-haptic/HAPTIC/issues/675)).
 - Templates can register key material HAProxy reads with `fileRegistry.Register("sensitive-file", …)`. HAPTIC publishes it as a Kubernetes Secret, writes it to `ssl/`, and keeps it out of `HAProxyCfg`, `currentFiles`, and CLI output; templates read it back through `currentSensitiveFiles` ([#674](https://github.com/haproxy-haptic/HAPTIC/issues/674)).
 - `haptic validate --dump-rendered` and `--snapshot-dir` list SSL certificates, secret files, and sensitive maps by name only; they no longer print certificate private keys or other secret content ([#689](https://github.com/haproxy-haptic/HAPTIC/issues/689)).
