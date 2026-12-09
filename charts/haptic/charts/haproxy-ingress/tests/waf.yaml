@@ -2,7 +2,7 @@
 # /waf + /waf-mode dispatch, error paths, nginx-modsec coexistence. The
 # trailing ssl-passthrough-named-port test lives here (file tail).
 _fx:
-  extracontextCoraza: &extracontextCoraza
+  extracontextWaf: &extracontextWaf
     waf:
       ingressPermissions: {allowCustomRules: true, allowEnforcementOverride: true}
     spoaHub:
@@ -17,15 +17,15 @@ _fx:
         poolMaxConn: 100
         poolPurgeDelay: 30s
       plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages: ["check-request"]
           timeoutMs: 15
           dependsOn: []
           directives: |
             SecRuleEngine On
           params: ""
-  extracontextCoraza2: &extracontextCoraza2
+  extracontextWaf2: &extracontextWaf2
     waf:
       ingressPermissions: {allowCustomRules: true, allowEnforcementOverride: true}
     spoaHub:
@@ -40,8 +40,8 @@ _fx:
         poolMaxConn: 100
         poolPurgeDelay: 30s
       plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages: ["check-request"]
           timeoutMs: 15
           dependsOn: []
@@ -62,7 +62,7 @@ validationTests:
     # Needs the spoa-hub library loaded (the dispatch wiring lives there).
     _helm_skip_test: '{{ include "haptic.spoaHub.disabled" . }}'
     description: "Single Ingress with haproxy-ingress.github.io/waf: \"modsecurity\" and no /waf-mode populates haproxy-ingress-waf.map with mode \"deny\", activates Coraza for that route, dispatches it, and fails closed unless the plugin explicitly returns allow."
-    extraContext: *extracontextCoraza
+    extraContext: *extracontextWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -87,21 +87,21 @@ validationTests:
       - {type: not_contains, target: file:spoa-hub-config.toml, pattern: "default_waf"}
       - type: contains
         target: haproxy.cfg
-        pattern: "http-request set-var\\(txn.coraza_mode\\).*haproxy-ingress-waf\\.map"
+        pattern: "http-request set-var\\(txn.waf_mode\\).*haproxy-ingress-waf\\.map"
       - type: contains
         target: haproxy.cfg
-        pattern: "set-var\\(txn.coraza_active\\) bool\\(true\\) if \\{ var\\(txn.coraza_app\\) -m found \\} \\|\\| \\{ var\\(txn.coraza_mode\\) -m found \\}"
+        pattern: "set-var\\(txn.waf_active\\) bool\\(true\\) if \\{ var\\(txn.waf_app\\) -m found \\} \\|\\| \\{ var\\(txn.waf_mode\\) -m found \\}"
       - type: contains
         target: haproxy.cfg
-        pattern: "send-spoe-group spoa-hub-check-request check-request-group if \\{ var\\(txn.coraza_active\\) -m bool \\}"
+        pattern: "send-spoe-group spoa-hub-check-request check-request-group if \\{ var\\(txn.waf_active\\) -m bool \\}"
       - type: contains
         target: haproxy.cfg
-        pattern: "deny deny_status 403 if \\{ var\\(txn.coraza_active\\) -m bool \\} \\{ var\\(txn.hub.coraza.action\\) -m found \\} !\\{ var\\(txn.hub.coraza.action\\) -m str allow \\}"
+        pattern: "deny deny_status 403 if \\{ var\\(txn.waf_active\\) -m bool \\} \\{ var\\(txn.hub.waf.action\\) -m found \\} !\\{ var\\(txn.hub.waf.action\\) -m str allow \\}"
 
   test-haproxy-ingress-waf-detect-mode:
     _helm_skip_test: '{{ include "haptic.spoaHub.disabled" . }}'
     description: "Ingress with haproxy-ingress.github.io/waf: \"modsecurity\" and /waf-mode: \"detect\" populates the map with \"detect\" and sends detect-only=true to Coraza. Coraza still evaluates the rules but coerces completed rule decisions to allow; infrastructure failures remain fail closed."
-    extraContext: *extracontextCoraza
+    extraContext: *extracontextWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -126,11 +126,11 @@ validationTests:
       - {type: contains, target: map:haproxy-ingress-waf.map, pattern: "default/hi-shadow detect"}
       - type: contains
         target: haproxy.cfg
-        pattern: "set-var\\(txn.coraza_detect_only\\) bool\\(true\\) if \\{ var\\(txn.coraza_active\\) -m bool \\} \\{ var\\(txn.coraza_mode\\) -m str detect \\}"
+        pattern: "set-var\\(txn.waf_detect_only\\) bool\\(true\\) if \\{ var\\(txn.waf_active\\) -m bool \\} \\{ var\\(txn.waf_mode\\) -m str detect \\}"
 
   test-haproxy-ingress-waf-invalid-value-rejected:
-    description: "Ingress with /waf set to anything other than \"modsecurity\" must fail-loud at render time. Only \"modsecurity\" is supported by the bundled coraza plugin; silent ignore would hide an operator typo."
-    extraContext: *extracontextCoraza2
+    description: "Ingress with /waf set to anything other than \"modsecurity\" must fail-loud at render time. Only \"modsecurity\" is supported by the bundled waf plugin; silent ignore would hide an operator typo."
+    extraContext: *extracontextWaf2
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -153,7 +153,7 @@ validationTests:
 
   test-haproxy-ingress-waf-mode-invalid-value-rejected:
     description: "/waf-mode set to anything other than \"deny\" or \"detect\" must fail-loud. Quietly defaulting to \"deny\" would mask a typo (\"detec\" / \"detct\" → silent enforcement when the operator intended shadow mode)."
-    extraContext: *extracontextCoraza2
+    extraContext: *extracontextWaf2
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -177,7 +177,7 @@ validationTests:
 
   test-haproxy-ingress-waf-mode-without-waf-rejected:
     description: "/waf-mode set without /waf is an operator error (no-op upstream) and must fail-loud. Silently ignoring would let an operator who meant to enable WAF in detect mode silently run with no WAF at all."
-    extraContext: *extracontextCoraza2
+    extraContext: *extracontextWaf2
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -201,7 +201,7 @@ validationTests:
   test-haproxy-ingress-waf-host-less-accepted:
     _helm_skip_test: '{{ include "haptic.spoaHub.disabled" . }}'
     description: "Ingress with /waf set AND a rule without a host must render successfully — the WAF map is now keyed by <ns>/<name>, so the host dimension is irrelevant. The previous fail-loud guard is obsolete."
-    extraContext: *extracontextCoraza2
+    extraContext: *extracontextWaf2
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -222,10 +222,10 @@ validationTests:
     # Skip when spoa-hub OR nginx-ingress is disabled: this test exercises the
     # coexistence of haproxy-ingress.github.io/waf with
     # nginx.ingress.kubernetes.io/modsecurity-snippet, the latter scanned only
-    # by nginx-ingress's util-nginx-ingress-coraza-scan.
+    # by nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
     description: "When BOTH nginx.ingress.kubernetes.io/modsecurity-snippet and haproxy-ingress.github.io/waf are present in the cluster, nginx's \"global rules + always dispatch\" wins for dispatch (the send-spoe-group..."
-    extraContext: *extracontextCoraza
+    extraContext: *extracontextWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -270,13 +270,13 @@ validationTests:
         pattern: "# nginx-ingress modsecurity-snippet from default/nginx-modsec"
       - type: not_contains
         target: haproxy.cfg
-        pattern: "send-spoe-group spoa-hub-check-request check-request-group if \\{ var\\(txn.coraza_mode\\) -m found \\}"
+        pattern: "send-spoe-group spoa-hub-check-request check-request-group if \\{ var\\(txn.waf_mode\\) -m found \\}"
       - type: contains
         target: haproxy.cfg
-        pattern: "set-var\\(txn.coraza_detect_only\\) bool\\(true\\) if \\{ var\\(txn.coraza_active\\) -m bool \\} \\{ var\\(txn.coraza_mode\\) -m str detect \\}"
+        pattern: "set-var\\(txn.waf_detect_only\\) bool\\(true\\) if \\{ var\\(txn.waf_active\\) -m bool \\} \\{ var\\(txn.waf_mode\\) -m str detect \\}"
 
-  test-haproxy-ingress-waf-without-coraza-fails:
-    description: Ingress with haproxy-ingress.github.io/waf set while the spoaHub coraza plugin is NOT enabled fails the render with an explicit diagnostic.
+  test-haproxy-ingress-waf-without-waf-fails:
+    description: Ingress with haproxy-ingress.github.io/waf set while the spoaHub waf plugin is NOT enabled fails the render with an explicit diagnostic.
     extraContext:
       spoaHub:
         enabled: true
@@ -311,7 +311,7 @@ validationTests:
     assertions:
       - type: contains
         target: rendering_error
-        pattern: "default/orphan-waf sets annotation 'haproxy-ingress\\.github\\.io/waf' but the spoaHub coraza plugin is not enabled"
+        pattern: "default/orphan-waf sets annotation 'haproxy-ingress\\.github\\.io/waf' but the spoaHub waf plugin is not enabled"
 
   test-haproxy-ingress-ssl-passthrough-named-port:
     description: haproxy-ingress.github.io/ssl-passthrough annotation must resolve a backend referenced by port.name to the correct numeric pod port

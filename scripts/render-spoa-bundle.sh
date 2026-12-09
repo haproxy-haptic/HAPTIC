@@ -36,13 +36,13 @@ ${BEGIN_MARK}
 | --------------- | --------------------------------------- |
 | Hub               | \`${SPOA_HUB_VERSION}\`                     |
 | \`api-gateway\`    | \`${SPOA_PLUGIN_API_GATEWAY_VERSION}\`      |
-| \`coraza\`          | \`${SPOA_PLUGIN_CORAZA_VERSION}\`           |
 | \`external-auth\`   | \`${SPOA_PLUGIN_EXTERNAL_AUTH_VERSION}\`    |
 | \`fingerprinting\`  | \`${SPOA_PLUGIN_FINGERPRINTING_VERSION}\`   |
 | \`maxmind\`         | \`${SPOA_PLUGIN_MAXMIND_VERSION}\`          |
 | \`mirror\`          | \`${SPOA_PLUGIN_MIRROR_VERSION}\`           |
 | \`rate-limit\`      | \`${SPOA_PLUGIN_RATE_LIMIT_VERSION}\`       |
 | \`sso-auth\`        | \`${SPOA_PLUGIN_SSO_AUTH_VERSION}\`         |
+| \`waf\`             | \`${SPOA_PLUGIN_WAF_VERSION}\`              |
 
 Plugin \`.so\` files target glibc \`${SPOA_PLUGIN_GLIBC_VERSION}\` (Debian bookworm).
 

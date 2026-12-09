@@ -199,12 +199,13 @@ spoaHub:
   monitoring: null  # @schema anyOf: [{}]; description: Moved to haproxy.monitoring.
   plugins:
     otel: null  # @schema anyOf: [{}]; description: Removed, the bundled hub image no longer ships the otel plugin.
+    coraza: null  # @schema anyOf: [{}]; description: Renamed to spoaHub.plugins.waf.
     api-gateway:
       maxConcurrency: 0  # @schema type: [integer, string]
       maxQueue: 0  # @schema type: [integer, string]
       queueTimeoutMs: 0  # @schema type: [integer, string]
       adaptiveConcurrency: true
-    coraza:
+    waf:
       maxConcurrency: 0  # @schema type: [integer, string]
       maxQueue: 0  # @schema type: [integer, string]
       queueTimeoutMs: 0  # @schema type: [integer, string]

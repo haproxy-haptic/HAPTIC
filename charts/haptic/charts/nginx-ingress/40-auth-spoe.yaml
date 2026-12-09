@@ -1,6 +1,6 @@
 # nginx-ingress library — auth, external-auth (SPOE), and WAF.
 # auth-* SPOE map contributions + pass-headers, the basic-auth backend
-# directive, the auth userlists (global-top), and the Coraza scan + coraza
+# directive, the auth userlists (global-top), and the Coraza scan + waf
 # map contributions. Consumes the spoa-hub library SPOE extension points.
 templateSnippets:
   # External-auth (auth-url) map contribution. The spoa-hub library
@@ -526,28 +526,28 @@ templateSnippets:
 
   # Coraza WAF: scan Ingresses for nginx.ingress.kubernetes.io/modsecurity-snippet
   # and nginx.ingress.kubernetes.io/enable-modsecurity annotations, populate
-  # gf["sphCorazaApps"] and gf["sphCorazaDisabledKeys"] for the spoa-hub library
+  # gf["sphWafApps"] and gf["sphWafDisabledKeys"] for the spoa-hub library
   # to consume. The scan + validation lives here (not in spoa-hub.yaml) per
   # RULE #1: spoa-hub.yaml must stay agnostic about Ingress / HTTPRoute / etc.
   # — annotations specific to nginx-ingress belong with the rest of the
   # nginx-ingress annotation surface.
   #
-  # Consumers re-fetch through `render "util-nginx-ingress-coraza-scan"`:
-  #   - spoa-hub.yaml's spoa-hub-config-content reads gf["sphCorazaApps"]
+  # Consumers re-fetch through `render "util-nginx-ingress-waf-scan"`:
+  #   - spoa-hub.yaml's spoa-hub-config-content reads gf["sphWafApps"]
   #     to emit per-app `[plugins.params.applications."<ns>/<name>"]` blocks.
-  #   - map-coraza-app-500-nginx-ingress emits coraza-app.map entries.
-  #   - map-coraza-disabled-500-nginx-ingress emits coraza-disabled.map entries.
+  #   - map-waf-app-500-nginx-ingress emits waf-app.map entries.
+  #   - map-waf-disabled-500-nginx-ingress emits waf-disabled.map entries.
   #
   # Documentation: https://kubernetes.github.io/ingress-nginx/user-guide/nginx-configuration/annotations/#modsecurity
   #
   # Annotations:
   #   nginx.ingress.kubernetes.io/modsecurity-snippet: <SecRule body>
   #     → per-Ingress WAF instance, bound to the Ingress's <ns>/<name>
-  #       via coraza-app.map. Rules don't bleed into other Ingresses'
+  #       via waf-app.map. Rules don't bleed into other Ingresses'
   #       traffic.
   #   nginx.ingress.kubernetes.io/enable-modsecurity: "false"
-  #     → entry in coraza-disabled.map; the resource_key is excluded from the
-  #       unconditional default-on dispatch in frontend-spoe-filters-050-coraza.
+  #     → entry in waf-disabled.map; the resource_key is excluded from the
+  #       unconditional default-on dispatch in frontend-spoe-filters-050-waf.
   #   nginx.ingress.kubernetes.io/enable-modsecurity: "true"
   #     → under opt-in dispatch, entry in haproxy-ingress-waf.map (detect).
   #
@@ -564,7 +564,7 @@ templateSnippets:
   #   with 503 (frontend-filters-114 below) plus a Warning Event, so one
   #   already-present bad Ingress can never wedge unrelated admissions or
   #   config updates. Still fail() (all modes): annotations present without
-  #   the coraza plugin enabled in spoaHub.plugins — the 503 fail-closed
+  #   the waf plugin enabled in spoaHub.plugins — the 503 fail-closed
   #   machinery itself needs the plugin, and silent ignore would hide a real
   #   misconfiguration where nothing enforces the declared WAF intent.
   nginx-ingress-waf-publications:
@@ -598,25 +598,25 @@ templateSnippets:
         }) -}}
       {%- end -%}
 
-  util-nginx-ingress-coraza-scan:
+  util-nginx-ingress-waf-scan:
     template: |-
       {%- import "util-waf-governance" for WafGovernance -%}
       {%- var _, _ = shared.ComputeIfAbsent("nginxWafIngressPublications", func() any {
         return render "nginx-ingress-waf-publications"
       }) -%}
       {%%
-        var _, _ = shared.ComputeIfAbsent("sphCorazaScanNginx", func() any {
+        var _, _ = shared.ComputeIfAbsent("sphWafScanNginx", func() any {
           var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} })
           var gf = shared.Get("globalFeatures").(map[string]any)
 
-          // Determine whether the coraza plugin is enabled (used by the
+          // Determine whether the waf plugin is enabled (used by the
           // post-scan annotation-without-plugin validation).
           var plugins = extraContext | dig("spoaHub", "plugins") | fallback([]any{}) | toSlice()
-          var corazaEnabled = false
+          var wafEnabled = false
           for _, p := range plugins {
             var pName = p.(map[string]any)["name"].(string)
-            if pName == "coraza" {
-              corazaEnabled = true
+            if pName == "waf" {
+              wafEnabled = true
             }
           }
           var gov = map[string]any{}
@@ -672,7 +672,7 @@ templateSnippets:
               if !hapticAllowCustomRules {
                 rejectIngress("WafPermissionDenied", "Ingress " + key + " sets 'nginx.ingress.kubernetes.io/modsecurity-snippet', but the HAPTIC administrator disabled Ingress-authored custom WAF rules with extraContext.waf.ingressPermissions.allowCustomRules=false.")
               } else if strings_contains(snippet, "\"\"\"") {
-                rejectIngress("WafAnnotationInvalid", "Ingress " + key + " annotation 'nginx.ingress.kubernetes.io/modsecurity-snippet' contains a TOML triple-quote delimiter (\"\"\"); this would break the rendered coraza directives multi-line string and is rejected. Remove the triple-quote sequence from the SecRule(s).")
+                rejectIngress("WafAnnotationInvalid", "Ingress " + key + " annotation 'nginx.ingress.kubernetes.io/modsecurity-snippet' contains a TOML triple-quote delimiter (\"\"\"); this would break the rendered waf directives multi-line string and is rejected. Remove the triple-quote sequence from the SecRule(s).")
               } else if len(snippet) > maxCustomRuleBytesPerIngress {
                 rejectIngress("WafAnnotationInvalid", "Ingress " + key + " annotation 'nginx.ingress.kubernetes.io/modsecurity-snippet' is " + tostring(len(snippet)) + " bytes; the configured per-Ingress custom-rule limit is " + tostring(maxCustomRuleBytesPerIngress) + ".")
               } else if byKey[key] == nil && len(byKey) >= maxCustomRuleIngresses {
@@ -681,8 +681,8 @@ templateSnippets:
               if rejectedKeys[key] {
                 continue
               }
-              // coraza-app.map is keyed by <ns>/<name> (resource id), not
-              // by <host><path> — see frontend-spoe-filters-050-coraza
+              // waf-app.map is keyed by <ns>/<name> (resource id), not
+              // by <host><path> — see frontend-spoe-filters-050-waf
               // and base.yaml's resource_key derivation. Host-less rules
               // are fine because the routing chain still produces a
               // resource_key whatever path/host pattern matched.
@@ -723,8 +723,8 @@ templateSnippets:
             }
           }
 
-          if anyAnnotation && !corazaEnabled {
-            fail("Ingress " + firstAnnotationKey + " sets annotation '" + firstAnnotationName + "' but the spoaHub coraza plugin is not enabled, so its traffic can't be inspected. Enable spoaHub.plugins.coraza and leave spoaHub.enabled unset or true, or remove the annotation.")
+          if anyAnnotation && !wafEnabled {
+            fail("Ingress " + firstAnnotationKey + " sets annotation '" + firstAnnotationName + "' but the spoaHub waf plugin is not enabled, so its traffic can't be inspected. Enable spoaHub.plugins.waf and leave spoaHub.enabled unset or true, or remove the annotation.")
           }
 
           // Reduce the map back to a deterministic-order slice so the
@@ -740,8 +740,8 @@ templateSnippets:
             if rejectedKeys[k] { continue }
             modsecApps = append(modsecApps, byKey[k])
           }
-          gf["sphCorazaApps"] = modsecApps
-          gf["sphCorazaDisabledKeys"] = disabledKeys
+          gf["sphWafApps"] = modsecApps
+          gf["sphWafDisabledKeys"] = disabledKeys
           var enabled = []any{}
           for _, k := range keys(enabledKeys) {
             if !rejectedKeys[k] { enabled = append(enabled, k) }
@@ -753,10 +753,10 @@ templateSnippets:
         })
       %%}
 
-  # coraza-app.map population. Walks the cached util-nginx-ingress-coraza-scan
+  # waf-app.map population. Walks the cached util-nginx-ingress-waf-scan
   # output and emits one `<ns>/<name> <ns>/<name>` identity row per Ingress
   # carrying the modsecurity-snippet annotation. The map is consumed via
-  # `var(txn.resource_key),map(...)` (see frontend-spoe-filters-050-coraza in
+  # `var(txn.resource_key),map(...)` (see frontend-spoe-filters-050-waf in
   # spoa-hub.yaml), so the value sent to the SPOE plugin is the resource id
   # itself.
   # Fail-closed guard for routes whose nginx-ingress WAF annotations were
@@ -769,7 +769,7 @@ templateSnippets:
   # library's frontend-filters-113 emission in the render_glob.
   frontend-filters-114-nginx-ingress-waf-fail-closed:
     template: |-
-      {%- var _ = render "util-nginx-ingress-coraza-scan" -%}
+      {%- var _ = render "util-nginx-ingress-waf-scan" -%}
       {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
       {%- for _, entry := range (gf | dig("sphNginxBrokenRoutes") | fallback([]any{}) | toSlice()) -%}
@@ -779,12 +779,12 @@ templateSnippets:
       http-request deny deny_status 503 if { var(txn.resource_key) -m str {{ e["resourceID"].(string) }} }
       {%- end -%}
 
-  map-coraza-app-500-nginx-ingress:
+  map-waf-app-500-nginx-ingress:
     template: |-
-      {%- var _ = render "util-nginx-ingress-coraza-scan" -%}
+      {%- var _ = render "util-nginx-ingress-waf-scan" -%}
       {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- var modsecApps = gf | dig("sphCorazaApps") | fallback([]any{}) | toSlice() -%}
+      {%- var modsecApps = gf | dig("sphWafApps") | fallback([]any{}) | toSlice() -%}
       {%- for _, app := range modsecApps -%}
         {%- var a = app.(map[string]any) -%}
         {%- var aNs = a | dig_string("", "ns") -%}
@@ -799,7 +799,7 @@ templateSnippets:
   # Default-on already dispatches every route.
   map-haproxy-ingress-waf-500-nginx-ingress:
     template: |-
-      {%- var _ = render "util-nginx-ingress-coraza-scan" -%}
+      {%- var _ = render "util-nginx-ingress-waf-scan" -%}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
       {%- if gf["sphNginxDispatchMode"] == "opt-in" -%}
         {%- for _, key := range gf["sphNginxEnabledKeys"].([]any) -%}
@@ -807,19 +807,19 @@ templateSnippets:
         {%- end -%}
       {%- end -%}
 
-  # coraza-disabled.map population: one `<ns>/<name> 1` row per Ingress
+  # waf-disabled.map population: one `<ns>/<name> 1` row per Ingress
   # carrying `nginx.ingress.kubernetes.io/enable-modsecurity: "false"`.
   # Consumed under default-on dispatch (extraContext.waf.dispatch.mode == "default-on")
   # to skip the SPOE roundtrip for resources that opt out. Keyed by
   # `<ns>/<name>` (resource id) — the host dimension is not part of the
   # key, so host-less Ingress rules are fine (the routing chain still
   # resolves them to a resource_key).
-  map-coraza-disabled-500-nginx-ingress:
+  map-waf-disabled-500-nginx-ingress:
     template: |-
-      {%- var _ = render "util-nginx-ingress-coraza-scan" -%}
+      {%- var _ = render "util-nginx-ingress-waf-scan" -%}
       {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- var disabledKeys = gf | dig("sphCorazaDisabledKeys") | fallback([]any{}) | toSlice() -%}
+      {%- var disabledKeys = gf | dig("sphWafDisabledKeys") | fallback([]any{}) | toSlice() -%}
       {%- for _, key := range disabledKeys -%}
       {{ "\n" }}{{ key.(string) }} 1
       {%- end -%}

@@ -1,13 +1,13 @@
 # SPOA hub library — CRS source, batch 25.
 #
-# Replaces the ruleset compiled into the coraza plugin with one fetched over
+# Replaces the ruleset compiled into the waf plugin with one fetched over
 # HTTP, so a CRS release can be adopted without rebuilding the plugin image.
 # Off unless extraContext.waf.crs.url is set; the embedded CRS stays the
 # default and the floor.
 #
 # Delivery: http.Fetch -> untar_gz -> general files (reloadOnPush: false, so
 # HAProxy is not reloaded for files it never reads) -> the hub's file-watch
-# sees the TOML change and the coraza plugin recompiles its WAF.
+# sees the TOML change and the waf plugin recompiles its WAF.
 #
 # Refresh belongs to the fetcher, not this template: `delay` registers a
 # refresher that issues a conditional GET, and a 304 or an unchanged checksum
@@ -141,7 +141,7 @@ templateSnippets:
         {%- end -%}
       {%- end -%}
 
-  # Rewrites the operator's coraza `directives` to use the fetched ruleset.
+  # Rewrites the operator's waf `directives` to use the fetched ruleset.
   #
   # Substitutes the two embedded-CRS includes rather than replacing the whole
   # block, so everything else the operator set — @coraza.conf-recommended,
@@ -167,7 +167,7 @@ templateSnippets:
             var hadSetup = out contains "Include @crs-setup.conf.example"
             var hadRules = out contains "Include @owasp_crs/*.conf"
             if !hadSetup && !hadRules {
-              fail("extraContext.waf.crs.url is set but spoaHub.plugins.coraza.directives no longer includes the embedded CRS (@crs-setup.conf.example / @owasp_crs/*.conf), so HAPTIC cannot tell where to substitute the fetched ruleset. Restore those includes, or clear waf.crs.url and Include the ruleset yourself.")
+              fail("extraContext.waf.crs.url is set but spoaHub.plugins.waf.directives no longer includes the embedded CRS (@crs-setup.conf.example / @owasp_crs/*.conf), so HAPTIC cannot tell where to substitute the fetched ruleset. Restore those includes, or clear waf.crs.url and Include the ruleset yourself.")
             }
             if hadSetup {
               // A legacy deployment or rule-only archive has no saved setup.

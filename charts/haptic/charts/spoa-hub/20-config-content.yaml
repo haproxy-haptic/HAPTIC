@@ -9,12 +9,12 @@
 #   - spoe-message-mirror-body
 
 templateSnippets:
-  # The coraza plugin compiles one WAF per distinct effective rule set: the
+  # The waf plugin compiles one WAF per distinct effective rule set: the
   # lines its SecLang parser evaluates (no blank or `#` lines, trimmed) plus the
   # body limit. Sizing: docs/site/docs/operations/waf-policies.md#size-the-hub-memory.
-  util-coraza-rule-sets:
+  util-waf-rule-sets:
     template: |-
-      {%- macro CorazaRuleSetKey(directives string, requestBodyMaxBytes string) string -%}
+      {%- macro WafRuleSetKey(directives string, requestBodyMaxBytes string) string -%}
         {%- for _, line := range split(directives, "\n") -%}
           {%- var effective = trimSpace(line) -%}
           {%- if effective != "" && !hasPrefix(effective, "#") -%}
@@ -25,12 +25,12 @@ templateSnippets:
       {%- end macro -%}
       {#- Non-empty when a request can reach Coraza without an application:
           default-on dispatch, or a WAF mode map key with no app map entry. -#}
-      {%- macro CorazaDefaultWafReachable() string -%}
+      {%- macro DefaultWafReachable() string -%}
         {%- if (extraContext | dig_string("opt-in", "waf", "dispatch", "mode")) == "default-on" -%}
           1
         {%- else -%}
           {%- var routed = map[string]bool{} -%}
-          {%- for _, line := range split(render_glob "map-coraza-app-*", "\n") -%}
+          {%- for _, line := range split(render_glob "map-waf-app-*", "\n") -%}
             {%- var entry = trimSpace(line) -%}
             {%- if entry != "" && !hasPrefix(entry, "#") -%}{%- routed[split(entry, " ")[0]] = true -%}{%- end -%}
           {%- end -%}
@@ -40,14 +40,14 @@ templateSnippets:
           {%- end -%}
         {%- end -%}
       {%- end macro -%}
-      {%- macro CorazaMemoryGuard(ruleSets int, memoryLimitMiB int) -%}
+      {%- macro WafMemoryGuard(ruleSets int, memoryLimitMiB int) -%}
         {#- Fitted to OOM kills under GOGC=300 with a 90% GOMEMLIMIT, where a
             reload holds two generations of every rule set: haptic#698. -#}
         {%%
           var requiredMiB = 64 + 5*ruleSets
           if memoryLimitMiB > 0 && requiredMiB > memoryLimitMiB {
             // Not sprintf: exact-cycle replay rejects it, so every warm render would go cold.
-            fail("The coraza plugin compiles " + tostring(ruleSets) + " distinct WAF rule sets, which need about " + tostring(requiredMiB) + " MiB, above the spoa-hub sidecar's " + tostring(memoryLimitMiB) + " MiB memory limit. The sidecar would be OOM-killed in every HAProxy pod. Raise spoaHub.resources.limits.memory to at least " + tostring(requiredMiB) + "Mi or merge WAF policies that differ only in exclusions.")
+            fail("The waf plugin compiles " + tostring(ruleSets) + " distinct WAF rule sets, which need about " + tostring(requiredMiB) + " MiB, above the spoa-hub sidecar's " + tostring(memoryLimitMiB) + " MiB memory limit. The sidecar would be OOM-killed in every HAProxy pod. Raise spoaHub.resources.limits.memory to at least " + tostring(requiredMiB) + "Mi or merge WAF policies that differ only in exclusions.")
           }
         %%}
       {%- end macro -%}
@@ -75,10 +75,10 @@ templateSnippets:
   # — same plugin_dir, default_timeout_ms, [[listeners]], one [[plugins]]
   # block per enabled plugin, and a [plugins.params] block with the
   # operator's params: blob spliced verbatim. The runtime version differs in
-  # one important place: for coraza, this snippet emits per-app
+  # one important place: for waf, this snippet emits per-app
   # `[plugins.params.applications."<ns>/<name>"]` blocks derived from
-  # `gf["sphCorazaApps"]` (populated by the resource-specific scan in
-  # nginx-ingress.yaml's util-nginx-ingress-coraza-scan), sorted by
+  # `gf["sphWafApps"]` (populated by the resource-specific scan in
+  # nginx-ingress.yaml's util-nginx-ingress-waf-scan), sorted by
   # `<ns>/<name>` for determinism. Each Ingress's WAF rules land in the
   # runtime hub without per-request SPOE shipping. ADR-0007 captures the
   # rationale; the per-resource scan + validation lives in the vendor
@@ -87,7 +87,7 @@ templateSnippets:
   spoa-hub-config-content:
     template: |
       {%- import "util-waf-crs-directives" for CrsDirectives -%}
-      {%- import "util-coraza-rule-sets" for CorazaRuleSetKey, CorazaDefaultWafReachable, CorazaMemoryGuard -%}
+      {%- import "util-waf-rule-sets" for WafRuleSetKey, DefaultWafReachable, WafMemoryGuard -%}
       {%- import "util-maxmind-params" for MaxmindParams -%}
       {%- import "util-haproxy-duration" for HAProxyDurationMs -%}
       {%- import "util-spoa-processing-timeout" for SpoeDefaultProcessingTimeout, SpoeProcessingTimeout -%}
@@ -95,21 +95,21 @@ templateSnippets:
       {%- var plugins = extraContext | dig("spoaHub", "plugins") | fallback([]any{}) | toSlice() -%}
       {%- var socketPath = extraContext | dig_string("/run/spoa/hub.sock", "spoaHub", "haproxy", "socketPath") -%}
 
-      {# Pull the per-app coraza modsec-snippet list out of shared state.
+      {# Pull the per-app waf modsec-snippet list out of shared state.
           Vendor annotation libraries (nginx-ingress.yaml) populate
-          gf["sphCorazaApps"] via render of util-*-coraza-scan; if the
-          library is disabled or no Ingress carries a coraza annotation,
+          gf["sphWafApps"] via render of util-*-waf-scan; if the
+          library is disabled or no Ingress carries a waf annotation,
           the list is absent / empty and no per-app blocks emit. Plugin-
           enabled validation runs in the populating library — silent
           ignore is impossible because the vendor library fail()s at
           render time if its annotations are present without the plugin. #}
-      {{- render_glob "util-*-coraza-scan" -}}
+      {{- render_glob "util-*-waf-scan" -}}
       {{- render_glob "util-*-api-gateway-schemas" -}}
       {{- render_glob "util-*-sso-auth-providers" -}}
       {{- render_glob "util-maxmind-databases" -}}
       {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- var modsecApps = gf | dig("sphCorazaApps") | fallback([]any{}) | toSlice() -%}
+      {%- var modsecApps = gf | dig("sphWafApps") | fallback([]any{}) | toSlice() -%}
       {%- var ssoProviders = gf | dig("ssoAuthProviders") | fallback([]any{}) | toSlice() -%}
       {%- var apiGatewaySchemas = gf | dig("apiGatewaySchemas") | fallback([]any{}) | toSlice() -%}
       {%- var maxmindLookups = gf | dig("maxmindLookups") | fallback([]any{}) | toSlice() -%}
@@ -236,31 +236,31 @@ templateSnippets:
         {%- end %}
 
       [plugins.params]
-        {%- var corazaBase = "" %}
-        {%- var corazaDirectives = "" %}
-        {%- var corazaRuleSets = map[string]bool{} %}
-        {%- if pName == "coraza" %}
+        {%- var wafBase = "" %}
+        {%- var wafDirectives = "" %}
+        {%- var wafRuleSets = map[string]bool{} %}
+        {%- if pName == "waf" %}
           {#- Coraza-specific: emit the BASE directives only — no per-Ingress
               modsec-snippets. Each Ingress with a snippet gets its OWN
               [plugins.params.applications."<ns>/<name>"] block below, so
               its rules are scoped to that Ingress's traffic via
-              coraza-app.map. Operators upgrading from the pre-multitenant
+              waf-app.map. Operators upgrading from the pre-multitenant
               chart who relied on rule bleed (one Ingress's SecRule firing
               on another Ingress's traffic) must move the shared rules
-              into the chart-level `spoaHub.plugins.coraza.directives`
+              into the chart-level `spoaHub.plugins.waf.directives`
               values key. -#}
-          {%- corazaBase = p | dig_string("", "directives") %}
+          {%- wafBase = p | dig_string("", "directives") %}
           {#- Substitutes the embedded-CRS includes when extraContext.waf.crs.url
               is set; returns the directives unchanged otherwise. -#}
-          {%- corazaDirectives = CrsDirectives(corazaBase) %}
-          {%- var corazaDefaultWaf = CorazaDefaultWafReachable() != "" %}
-          {%- if corazaDefaultWaf %}
-            {%- corazaRuleSets[CorazaRuleSetKey(corazaDirectives, "")] = true %}
+          {%- wafDirectives = CrsDirectives(wafBase) %}
+          {%- var wafDefaultWaf = DefaultWafReachable() != "" %}
+          {%- if wafDefaultWaf %}
+            {%- wafRuleSets[WafRuleSetKey(wafDirectives, "")] = true %}
           {%- end %}
       directives = """
-      {{ corazaDirectives | trimSpace() }}
+      {{ wafDirectives | trimSpace() }}
       """
-          {%- if !corazaDefaultWaf %}
+          {%- if !wafDefaultWaf %}
       default_waf = false
           {%- end %}
         {%- end %}
@@ -270,7 +270,7 @@ templateSnippets:
         {%- if pName == "maxmind" %}
           {{- MaxmindParams(toint(hub | dig("memoryLimitMiB") | fallback(0))) }}
         {%- end %}
-        {%- if pName == "coraza" && len(modsecApps) > 0 %}
+        {%- if pName == "waf" && len(modsecApps) > 0 %}
           {#- Per-app WAF instances. Vendor scans use ns/name app identities;
               HAPTIC's reusable policies provide an explicit appName so many
               routes can share one compiled WAF generation. Every app receives
@@ -297,15 +297,15 @@ templateSnippets:
           anchor; the policy registration validated the anchor exists
           whenever setupDirectives is non-empty. Generic passthrough of an
           app-map field — no resource knowledge here (RULE #1). -#}
-            {%- var appBase = corazaDirectives | trimSpace() %}
+            {%- var appBase = wafDirectives | trimSpace() %}
             {%- var setupDirectives = a | dig_string("", "setupDirectives") %}
             {%- if setupDirectives != "" %}
-              {%- var parts = split(corazaBase, "Include @owasp_crs") %}
+              {%- var parts = split(wafBase, "Include @owasp_crs") %}
               {%- if len(parts) > 1 %}
                 {%- appBase = CrsDirectives(parts[0] + trimSpace(setupDirectives) + "\nInclude @owasp_crs" + join(parts[1:], "Include @owasp_crs")) | trimSpace() %}
               {%- end %}
             {%- end %}
-            {%- corazaRuleSets[CorazaRuleSetKey(appBase + "\n" + a["snippet"].(string), requestBodyMaxBytes)] = true %}
+            {%- wafRuleSets[WafRuleSetKey(appBase + "\n" + a["snippet"].(string), requestBodyMaxBytes)] = true %}
 
       [plugins.params.applications."{{ appName }}"]
             {%- if requestBodyMaxBytes != "" %}
@@ -320,8 +320,8 @@ templateSnippets:
       """
           {%- end %}
         {%- end %}
-        {%- if pName == "coraza" %}
-          {{- CorazaMemoryGuard(len(corazaRuleSets), toint(hub | dig("memoryLimitMiB") | fallback(0))) }}
+        {%- if pName == "waf" %}
+          {{- WafMemoryGuard(len(wafRuleSets), toint(hub | dig("memoryLimitMiB") | fallback(0))) }}
         {%- end %}
         {%- if pName == "sso_auth" %}
           {#- Each entry: id, version (changes with its secrets, so the hub
@@ -550,7 +550,7 @@ templateSnippets:
   # It compares wall clocks, which holds because the hub is a sidecar.
   #
   # Canonical spoe-message check-request body. Args follow the
-  # haproxy-spoa-hub-plugin-coraza message contract (plugin.rs:266-307):
+  # haproxy-spoa-hub-plugin-waf message contract (plugin.rs:266-307):
   #
   #   - src-ip / src-port / dst-ip / dst-port — connection metadata for
   #     phase-1 connection rules and IP-based SecRules.
@@ -558,9 +558,9 @@ templateSnippets:
   #     for phase-1 URI rules. Coraza canonicalizes path before
   #     SecRule evaluation; query is appended to the URI internally.
   #   - headers — the full request header block in HTTP wire format
-  #     (`Name: Value\r\n`). The coraza plugin's parser expects this
+  #     (`Name: Value\r\n`). The waf plugin's parser expects this
   #     text shape (see `parse_haproxy_headers` in
-  #     haproxy-spoa-hub-plugin-coraza/src/plugin.rs); HAProxy emits
+  #     haproxy-spoa-hub-plugin-waf/src/plugin.rs); HAProxy emits
   #     it via `req.hdrs`. **Not** `req.hdrs_bin` — that returns
   #     varint-encoded SPOE-wire bytes which the plugin would split
   #     wrong, leaving header-targeted SecRules
@@ -577,15 +577,15 @@ templateSnippets:
   # Multi-tenant operators can add an `app=<expr>` to the args= line
   # via a chart user-override snippet to route per-tenant rule sets.
   #
-  # The plugin writes back txn.hub.coraza.{action,status,rule_id,
+  # The plugin writes back txn.hub.waf.{action,status,rule_id,
   # anomaly_score,rules_hit,data}; the dispatcher in
-  # frontend-spoe-filters-050-coraza denies on
+  # frontend-spoe-filters-050-waf denies on
   # rule_id >= 1 AND action == "deny".
   #
-  # `app=var(txn.coraza_app)` carries the per-Ingress WAF identifier
-  # that the chart's `coraza-app.map` lookup populates from the
-  # request's policy_id. The coraza plugin reads this in `process()`
-  # (haproxy-spoa-hub-plugin-coraza/src/plugin.rs:370) and routes the
+  # `app=var(txn.waf_app)` carries the per-Ingress WAF identifier
+  # that the chart's `waf-app.map` lookup populates from the
+  # request's policy_id. The waf plugin reads this in `process()`
+  # (haproxy-spoa-hub-plugin-waf/src/plugin.rs:370) and routes the
   # request to that app's WAF instance — the per-Ingress
   # [plugins.params.applications."<ns>/<name>"] block. When unset, the
   # plugin falls through to the default WAF (chart-default base
@@ -594,7 +594,7 @@ templateSnippets:
   spoe-message-check-request-body:
     template: |-
       spoe-message check-request
-          args src-ip=src src-port=src_port dst-ip=dst dst-port=dst_port method=method path=path query=query version=req.ver headers=req.hdrs body=req.body body-mode=var(txn.coraza_body_mode) body-complete=var(txn.coraza_body_complete) detect-only=var(txn.coraza_detect_only) app=var(txn.coraza_app) req_id=unique-id hub.started_us=date(0,us)
+          args src-ip=src src-port=src_port dst-ip=dst dst-port=dst_port method=method path=path query=query version=req.ver headers=req.hdrs body=req.body body-mode=var(txn.waf_body_mode) body-complete=var(txn.waf_body_complete) detect-only=var(txn.waf_detect_only) app=var(txn.waf_app) req_id=unique-id hub.started_us=date(0,us)
 
   # Canonical spoe-message check-ratelimit body. Rendered by name from
   # spoe-conf-content's per-message dispatch when "check-ratelimit" is in the

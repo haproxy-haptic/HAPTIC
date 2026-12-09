@@ -1,6 +1,6 @@
 # haproxy-ingress library — auth, external-auth (SPOE), and WAF.
 # Basic-auth userlist + backend directive, the auth-*/waf SPOE map
-# contributions, pass/fail header wiring, and the coraza /waf map. Consumes
+# contributions, pass/fail header wiring, and the waf /waf map. Consumes
 # the spoa-hub library SPOE extension points.
 templateSnippets:
   # ============================================================================
@@ -702,9 +702,9 @@ templateSnippets:
   # The map's *value* is the resolved enforcement mode (`deny` or
   # `detect`) read from `haproxy-ingress.github.io/waf-mode` (default
   # `deny`); this lets a single map drive both the dispatch gate
-  # (`if { var(txn.coraza_mode) -m found }`) and the deny-skip in detect
-  # mode (`!{ var(txn.coraza_mode) -m str detect }`) — see
-  # `frontend-spoe-filters-050-coraza` in spoa-hub.yaml.
+  # (`if { var(txn.waf_mode) -m found }`) and the deny-skip in detect
+  # mode (`!{ var(txn.waf_mode) -m str detect }`) — see
+  # `frontend-spoe-filters-050-waf` in spoa-hub.yaml.
   #
   # Documentation: https://haproxy-ingress.github.io/docs/configuration/keys/#modsecurity
   #
@@ -719,7 +719,7 @@ templateSnippets:
   #   - rule lacks a host (map key needs <host><path>)            → fail()
   #
   # Coexistence with `nginx.ingress.kubernetes.io/modsecurity-snippet`:
-  # nginx-ingress's annotation appends to coraza's global directives so
+  # nginx-ingress's annotation appends to waf's global directives so
   # rules apply chart-wide and dispatch is unconditional. When BOTH
   # styles are present, nginx wins for dispatch (everywhere) but this
   # map's mode lookup still gates the deny rule per-path, so a
@@ -728,14 +728,14 @@ templateSnippets:
   util-haproxy-ingress-waf-bindings:
     template: |-
       {%- import "util-waf-governance" for WafGovernance -%}
-      {%- var corazaEnabled = false -%}
+      {%- var wafEnabled = false -%}
       {%- for _, plugin := range extraContext | dig("spoaHub", "plugins") | fallback([]any{}) | toSlice() -%}
-        {%- if tostring(plugin | dig("name")) == "coraza" -%}{%- corazaEnabled = true -%}{%- end -%}
+        {%- if tostring(plugin | dig("name")) == "waf" -%}{%- wafEnabled = true -%}{%- end -%}
       {%- end -%}
       {%- var governance = map[string]any{} -%}
       {%- var _ = WafGovernance(governance) -%}
       {{- toJSON(map[string]any{"ingresses": map[string]any{
-        "corazaEnabled": corazaEnabled,
+        "wafEnabled": wafEnabled,
         "allowEnforcementOverride": governance["allowEnforcementOverride"],
       }}) -}}
 
@@ -744,7 +744,7 @@ templateSnippets:
   # the spoa-hub library loads; 960 sorts after the features-950 family guard.
   util-haproxy-ingress-waf-mode:
     template: |-
-      {%- macro HaproxyIngressWafMode(ingress *resources.ingresses.T, corazaEnabled bool, allowEnforcementOverride bool) string -%}
+      {%- macro HaproxyIngressWafMode(ingress *resources.ingresses.T, wafEnabled bool, allowEnforcementOverride bool) string -%}
         {%- var key = ingress.Metadata.Namespace + "/" + ingress.Metadata.Name -%}
         {%- var waf = ingress.Metadata.Annotations["haproxy-ingress.github.io/waf"] -%}
         {%- var mode = ingress.Metadata.Annotations["haproxy-ingress.github.io/waf-mode"] -%}
@@ -759,8 +759,8 @@ templateSnippets:
         {%- end -%}
         {%- var resolvedMode = "" -%}
         {%- if waf != "" -%}
-          {%- if !corazaEnabled -%}
-            {{- fail("Ingress " + key + " sets annotation 'haproxy-ingress.github.io/waf' but the spoaHub coraza plugin is not enabled, so its traffic can't be inspected. Enable spoaHub.plugins.coraza and leave spoaHub.enabled unset or true, or remove the annotation.") -}}
+          {%- if !wafEnabled -%}
+            {{- fail("Ingress " + key + " sets annotation 'haproxy-ingress.github.io/waf' but the spoaHub waf plugin is not enabled, so its traffic can't be inspected. Enable spoaHub.plugins.waf and leave spoaHub.enabled unset or true, or remove the annotation.") -}}
           {%- end -%}
           {%- if waf != "modsecurity" -%}
             {{- fail("Invalid value '" + waf + "' for annotation 'haproxy-ingress.github.io/waf' on Ingress '" + key + "'. Only 'modsecurity' is supported.") -}}
@@ -786,7 +786,7 @@ templateSnippets:
       {%- var ingress = resources.ingresses.GetSingle(
         dig_string(item, "", "metadata", "namespace"), dig_string(item, "", "metadata", "name")) -%}
       {%- if ingress != nil -%}
-        {%- var mode = HaproxyIngressWafMode(ingress, props["corazaEnabled"].(bool), props["allowEnforcementOverride"].(bool)) -%}
+        {%- var mode = HaproxyIngressWafMode(ingress, props["wafEnabled"].(bool), props["allowEnforcementOverride"].(bool)) -%}
         {%- if mode != "" -%}
       {{ "\n" }}{{ ingress.Metadata.Namespace }}/{{ ingress.Metadata.Name }} {{ mode }}
         {%- end -%}
@@ -804,7 +804,7 @@ templateSnippets:
       {%- var ingress = resources.ingresses.GetSingle(
         dig_string(item, "", "metadata", "namespace"), dig_string(item, "", "metadata", "name")) -%}
       {%- if ingress != nil -%}
-        {%- var _ = HaproxyIngressWafMode(ingress, props["corazaEnabled"].(bool), props["allowEnforcementOverride"].(bool)) -%}
+        {%- var _ = HaproxyIngressWafMode(ingress, props["wafEnabled"].(bool), props["allowEnforcementOverride"].(bool)) -%}
       {%- end -%}
 
   # Resolves one Ingress's basic auth. result["lane"] is "" (no auth-secret),

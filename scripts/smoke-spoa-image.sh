@@ -14,8 +14,8 @@ IMAGE="${1:?usage: $0 <image-ref>}"
 # under /etc/haproxy-spoa-hub/plugins/). sso-auth differs from the rest.
 declare -A PLUGIN_LIBS=(
     [api-gateway]="libapi_gateway_plugin.so"
-    [coraza]="libcoraza_plugin.so"
-    [coraza-rust]="libcoraza_rust_plugin.so"
+    [waf]="libwaf_plugin.so"
+    [waf-rust]="libwaf_rust_plugin.so"
     [external-auth]="libexternal_auth_plugin.so"
     [fingerprinting]="libfingerprinting_plugin.so"
     [maxmind]="libmaxmind_plugin.so"
@@ -29,7 +29,7 @@ declare -A PLUGIN_LIBS=(
 # The values below are placeholders chosen to satisfy schemas with
 # zero external-resource dependency:
 #  - sso-auth needs cookie_secret_1 (>=16 chars) + cookie_domain.
-#  - api-gateway / coraza / external-auth / fingerprinting / mirror / rate-limit tolerate empty params.
+#  - api-gateway / waf / external-auth / fingerprinting / mirror / rate-limit tolerate empty params.
 # maxmind is excluded entirely because its schema requires at least
 # one `databases.<name>.path` pointing at a real MMDB file we can't
 # realistically synthesize in CI; smoke for that plugin happens via
@@ -37,7 +37,7 @@ declare -A PLUGIN_LIBS=(
 # fixture MMDB into a real container.
 declare -A PLUGIN_PARAMS=(
     [api-gateway]=""
-    [coraza]=""
+    [waf]=""
     [external-auth]=""
     [fingerprinting]=""
     [mirror]=""
@@ -46,7 +46,7 @@ declare -A PLUGIN_PARAMS=(
 cookie_secret_1 = "0123456789abcdef0"
 cookie_domain = "smoke.example.com"'
 )
-PLUGINS=(api-gateway coraza coraza-rust external-auth fingerprinting mirror rate-limit sso-auth)
+PLUGINS=(api-gateway waf waf-rust external-auth fingerprinting mirror rate-limit sso-auth)
 
 echo "==> Pulling ${IMAGE}"
 docker pull "${IMAGE}"

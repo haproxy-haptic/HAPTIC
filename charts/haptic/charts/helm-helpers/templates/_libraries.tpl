@@ -61,7 +61,7 @@ Args: [library dict, root context].
 Returns "true" when the nginx-ingress template library is disabled (empty
 string otherwise), mirroring `haptic.spoaHub.disabled`. validationTests whose
 fixtures rely on nginx.ingress.kubernetes.io/* annotations — scanned only by
-the nginx-ingress library's util-nginx-ingress-coraza-scan — use this in their
+the nginx-ingress library's util-nginx-ingress-waf-scan — use this in their
 `_helm_skip_test` predicate so they don't run (and fail) when the library is
 absent from the bundle.
 */}}

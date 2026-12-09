@@ -135,7 +135,7 @@ spec:
     {{- if not $hasSpoa }}
       {{- /* dataFiles carries the fetched CRS to the validator. It runs in the
              controller pod and cannot read the HAProxy pod's disk, so without
-             the content travelling with the request the coraza plugin sees an
+             the content travelling with the request the waf plugin sees an
              Include that matches nothing — which it reports as an error, since
              a ruleset that never arrived must not validate clean. */ -}}
       {{- $entries = append $entries (dict

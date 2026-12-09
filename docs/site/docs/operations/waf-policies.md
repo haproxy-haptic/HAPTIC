@@ -94,7 +94,7 @@ The default dispatch mode, `opt-in`, inspects annotated routes. Set
 `waf.dispatch.mode: default-on` to inspect every route. In either mode,
 `waf.dispatch.defaultEnforcement` sets the enforcement of every policy that
 leaves out `enforcement`, and of `default-on` routes without a policy.
-See the [WAF settings reference](../reference.md#coraza-waf)
+See the [WAF settings reference](../reference.md#waf-plugin)
 for all defaults and limits.
 
 ## Tune a policy
@@ -378,7 +378,7 @@ search:
 
 ## Size the hub memory
 
-The Coraza plugin compiles one WAF rule set for each distinct policy that a
+The waf plugin compiles one WAF rule set for each distinct policy that a
 route selects. Policies with identical directives share a rule set, even if
 their names, sources, or comments differ. A policy that adds one rule exclusion
 needs its own rule set. The base directives get a rule set of their own only
@@ -420,4 +420,4 @@ affects only the Ingresses that select from it.
 Inspect the Ingress and catalog ConfigMap Events. `WafPolicyCatalogInvalid`
 identifies malformed catalog YAML; `WafPolicyInvalid` identifies a broken policy.
 Fix the named definition or select an existing policy. Plugin outages have a
-separate [failure policy](../reference.md#coraza-waf).
+separate [failure policy](../reference.md#waf-plugin).

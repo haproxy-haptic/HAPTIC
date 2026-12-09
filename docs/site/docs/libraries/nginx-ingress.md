@@ -46,7 +46,7 @@ controller:
       enabled: true  # Disabled by default
 ```
 
-Enabling the library also auto-enables two Stream Processing Offload Agent (SPOA) hub plugins — `external-auth` (backing the `auth-url` family) and `coraza` (the Web Application Firewall (WAF) backing `modsecurity-snippet`) — which deploys the [SPOA hub sidecar](../operations/spoa-hub.md) in the HAProxy pod. An explicit `spoaHub.plugins.<name>.enabled` value overrides the auto-enable in either direction.
+Enabling the library also auto-enables two Stream Processing Offload Agent (SPOA) hub plugins — `external-auth` (backing the `auth-url` family) and `waf` (the Web Application Firewall (WAF) backing `modsecurity-snippet`) — which deploys the [SPOA hub sidecar](../operations/spoa-hub.md) in the HAProxy pod. An explicit `spoaHub.plugins.<name>.enabled` value overrides the auto-enable in either direction.
 
 ## Backend configuration
 
@@ -995,7 +995,7 @@ annotations:
 
 ## Web application firewall (`modsecurity`)
 
-`nginx.ingress.kubernetes.io/modsecurity-snippet` and `enable-modsecurity` **are** supported, via the bundled SPOA hub **Coraza** WAF plugin (auto-enabled when the nginx-ingress or haproxy-ingress library is on). The `modsecurity-snippet` body (ModSecurity `SecRule` directives) is scanned into a per-Ingress `coraza-app.map` entry; `enable-modsecurity: "true"` sends the route to the WAF in detect mode, like ingress-nginx's detection-only default under the default opt-in dispatch; `enable-modsecurity: "false"` adds the route to `coraza-disabled.map` so the WAF skips it. See the [SPOA Hub operations guide](../operations/spoa-hub.md) for the Coraza plugin's full configuration surface.
+`nginx.ingress.kubernetes.io/modsecurity-snippet` and `enable-modsecurity` **are** supported, via the bundled SPOA hub **waf** plugin (auto-enabled when the nginx-ingress or haproxy-ingress library is on). The `modsecurity-snippet` body (ModSecurity `SecRule` directives) is scanned into a per-Ingress `waf-app.map` entry; `enable-modsecurity: "true"` sends the route to the WAF in detect mode, like ingress-nginx's detection-only default under the default opt-in dispatch; `enable-modsecurity: "false"` adds the route to `waf-disabled.map` so the WAF skips it. See the [SPOA Hub operations guide](../operations/spoa-hub.md) for the Coraza plugin's full configuration surface.
 
 ## Request mirroring
 

@@ -212,7 +212,7 @@ The library classifies 92 `haproxy-ingress.github.io/*` annotations: 58 supporte
 | `haproxy-ingress.github.io/ssl-cipher-suites-backend` | Behaviour differs | TLS 1.3 cipher suites for upstream TLS — only applied when backend TLS is enabled; otherwise silently ignored. |
 | `haproxy-ingress.github.io/ssl-ciphers-backend` | Behaviour differs | Cipher list for upstream TLS — only applied when backend TLS is enabled (secure-backends or an -ssl backend-protocol); otherwise silently ignored. |
 | `haproxy-ingress.github.io/ssl-redirect-code` | Behaviour differs | Default 302 (jcmoraisjr/haproxy-ingress redirects with 302); an out-of-range code silently falls back to 302 rather than failing. |
-| `haproxy-ingress.github.io/waf` | Behaviour differs | Only "modsecurity" is supported (enforced by the bundled Coraza WAF via the SPOA hub); requires the coraza plugin (auto-enabled with this library) or the render fails. |
+| `haproxy-ingress.github.io/waf` | Behaviour differs | Only "modsecurity" is supported (enforced by the bundled Coraza WAF via the SPOA hub); requires the waf plugin (auto-enabled with this library) or the render fails. |
 | `haproxy-ingress.github.io/waf-mode` | Behaviour differs | "deny" (default) enforces, "detect" runs in shadow mode; other values, or `waf-mode` without `waf`, fail the render. |
 | `haproxy-ingress.github.io/whitelist-source-range` | Behaviour differs | Deprecated alias of allowlist-source-range, honoured only when allowlist-source-range is absent; host-scoped. |
 <!-- END generated: migration-coverage haproxy-ingress -->

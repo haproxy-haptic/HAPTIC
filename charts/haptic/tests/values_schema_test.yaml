@@ -32,10 +32,10 @@ tests:
 
   - it: rejects an unknown WAF engine
     set:
-      spoaHub.plugins.coraza.engine: unsupported
+      spoaHub.plugins.waf.engine: unsupported
     asserts:
       - failedTemplate:
-          errorPattern: "at '/spoaHub/plugins/coraza/engine': value must be one of"
+          errorPattern: "at '/spoaHub/plugins/waf/engine': value must be one of"
 
   - it: rejects an incomplete controller digest
     set:
@@ -216,3 +216,10 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: spoaHub.plugins.otel was removed
+
+  - it: names the new key for the renamed coraza plugin
+    set:
+      spoaHub.plugins.coraza.maxQueue: 32
+    asserts:
+      - failedTemplate:
+          errorPattern: spoaHub.plugins.coraza was renamed to spoaHub.plugins.waf

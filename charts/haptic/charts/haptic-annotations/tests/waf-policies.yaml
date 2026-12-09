@@ -3,16 +3,16 @@
 # Every test pins the extraContext.waf values its fixtures and assertions depend
 # on. The only `_helm_skip_test` gates are chart-render-time infrastructure
 # requirements that no per-test extraContext can satisfy:
-#   - the SPOA hub + coraza plugin must be in the bundle (the coraza maps and
+#   - the SPOA hub + waf plugin must be in the bundle (the waf maps and
 #     spoa-hub-config.toml only exist when the spoa-hub library is merged), and
 #   - the nginx-ingress / haproxy-ingress vendor library must be loaded when a
 #     fixture's vendor annotation is scanned by that library's snippets.
 _fx:
-  spoahubCoraza: &spoahubCoraza
+  spoahubWaf: &spoahubWaf
     enabled: true
     plugins:
-      - name: coraza
-        library: libcoraza_plugin.so
+      - name: waf
+        library: libwaf_plugin.so
         messages: [check-request]
         timeoutMs: 15
         params: ""
@@ -57,7 +57,7 @@ _fx:
 
 validationTests:
   test-haptic-waf-policy-cross-namespace-shared:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: exact cross-namespace catalog source is trusted; one policy compiles once and is shared by multiple Ingresses
     extraContext:
       waf:
@@ -137,9 +137,9 @@ validationTests:
                       backend: {service: { name: app, port: { number: 3000 } }}
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/streaming-one policy:streaming-search" }
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/streaming-two policy:streaming-search" }
-      - { type: contains, target: "map:coraza-body.map", pattern: "default/streaming-one none any 4096" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/streaming-one policy:streaming-search" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/streaming-two policy:streaming-search" }
+      - { type: contains, target: "map:waf-body.map", pattern: "default/streaming-one none any 4096" }
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "default/streaming-two detect" }
       - { type: match_count, target: "file:spoa-hub-config.toml", pattern: '\[plugins\.params\.applications\."policy:streaming-search"\]', expected: "1" }
       - { type: contains, target: "file:spoa-hub-config.toml", pattern: 'SecRuleUpdateTargetByTag "attack-sqli" "!ARGS:q"' }
@@ -148,7 +148,7 @@ validationTests:
       - { type: not_contains, target: "file:spoa-hub-config.toml", pattern: "UNTRUSTED_INGRESS_NAMESPACE_POLICY" }
 
   test-haptic-waf-policy-buffered-contracts:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: policy authors opt into bounded complete body inspection and optional JSON media-type enforcement
     extraContext:
       requestBodyInspection: {haproxyBuffer: {sizeBytes: 65536}}
@@ -195,8 +195,8 @@ validationTests:
                       backend: { service: { name: api, port: { number: 80 } } }
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-body.map", pattern: "default/web buffered any 4096" }
-      - { type: contains, target: "map:coraza-body.map", pattern: "default/api buffered json 2048" }
+      - { type: contains, target: "map:waf-body.map", pattern: "default/web buffered any 4096" }
+      - { type: contains, target: "map:waf-body.map", pattern: "default/api buffered json 2048" }
       # A size only body inspection asks for, so the assertion still binds if the
       # buffer stops being sized for it.
       - { type: contains, target: haproxy.cfg, pattern: "(?m)^  tune\\.bufsize 65536$" }
@@ -205,29 +205,29 @@ validationTests:
       - { type: contains, target: "file:spoa-hub-config.toml", pattern: '(?s)\[plugins\.params\.applications\."policy:json-api-inspection"\].*request_body_limit = 2048.*request_body_in_memory_limit = 2048' }
       # Body-contract rejections skip detect (shadow) mode and never fire on a
       # bodyless request; the 411 rejects only a chunked body with no length.
-      - { type: contains, target: haproxy.cfg, pattern: "return status 415 if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\} !\\{ var\\(txn.coraza_detect_only\\) -m bool \\} \\{ var\\(txn.coraza_content_policy\\) -m str json \\} \\{ req.hdr\\(Content-Length\\) -m found \\}" }
-      - { type: contains, target: haproxy.cfg, pattern: "return status 411 if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\} !\\{ var\\(txn.coraza_detect_only\\) -m bool \\} \\{ req.hdr\\(Transfer-Encoding\\) -m found \\} !\\{ req.hdr\\(Content-Length\\) -m found \\}" }
+      - { type: contains, target: haproxy.cfg, pattern: "return status 415 if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\} !\\{ var\\(txn.waf_detect_only\\) -m bool \\} \\{ var\\(txn.waf_content_policy\\) -m str json \\} \\{ req.hdr\\(Content-Length\\) -m found \\}" }
+      - { type: contains, target: haproxy.cfg, pattern: "return status 411 if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\} !\\{ var\\(txn.waf_detect_only\\) -m bool \\} \\{ req.hdr\\(Transfer-Encoding\\) -m found \\} !\\{ req.hdr\\(Content-Length\\) -m found \\}" }
       # The wait is split by enforcement mode: detect (shadow) must never block
       # live traffic, so it waits only for a DECLARED body — an HTTP/2 streaming
       # request (gRPC bidi: no Content-Length, body open until the peer is done)
       # would otherwise run the wait to its timeout and get a 408 the backend
       # never saw. Enforce still waits unconditionally: a body it cannot bound
       # must not reach the backend uninspected.
-      - { type: contains, target: haproxy.cfg, pattern: "wait-for-body time 100ms if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\} \\{ var\\(txn.coraza_detect_only\\) -m bool \\} \\{ req.hdr\\(Content-Length\\) -m found \\}" }
-      - { type: contains, target: haproxy.cfg, pattern: "wait-for-body time 100ms if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\} !\\{ var\\(txn.coraza_detect_only\\) -m bool \\}" }
+      - { type: contains, target: haproxy.cfg, pattern: "wait-for-body time 100ms if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\} \\{ var\\(txn.waf_detect_only\\) -m bool \\} \\{ req.hdr\\(Content-Length\\) -m found \\}" }
+      - { type: contains, target: haproxy.cfg, pattern: "wait-for-body time 100ms if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\} !\\{ var\\(txn.waf_detect_only\\) -m bool \\}" }
       # A detect-mode wait that is not gated on Content-Length is the bug: it
       # blocks streaming traffic that shadow mode promises never to block.
-      - { type: not_contains, target: haproxy.cfg, pattern: "wait-for-body time 100ms if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\}\n" }
+      - { type: not_contains, target: haproxy.cfg, pattern: "wait-for-body time 100ms if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\}\n" }
       # body-complete mirrors the wait split: the SPOE contract only allows it
       # to be asserted where a wait actually ran, so detect mode may not claim a
       # complete body for a request whose length was never declared.
-      - { type: contains, target: haproxy.cfg, pattern: "set-var\\(txn.coraza_body_complete\\) bool\\(true\\) if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\} \\{ var\\(txn.coraza_detect_only\\) -m bool \\} \\{ req.hdr\\(Content-Length\\) -m found \\}" }
-      - { type: contains, target: haproxy.cfg, pattern: "set-var\\(txn.coraza_body_complete\\) bool\\(true\\) if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\} !\\{ var\\(txn.coraza_detect_only\\) -m bool \\}" }
-      - { type: not_contains, target: haproxy.cfg, pattern: "set-var\\(txn.coraza_body_complete\\) bool\\(true\\) if \\{ var\\(txn.coraza_body_mode\\) -m str buffered \\}\n" }
-      - { type: contains, target: "file:spoe.conf", pattern: "body-mode=var\\(txn.coraza_body_mode\\) body-complete=var\\(txn.coraza_body_complete\\) detect-only=var\\(txn.coraza_detect_only\\)" }
+      - { type: contains, target: haproxy.cfg, pattern: "set-var\\(txn.waf_body_complete\\) bool\\(true\\) if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\} \\{ var\\(txn.waf_detect_only\\) -m bool \\} \\{ req.hdr\\(Content-Length\\) -m found \\}" }
+      - { type: contains, target: haproxy.cfg, pattern: "set-var\\(txn.waf_body_complete\\) bool\\(true\\) if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\} !\\{ var\\(txn.waf_detect_only\\) -m bool \\}" }
+      - { type: not_contains, target: haproxy.cfg, pattern: "set-var\\(txn.waf_body_complete\\) bool\\(true\\) if \\{ var\\(txn.waf_body_mode\\) -m str buffered \\}\n" }
+      - { type: contains, target: "file:spoe.conf", pattern: "body-mode=var\\(txn.waf_body_mode\\) body-complete=var\\(txn.waf_body_complete\\) detect-only=var\\(txn.waf_detect_only\\)" }
 
   test-haptic-waf-body-policy-on-grpc-backend-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       A body-inspecting WAF policy on an Ingress that declares a gRPC backend is
       rejected at admission. Coraza cannot inspect a gRPC stream — the buffered
@@ -256,7 +256,7 @@ validationTests:
         pattern: "has a gRPC backend and WAF policy 'body-inspection'"
 
   test-haptic-waf-body-policy-on-nginx-grpc-backend-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: the same guard sees the nginx-compat spelling of a gRPC backend
     extraContext:
       renderMode: admission
@@ -279,7 +279,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "has a gRPC backend and WAF policy"}
 
   test-haptic-waf-headers-only-policy-on-grpc-backend-allowed:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       requestBody.mode none is the supported combination for gRPC, so it must
       render cleanly — the guard must not fire on the configuration it tells
@@ -315,11 +315,11 @@ validationTests:
                 http: *httpRoot
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: "map:coraza-body.map", pattern: "default/grpc-ok none"}
-      - {type: contains, target: "map:coraza-body.map", pattern: "default/h2-rest buffered"}
+      - {type: contains, target: "map:waf-body.map", pattern: "default/grpc-ok none"}
+      - {type: contains, target: "map:waf-body.map", pattern: "default/h2-rest buffered"}
 
   test-haptic-waf-body-policy-on-grpc-backend-warns-on-reconcile:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       On a live reconcile the same combination must NOT abort the render. A
       pre-existing gRPC Ingress with a body-inspecting policy records a Warning
@@ -361,13 +361,13 @@ validationTests:
       - type: haproxy_valid
       # The offending route keeps its policy rather than being 503'd: the
       # runtime already refuses exactly the calls that cannot be inspected.
-      - {type: contains, target: "map:coraza-body.map", pattern: "default/grpc-legacy buffered"}
+      - {type: contains, target: "map:waf-body.map", pattern: "default/grpc-legacy buffered"}
       # And an unrelated Ingress still renders, which is what the wedge class
       # destroyed.
       - {type: contains, target: "map:host.map", pattern: "unaffected\\.example\\.com"}
 
   test-haptic-waf-policy-seclang-shared:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: policy-authored SecLang compiles once and remains reusable across Ingresses
     extraContext:
       waf:
@@ -404,13 +404,13 @@ validationTests:
                     - { path: /, pathType: Prefix, backend: { service: { name: app, port: { number: 80 } } } }
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-body.map", pattern: "default/custom-one buffered json 2048" }
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/custom-two policy:internal-app" }
+      - { type: contains, target: "map:waf-body.map", pattern: "default/custom-one buffered json 2048" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/custom-two policy:internal-app" }
       - { type: match_count, target: "file:spoa-hub-config.toml", pattern: '\[plugins\.params\.applications\."policy:internal-app"\]', expected: "1" }
       - { type: contains, target: "file:spoa-hub-config.toml", pattern: "SecRuleRemoveById 999999" }
 
   test-haptic-waf-policy-invalid-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: under the admission webhook, an unknown exact policy name is rejected with the approved names
     extraContext:
       admissionSubject: { store: ingresses, namespace: default, name: invalid-policy }
@@ -444,7 +444,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: 'Unknown WAF policy ''typo-policy''.*available policies: (.*, )?approved-policy(, |\. ).*exact and case-sensitive' }
 
   test-haptic-waf-policy-invalid-reconcile-fails-closed:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       On a live reconcile, an unknown policy (e.g. deleted out from under an
       existing Ingress) no longer aborts the whole render: the route fails
@@ -476,10 +476,10 @@ validationTests:
         target: events
         pattern: "Warning WafPolicyUnavailable networking.k8s.io/v1 Ingress default/invalid-policy:.*Unknown WAF policy 'typo-policy'"
       # The broken route must not be dispatched to Coraza with a half-applied policy.
-      - {type: not_contains, target: "map:coraza-app.map", pattern: "default/invalid-policy"}
+      - {type: not_contains, target: "map:waf-app.map", pattern: "default/invalid-policy"}
 
   test-haptic-waf-governance-violation-reconcile-fails-closed:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       On a live reconcile, a governance-gate violation on an existing
       Ingress (waf-mode without allowEnforcementOverride) no longer aborts
@@ -533,12 +533,12 @@ validationTests:
         target: events
         pattern: "Warning WafPermissionDenied networking.k8s.io/v1 Ingress default/legacy-mode:.*allowEnforcementOverride=false"
       # Broken routes must not register Coraza applications or dispatch rows.
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "default/legacy-mode" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "default/legacy-mode" }
       # The untouched route keeps its policy dispatch.
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/healthy policy:baseline" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/healthy policy:baseline" }
 
   test-haptic-waf-governance-violation-unrelated-admission-unblocked:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       Under the admission webhook, a governance violation on an already
       present Ingress must not deny an UNRELATED resource's admission (or a
@@ -584,10 +584,10 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str default/pre-existing-violator \\}"
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "default/pre-existing-violator" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "default/pre-existing-violator" }
 
   test-haptic-waf-policy-structured-crs-tuning:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       Structured CRS tuning fields (allowedMethods, paranoiaLevel,
       anomalyThreshold) lower to SETUP-position SecActions spliced BEFORE
@@ -595,12 +595,12 @@ validationTests:
       secLang structurally cannot reach (it lands after the include, where
       CRS has already read the tx variables).
     extraContext:
-      # Pin the coraza plugin (list leaf → replaces the deployment's plugin
+      # Pin the waf plugin (list leaf → replaces the deployment's plugin
       # set wholesale) so the splice-anchor and base directives are exactly
       # known — a deployment may run a CRS-less custom ruleset (the e2e
       # profile does), which would otherwise hard-fail these policies at
       # the load gate.
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf:
         ingressPermissions: {allowPolicySelection: true}
         policies:
@@ -637,7 +637,7 @@ validationTests:
         pattern: '(?s)applications\."policy:tuned-api"\].*?tx\.inbound_anomaly_score_threshold=10.*?Include @owasp_crs'
 
   test-haptic-waf-policy-crs-settings-tuning:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       crsSettings fine-tunes a rule's INPUTS instead of disabling it: the git
       content-type case allowlists application/x-git-upload-pack-request (rather
@@ -648,7 +648,7 @@ validationTests:
       entries replace a scalar. All lower to one setup-position SecAction
       spliced BEFORE the CRS include.
     extraContext:
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf:
         ingressPermissions: {allowPolicySelection: true}
         policies:
@@ -692,7 +692,7 @@ validationTests:
         pattern: '(?s)applications\."policy:git-host"\].*?tx\.max_file_size=1048576.*?Include @owasp_crs'
 
   test-haptic-waf-policy-crs-settings-unknown-field-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: crsSettings is a curated allowlist — an unknown variable name fails closed
     extraContext:
       renderMode: admission
@@ -706,7 +706,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "crsSettings contains unknown field 'notATunable'"}
 
   test-haptic-waf-policy-crs-settings-invalid-value-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: crsSettings appendList tokens are charset-validated (blocks delimiter/quote injection into the setvar)
     extraContext:
       renderMode: admission
@@ -725,7 +725,7 @@ validationTests:
         pattern: "crsSettings.allowedRequestContentTypes entry 'not a type' is invalid"
 
   test-haptic-waf-policy-crs-settings-bounded-value-in-error:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: an out-of-range boundedInt names the offending value, not just the expected range
     extraContext:
       renderMode: admission
@@ -741,10 +741,10 @@ validationTests:
         pattern: "crsSettings.maxFileSize value '999999999' must be a byte count between 1 and 536870912"
 
   test-haptic-waf-policy-crs-settings-dedup:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: mergeList dedupes — a type already in the CRS default, and a type listed twice, each appear once in the emitted allowlist
     extraContext:
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf:
         ingressPermissions: {allowPolicySelection: true}
         policies:
@@ -784,7 +784,7 @@ validationTests:
         pattern: '\|application/json\| \|application/json\|'
 
   test-haptic-waf-policy-rule-exclusions-lower-correctly:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       ruleExclusions lower to the right CRS directives at the right position:
       path-scoped disable -> a chart-owned SecRule + ctl:ruleRemoveById BEFORE
@@ -792,7 +792,7 @@ validationTests:
       global (no-path) disable/target -> SecRuleRemoveById / SecRuleUpdateTargetById
       AFTER the CRS include. The tenant never writes a SecRule or a regex.
     extraContext:
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf:
         ingressPermissions: {allowPolicySelection: true}
         policies:
@@ -841,14 +841,14 @@ validationTests:
         pattern: '(?s)Include @owasp_crs.*SecRuleUpdateTargetById 942150 "!ARGS:query"'
 
   test-haptic-waf-policy-rule-exclusions-selfservice:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       A self-service catalog (no secLang) can author ruleExclusions — the
       capability that lets a namespace tune its own CRS false positives with
       no admin involvement. Regression pin for the forgejo git-host case
       (disable 930130 on .git paths so git-over-HTTP stops false-positiving).
     extraContext:
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf: *wafPoliciesRoot
     fixtures:
       waf_selfservice_catalogs:
@@ -875,13 +875,13 @@ validationTests:
                     - { path: /, pathType: Prefix, backend: { service: { name: git, port: { number: 80 } } } }
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/git policy:team-a/app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/git policy:team-a/app" }
       - type: contains
         target: "file:spoa-hub-config.toml"
         pattern: '(?s)applications\."policy:team-a/app".*SecRule REQUEST_FILENAME "@contains \.git/" "id:1200000,phase:1,pass,t:none,t:utf8toUnicode,t:urlDecodeUni,t:normalizePathWin,nolog,chain"\nSecRule REQUEST_FILENAME "!@rx \[\^ -~\]\|\[;\?%#\]" "t:none,ctl:ruleRemoveById=930130"'
 
   test-haptic-waf-policy-rule-exclusions-denylist-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: ruleExclusions may not disable the CRS anomaly-scoring / setup / correlation rules
     extraContext:
       renderMode: admission
@@ -898,10 +898,10 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "may not target rule '949110'"}
 
   test-haptic-waf-policy-rule-exclusions-path-only:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: Every path selector matches the normalized path without the query string, never REQUEST_URI (#696).
     extraContext:
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf:
         ingressPermissions: {allowPolicySelection: true}
         policies:
@@ -940,7 +940,7 @@ validationTests:
         pattern: 'SecRule REQUEST_URI "[^"]*" "id:120000'
 
   test-haptic-waf-policy-rule-exclusions-path-query-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: A path selector with a query string can never match the path and is rejected.
     extraContext:
       renderMode: admission
@@ -957,7 +957,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "onPathExact '/search\\?q=1' must be a decoded URL path without a query string"}
 
   test-haptic-waf-policy-rule-exclusions-path-encoded-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: A percent-encoded path selector can never match the decoded path and is rejected.
     extraContext:
       renderMode: admission
@@ -974,7 +974,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "onPathPrefix '/caf%C3%A9/' must be a decoded URL path without a query string"}
 
   test-haptic-waf-policy-rule-exclusions-path-unresolved-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: A path selector with //, /./, or /../ can never match the resolved path and is rejected.
     extraContext:
       renderMode: admission
@@ -991,7 +991,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "onPathSuffix '/api/\\.\\.' never matches"}
 
   test-haptic-waf-policy-rule-exclusions-regex-target-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: ruleExclusions excludeTarget rejects the /regex/ collection-key form (the Coraza ReDoS surface)
     extraContext:
       renderMode: admission
@@ -1009,19 +1009,19 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "regex collection keys are not allowed"}
 
   test-haptic-waf-policy-structured-fields-selfservice:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       Self-service catalogs may use the structured CRS tuning fields —
       they are validated and lowered by the chart, unlike raw secLang,
       which self-service refuses. This is what lets a namespace team widen
       the method allowlist for its own REST API without any admin grant.
     extraContext:
-      # Pin the coraza plugin (list leaf → replaces the deployment's plugin
+      # Pin the waf plugin (list leaf → replaces the deployment's plugin
       # set wholesale) so the splice-anchor and base directives are exactly
       # known — a deployment may run a CRS-less custom ruleset (the e2e
       # profile does), which would otherwise hard-fail these policies at
       # the load gate.
-      spoaHub: *spoahubCoraza
+      spoaHub: *spoahubWaf
       waf: *wafPoliciesRoot
     fixtures:
       waf_selfservice_catalogs:
@@ -1040,13 +1040,13 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/rest-api" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/rest-api" }
       - type: contains
         target: "file:spoa-hub-config.toml"
         pattern: '(?s)applications\."policy:team-a/rest-api"\].*?tx\.allowed_methods=GET POST PUT DELETE.*?Include @owasp_crs'
 
   test-haptic-waf-policy-structured-fields-invalid-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: invalid structured-field values are rejected with exact messages
     extraContext:
       renderMode: admission
@@ -1062,7 +1062,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "invalid allowedMethods entry 'get'"}
 
   test-haptic-waf-policy-paranoia-out-of-range-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: paranoiaLevel outside 1-4 is rejected
     extraContext:
       renderMode: admission
@@ -1076,7 +1076,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "paranoiaLevel must be an integer between 1 and 4"}
 
   test-haptic-waf-policy-threshold-unknown-field-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: anomalyThreshold rejects unknown sub-fields and non-positive values
     extraContext:
       renderMode: admission
@@ -1092,10 +1092,10 @@ validationTests:
         pattern: "anomalyThreshold contains unknown field 'sideways'"
 
   test-haptic-waf-policy-setup-fields-need-crs-include:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       A ROUTE that selects a setup-fields policy fails its admission when the
-      coraza directives have no 'Include @owasp_crs' anchor to splice the
+      waf directives have no 'Include @owasp_crs' anchor to splice the
       SecActions before — silently accepting them would emit setvars CRS
       never reads. Checked per-route at application time (not at policy
       registration), so a catalog policy no route selects never trips it.
@@ -1105,8 +1105,8 @@ validationTests:
       spoaHub:
         enabled: true
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: [check-request]
             timeoutMs: 15
             params: ""
@@ -1138,20 +1138,20 @@ validationTests:
         target: rendering_error
         pattern: "no 'Include @owasp_crs' line to insert them before"
 
-  test-haptic-waf-policy-setup-fields-unused-with-crsless-coraza-renders:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+  test-haptic-waf-policy-setup-fields-unused-with-crsless-waf-renders:
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       A setup-fields policy defined in the catalog but selected by NO route
-      must not fail the render even when coraza runs a CRS-less ruleset —
+      must not fail the render even when waf runs a CRS-less ruleset —
       the anchor requirement is route-scoped. Regression pin for the
       load-gate crash where a deployment-wide allowedMethods policy merged
-      into baked tests whose coraza directives lack the CRS include.
+      into baked tests whose waf directives lack the CRS include.
     extraContext:
       spoaHub:
         enabled: true
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: [check-request]
             timeoutMs: 15
             params: ""
@@ -1181,7 +1181,7 @@ validationTests:
       - type: haproxy_valid
 
   test-haptic-waf-policy-body-limit-without-inspection-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a body cap cannot silently do nothing under requestBody mode none
     extraContext:
       waf:
@@ -1199,10 +1199,10 @@ validationTests:
     # Mixing a native HAPTIC WAF annotation with a vendor (nginx) WAF annotation
     # on one Ingress is rejected by the cross-family feature-collision guard in
     # the ingress-annotations-compat library (features-950), which renders
-    # before the coraza map files. allowCustomRules is pinned true so a loaded
+    # before the waf map files. allowCustomRules is pinned true so a loaded
     # nginx-ingress library accepts the snippet and the ONLY failure is the
     # cross-family rejection.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: under the admission webhook, a vendor WAF annotation cannot be mixed with a HAPTIC WAF policy on one Ingress
     extraContext:
       # renderMode admission = the webhook dry-run, where a cross-family conflict
@@ -1242,10 +1242,10 @@ validationTests:
 
   test-haptic-waf-vendor-rule-size-limit:
     # The byte-bound rejection is raised by nginx-ingress's
-    # util-nginx-ingress-coraza-scan, so that library must be loaded. No policy
+    # util-nginx-ingress-waf-scan, so that library must be loaded. No policy
     # catalog is configured: the custom-rule bounds apply independently of
     # policy governance.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
     description: nginx compatibility SecLang obeys the custom-rule byte bound independently of policy governance
     extraContext:
       renderMode: admission
@@ -1281,7 +1281,7 @@ validationTests:
     # Requires nginx-ingress: the compatibility modsecurity-snippet path is the
     # only per-Ingress private-Coraza-app path, and a second such Ingress
     # overflows the shared custom-rule count bound.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
     description: compatibility private Coraza applications are bounded by one shared count
     extraContext:
       renderMode: admission
@@ -1326,7 +1326,7 @@ validationTests:
   # Strict-baseline tests: each pins an immutable admin default policy and/or
   # the specific ingressPermissions denial it asserts.
   test-haptic-waf-strict-default-cannot-be-removed:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: an annotation-free Ingress still receives the immutable admin default policy
     extraContext:
       waf:
@@ -1349,10 +1349,10 @@ validationTests:
     assertions:
       - type: haproxy_valid
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "default/no-annotation deny" }
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/no-annotation policy:baseline" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/no-annotation policy:baseline" }
 
   test-haptic-waf-strict-policy-selection-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: Ingress owner cannot replace immutable default with another approved policy
     extraContext:
       renderMode: admission
@@ -1381,7 +1381,7 @@ validationTests:
   test-haptic-waf-strict-nginx-rules-rejected:
     # Requires nginx-ingress: the rejection is raised by that library's scan
     # of nginx.ingress.kubernetes.io/modsecurity-snippet.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
     description: nginx compatibility annotation cannot inject SecLang when HAPTIC admin disabled it
     extraContext:
       renderMode: admission
@@ -1408,7 +1408,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "disabled Ingress-authored custom WAF rules.*allowCustomRules=false" }
 
   test-haptic-waf-strict-mode-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: HAPTIC mode override cannot turn immutable deny baseline into detect mode
     extraContext:
       renderMode: admission
@@ -1434,7 +1434,7 @@ validationTests:
   test-haptic-waf-strict-vendor-mode-rejected:
     # Requires haproxy-ingress: the rejection is raised by that library's
     # haproxy-ingress.github.io/waf-mode map template.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) (not .Values.controller.templateLibraries.haproxyIngress.enabled) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) (not .Values.controller.templateLibraries.haproxyIngress.enabled) }}true{{ end }}'
     description: vendor detect mode cannot bypass immutable HAPTIC enforcement
     extraContext:
       waf:
@@ -1463,7 +1463,7 @@ validationTests:
   test-haptic-waf-strict-nginx-disable-rejected:
     # Requires nginx-ingress: the rejection is raised by that library's scan
     # of nginx.ingress.kubernetes.io/enable-modsecurity.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) (include "haptic.nginxIngress.disabled" .) }}true{{ end }}'
     description: nginx compatibility opt-out cannot disable immutable HAPTIC default policy
     extraContext:
       renderMode: admission
@@ -1490,7 +1490,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "disables WAF.*disabled Ingress WAF opt-outs.*allowWafDisable=false" }
 
   test-haptic-waf-strict-native-raw-config-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: native raw frontend injection cannot short-circuit an immutable WAF baseline, even with raw annotations allowed globally
     extraContext:
       ingressPermissions: {allowRawHAProxyConfig: true}
@@ -1518,7 +1518,7 @@ validationTests:
 
   test-haptic-waf-strict-vendor-raw-config-rejected:
     # ingress-annotations-compat raises the rejection, so the vendor library only needs to count as enabled.
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: vendor raw defaults injection cannot affect an immutable WAF baseline, even with raw annotations allowed globally
     extraContext:
       annotationLibraries: {haproxyIngress: true}
@@ -1546,7 +1546,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "config-defaults.*allowRawHAProxyConfig=false.*bypass WAF enforcement" }
 
   test-haptic-waf-raw-config-permission-cannot-lift-switch:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: an active WAF baseline that allows raw configuration can't lift extraContext.ingressPermissions.allowRawHAProxyConfig=false
     extraContext:
       ingressPermissions: {allowRawHAProxyConfig: false}
@@ -1577,7 +1577,7 @@ validationTests:
   # ---------------------------------------------------------------------------
 
   test-haptic-waf-selfservice-policy-applied:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a namespace's own waf-policies ConfigMap is discovered and its policy is selectable by bare name from that namespace, registered under the namespace-scoped app key
     extraContext:
       waf:
@@ -1605,13 +1605,13 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/app-baseline" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/app-baseline" }
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "team-a/app detect" }
       - { type: contains, target: "file:spoa-hub-config.toml", pattern: '\[plugins\.params\.applications\."policy:team-a/app-baseline"\]' }
       - { type: contains, target: "file:spoa-hub-config.toml", pattern: 'SecRuleUpdateTargetByTag "attack-sqli" "!ARGS:q"' }
 
   test-haptic-waf-selfservice-foreign-namespace-invisible:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: another namespace's self-service policy is invisible; selecting it from a different namespace is admitted as unknown and fails closed
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-b, name: freeloader }
@@ -1634,10 +1634,10 @@ validationTests:
       - type: haproxy_valid
       - { type: contains, target: events, pattern: "Warning WafPolicyUnavailable networking.k8s.io/v1 Ingress team-b/freeloader:.*Unknown WAF policy 'app-baseline' on Ingress team-b/freeloader" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-b/freeloader \\}" }
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "team-b/freeloader" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "team-b/freeloader" }
 
   test-haptic-waf-selfservice-unknown-admitted-with-warning:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a missing self-service selection warns and denies traffic even with a trusted default
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-c, name: app }
@@ -1658,10 +1658,10 @@ validationTests:
       - type: haproxy_valid
       - { type: contains, target: events, pattern: "Warning WafPolicyUnavailable networking.k8s.io/v1 Ingress team-c/app:.*Unknown WAF policy 'app' on Ingress team-c/app.*Requests return 503 until the policy is available" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-c/app \\}" }
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "team-c/app" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "team-c/app" }
 
   test-haptic-waf-selfservice-unknown-reconcile-fails-closed:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a route stays unavailable while its existing namespace catalog lacks the selected policy
     extraContext:
       renderMode: reconcile
@@ -1677,10 +1677,10 @@ validationTests:
       - type: haproxy_valid
       - { type: contains, target: events, pattern: "Warning WafPolicyUnavailable networking.k8s.io/v1 Ingress team-a/app:.*Unknown WAF policy 'app'.*Requests return 503" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-a/app \\}" }
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "team-a/app" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "team-a/app" }
 
   test-haptic-waf-selfservice-malformed-name-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a name no catalog can define is still rejected at admission while self-service is enabled
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-c, name: app }
@@ -1697,7 +1697,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "Unknown WAF policy 'App-Baseline' on Ingress team-c/app.*exact and case-sensitive" }
 
   test-haptic-waf-selfservice-selection-disabled-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: with policy selection disabled, selecting a not-yet-defined self-service policy is still rejected at admission
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-c, name: app }
@@ -1716,7 +1716,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "Ingress team-c/app sets waf-policy, but the HAPTIC administrator disabled Ingress policy selection" }
 
   test-haptic-waf-selfservice-pending-selection-invalid-mode-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a missing policy cannot defer validation of an independent enforcement override
     extraContext:
       admissionSubject: {store: ingresses, namespace: team-c, name: app}
@@ -1734,7 +1734,7 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: "Invalid value 'invalid' for annotation 'haproxy-haptic.org/waf-mode'"}
 
   test-haptic-waf-selfservice-cross-namespace-address-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: explicit cross-namespace addressing (ns/name) in waf-policy is rejected — self-service selection is bare-name, own-namespace only
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-b, name: sneaky }
@@ -1757,7 +1757,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "policy names must not contain '/'" }
 
   test-haptic-waf-selfservice-broken-catalog-scoped:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       A broken self-service catalog is SCOPED on a live reconcile: the render
       succeeds, a Warning Event lands on the ConfigMap, the selecting route in
@@ -1799,11 +1799,11 @@ validationTests:
       - { type: contains, target: events, pattern: "Warning WafPolicyCatalogInvalid v1 ConfigMap team-a/waf-policies:.*invalid YAML" }
       - { type: contains, target: events, pattern: "Warning WafPolicyUnavailable networking.k8s.io/v1 Ingress team-a/app:.*self-service catalog is broken" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-a/app \\}" }
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "team-a/app" }
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/trusted-user policy:approved-policy" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "team-a/app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/trusted-user policy:approved-policy" }
 
   test-haptic-waf-selfservice-broken-catalog-admission-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: under the admission webhook, a broken self-service catalog is rejected loudly so a proposed change cannot introduce it
     extraContext:
       renderMode: admission
@@ -1820,7 +1820,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "self-service WAF ConfigMap team-a/waf-policies key policies.yaml is invalid YAML" }
 
   test-haptic-waf-selfservice-seclang-denied-by-default:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: self-service policies may not carry secLang unless allowSecLang=true — the policy is scoped-broken (event + 503 for selectors), not silently loaded
     extraContext:
       renderMode: reconcile
@@ -1849,7 +1849,7 @@ validationTests:
       - { type: not_contains, target: "file:spoa-hub-config.toml", pattern: "SecRuleEngine Off" }
 
   test-haptic-waf-selfservice-seclang-allowed-when-opted-in:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: with allowSecLang=true a self-service policy may carry bounded secLang
     extraContext:
       waf:
@@ -1876,11 +1876,11 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/tuned" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/tuned" }
       - { type: contains, target: "file:spoa-hub-config.toml", pattern: "SecRuleRemoveById 941320" }
 
   test-haptic-waf-selfservice-trusted-collision-never-silent:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: >-
       A self-service policy whose name collides with a trusted-catalog policy
       is never resolved silently in either direction: the colliding namespace's
@@ -1924,11 +1924,11 @@ validationTests:
       - type: haproxy_valid
       - { type: contains, target: events, pattern: "Warning WafPolicyInvalid v1 ConfigMap team-a/waf-policies:.*collides with the trusted-catalog policy" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-a/app \\}" }
-      - { type: contains, target: "map:coraza-app.map", pattern: "default/other policy:shared-name" }
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "team-a/app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "default/other policy:shared-name" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "team-a/app" }
 
   test-haptic-waf-selfservice-per-namespace-budget:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: the per-namespace policy budget cuts deterministically (sorted names) — policies beyond the limit are scoped-broken, the rest stay usable
     extraContext:
       renderMode: reconcile
@@ -1976,12 +1976,12 @@ validationTests:
                     - { path: /, pathType: Prefix, backend: { service: { name: app, port: { number: 80 } } } }
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/first policy:team-a/p-alpha" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/first policy:team-a/p-alpha" }
       - { type: contains, target: events, pattern: "Warning WafPolicyInvalid v1 ConfigMap team-a/waf-policies:.*more than the per-namespace self-service limit 2.*'p-gamma'" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-a/over \\}" }
 
   test-haptic-waf-selfservice-cluster-budget:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: the cluster budget admits valid policies in sorted namespace order and fails later namespaces closed
     extraContext:
       renderMode: reconcile
@@ -2025,12 +2025,12 @@ validationTests:
                     - { path: /, pathType: Prefix, backend: { service: { name: app, port: { number: 80 } } } }
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/admitted policy:team-a/alpha" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/admitted policy:team-a/alpha" }
       - { type: contains, target: events, pattern: "Warning WafPolicyInvalid v1 ConfigMap team-b/waf-policies:.*cluster-wide self-service WAF policy budget 1 is exhausted.*'beta'" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-b/over \\}" }
 
   test-haptic-waf-selfservice-default-on-weakening-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: under default-on deny dispatch, a tenant-authored detect policy may not weaken the baseline even when enforcement overrides are allowed — rejected at admission
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-a, name: app }
@@ -2059,7 +2059,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "would weaken the default-on baseline enforcement 'deny'" }
 
   test-haptic-waf-selfservice-omitted-enforcement-inherits-detect:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a self-service policy without enforcement inherits defaultEnforcement detect instead of deny
     extraContext:
       renderMode: reconcile
@@ -2086,11 +2086,11 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/app" }
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^team-a/app detect$" }
 
   test-haptic-waf-selfservice-omitted-enforcement-inherits-deny:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a self-service policy without enforcement inherits defaultEnforcement deny
     extraContext:
       renderMode: reconcile
@@ -2117,11 +2117,11 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/app" }
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^team-a/app deny$" }
 
   test-haptic-waf-inline-omitted-enforcement-inherits-detect:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: an administrator inline policy without enforcement inherits defaultEnforcement detect
     extraContext:
       renderMode: reconcile
@@ -2139,11 +2139,11 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:app" }
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^team-a/app detect$" }
 
   test-haptic-waf-selfservice-enforcement-ceiling-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: with enforcement overrides disallowed, a self-service policy cannot choose deny under defaultEnforcement detect; it is not registered and its route fails closed
     extraContext:
       renderMode: reconcile
@@ -2173,11 +2173,11 @@ validationTests:
       - type: haproxy_valid
       - { type: contains, target: events, pattern: "Warning WafPolicyUnavailable networking.k8s.io/v1 Ingress team-a/app:.*sets enforcement 'deny', but the administrator fixed enforcement to 'detect'" }
       - { type: not_contains, target: events, pattern: "WafPolicyInvalid" }
-      - { type: not_contains, target: "map:coraza-app.map", pattern: "policy:team-a/app" }
+      - { type: not_contains, target: "map:waf-app.map", pattern: "policy:team-a/app" }
       - { type: contains, target: haproxy.cfg, pattern: "http-request deny deny_status 503 if \\{ var\\(txn.resource_key\\) -m str team-a/app \\}" }
 
   test-haptic-waf-selfservice-enforcement-mismatch-unselected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a catalog policy whose enforcement differs from this release's but that no route of this release selects raises no Warning (another release may serve it)
     extraContext:
       renderMode: reconcile
@@ -2200,7 +2200,7 @@ validationTests:
       - { type: not_contains, target: events, pattern: "WafPolicyInvalid|WafPolicyUnavailable" }
 
   test-haptic-waf-selfservice-enforcement-mismatch-unselected-catalog-admitted:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: admission accepts a catalog policy whose enforcement differs from this release's while no route of this release selects it
     extraContext:
       renderMode: admission
@@ -2214,7 +2214,7 @@ validationTests:
       - type: haproxy_valid
 
   test-haptic-waf-selfservice-enforcement-mismatch-selected-catalog-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: admission rejects a catalog change whose enforcement would break an Ingress of this release that selects the policy
     extraContext:
       renderMode: admission
@@ -2233,7 +2233,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "'ingest' from self-service WAF ConfigMap team-b/waf-policies .*sets enforcement 'detect', but the administrator fixed enforcement to 'deny'" }
 
   test-haptic-waf-selfservice-broken-catalog-unrelated-ingress-admitted:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: another namespace's invalid self-service catalog does not block admission of an unrelated Ingress
     extraContext:
       renderMode: admission
@@ -2256,7 +2256,7 @@ validationTests:
       - type: haproxy_valid
 
   test-haptic-waf-selfservice-broken-catalog-own-admission-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: admission rejects an invalid self-service catalog
     extraContext:
       renderMode: admission
@@ -2269,7 +2269,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "self-service WAF ConfigMap team-b/waf-policies key policies.yaml is invalid YAML" }
 
   test-haptic-waf-selfservice-broken-catalog-selecting-ingress-rejected:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: admission rejects an Ingress that selects a policy from its namespace's invalid catalog
     extraContext:
       renderMode: admission
@@ -2287,7 +2287,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "Ingress team-b/ingest selects WAF policy 'ingest' but its namespace's self-service catalog is broken" }
 
   test-haptic-waf-selfservice-enforcement-mismatch-unrelated-ingress-admitted:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: another namespace's catalog policy with a different enforcement does not block admission of an unrelated Ingress
     extraContext:
       renderMode: admission
@@ -2306,7 +2306,7 @@ validationTests:
       - type: haproxy_valid
 
   test-haptic-waf-selfservice-enforcement-override-allowed:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: with enforcement overrides allowed, a self-service policy may choose deny under defaultEnforcement detect
     extraContext:
       renderMode: reconcile
@@ -2335,11 +2335,11 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/app" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/app" }
       - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^team-a/app deny$" }
 
   test-haptic-waf-selfservice-disabled-stays-unknown:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: with selfService disabled — pinned per-test, so the test also holds on deployments that enable it — a namespace waf-policies ConfigMap stays inert and its policy is not resolvable (exact message depends on whether the deployment carries a trusted catalog, which per-test extraContext cannot fully remove)
     extraContext:
       admissionSubject: { store: ingresses, namespace: team-a, name: app }
@@ -2357,7 +2357,7 @@ validationTests:
       - { type: contains, target: rendering_error, pattern: "(no reusable WAF policy catalog is configured|Unknown WAF policy 'app-baseline')" }
 
   test-haptic-waf-selfservice-broken-policy-does-not-consume-budget:
-    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: a broken self-service policy (denied secLang, sorted first) does not consume a per-namespace budget slot — the namespace's valid policy still loads within limit 1
     extraContext:
       renderMode: reconcile
@@ -2388,6 +2388,6 @@ validationTests:
           spec: *specRulesHost
     assertions:
       - type: haproxy_valid
-      - { type: contains, target: "map:coraza-app.map", pattern: "team-a/app policy:team-a/b-valid" }
+      - { type: contains, target: "map:waf-app.map", pattern: "team-a/app policy:team-a/b-valid" }
       - { type: contains, target: events, pattern: "Warning WafPolicyInvalid v1 ConfigMap team-a/waf-policies:.*'a-broken'.*uses secLang" }
       - { type: not_contains, target: haproxy.cfg, pattern: "more than the per-namespace self-service limit" }

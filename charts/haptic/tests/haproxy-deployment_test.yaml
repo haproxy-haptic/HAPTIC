@@ -813,7 +813,7 @@ tests:
 
   - it: spoa-hub-bootstrap-copy declares resources
     set:
-      spoaHub.plugins.coraza.enabled: true
+      spoaHub.plugins.waf.enabled: true
     asserts:
       - exists:
           path: spec.template.spec.initContainers[?(@.name == 'spoa-hub-bootstrap-copy')].resources.requests.cpu

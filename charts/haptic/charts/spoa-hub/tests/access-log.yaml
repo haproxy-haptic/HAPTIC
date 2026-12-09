@@ -4,9 +4,9 @@
 # tests pin both directions: the fields appear when the feature is configured,
 # and are absent (not permanently empty) when it is not.
 _fx:
-  pluginsCoraza: &pluginsCoraza
-    - name: coraza
-      library: libcoraza_plugin.so
+  pluginsWaf: &pluginsWaf
+    - name: waf
+      library: libwaf_plugin.so
       messages: ["check-request"]
       timeoutMs: 15
       dependsOn: []
@@ -38,7 +38,7 @@ validationTests:
           poolMaxConn: 100
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
-        plugins: *pluginsCoraza
+        plugins: *pluginsWaf
     fixtures:
       # The SPOE dispatch and its deny gates live in frontend-filters-*, which
       # renders only inside an HTTP frontend — and that frontend only exists when
@@ -62,25 +62,25 @@ validationTests:
                       backend: { service: { name: echo, port: { number: 80 } } }
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: haproxy.cfg, pattern: '%\(waf_action\)\[var\(txn\.hub\.coraza\.action\)\]'}
+      - {type: contains, target: haproxy.cfg, pattern: '%\(waf_action\)\[var\(txn\.hub\.waf\.action\)\]'}
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(waf_rule_id\)\[var\(txn\.hub\.coraza\.rule_id\)\]'
+        pattern: '%\(waf_rule_id\)\[var\(txn\.hub\.waf\.rule_id\)\]'
         description: >-
           The interrupting rule id is the join from one specific 403 to the CRS
           rule that produced it — the aggregate rule-hit metric cannot answer it.
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(waf_score\)\[var\(txn\.hub\.coraza\.anomaly_score\)\]'
+        pattern: '%\(waf_score\)\[var\(txn\.hub\.waf\.anomaly_score\)\]'
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(waf_rules_hit\)\[var\(txn\.hub\.coraza\.rules_hit\)\]'
+        pattern: '%\(waf_rules_hit\)\[var\(txn\.hub\.waf\.rules_hit\)\]'
         description: >-
           Per-request count of matched rules — the detect-mode noise signal for a
           single request, which the fleet-aggregate metric cannot give.
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(waf_matched_var\)\[var\(txn\.hub\.coraza\.matched_var\)\]'
+        pattern: '%\(waf_matched_var\)\[var\(txn\.hub\.waf\.matched_var\)\]'
         description: >-
           The NAMES of the request fields rules matched on. This is what removes
           the need for Coraza's audit log to answer "on what did it fire" — and
@@ -88,7 +88,7 @@ validationTests:
           bytes to the sidecar's stdout.
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(waf_rule_ids\)\[var\(txn\.hub\.coraza\.rule_ids\)\]'
+        pattern: '%\(waf_rule_ids\)\[var\(txn\.hub\.waf\.rule_ids\)\]'
         description: >-
           The scoring rules behind the verdict: in CRS's anomaly mode
           waf_rule_id is 949110 for every request over the threshold.
@@ -97,13 +97,13 @@ validationTests:
         pattern: 'waf_matched_var:sint'
         description: >-
           Must stay untyped like its siblings: the var only exists once the
-          coraza message has run, and a typed item whose fetch does not resolve
+          waf message has run, and a typed item whose fetch does not resolve
           emits "" into a numeric JSON slot.
       - type: not_contains
         target: haproxy.cfg
         pattern: 'waf_rules_hit:sint'
         description: >-
-          Must stay untyped: the var only exists after the coraza SPOE message
+          Must stay untyped: the var only exists after the waf SPOE message
           runs, and a typed item whose fetch does not resolve emits "" into a
           numeric JSON slot.
       - type: contains
@@ -127,8 +127,8 @@ validationTests:
       - type: match_order
         target: haproxy.cfg
         patterns:
-          - 'http-request set-var\(txn\.denied_by\) str\(waf\) if \{ var\(txn\.coraza_active\) -m bool \} \{ var\(txn\.hub\.coraza\.action\) -m found \} !\{ var\(txn\.hub\.coraza\.action\) -m str allow \}'
-          - 'http-request deny deny_status 403 if \{ var\(txn\.coraza_active\) -m bool \} \{ var\(txn\.hub\.coraza\.action\) -m found \} !\{ var\(txn\.hub\.coraza\.action\) -m str allow \}'
+          - 'http-request set-var\(txn\.denied_by\) str\(waf\) if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.hub\.waf\.action\) -m found \} !\{ var\(txn\.hub\.waf\.action\) -m str allow \}'
+          - 'http-request deny deny_status 403 if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.hub\.waf\.action\) -m found \} !\{ var\(txn\.hub\.waf\.action\) -m str allow \}'
         description: >-
           The marker carries the gate's own condition and precedes it — `deny`
           ends rule processing, so a marker placed after would never run.
@@ -273,7 +273,7 @@ validationTests:
           timeoutProcessing: 500ms
           poolMaxConn: 100
           poolPurgeDelay: 30s
-        plugins: *pluginsCoraza
+        plugins: *pluginsWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -295,29 +295,29 @@ validationTests:
         pattern: 'http-request return status 503 if \{ var\(txn\.waf_degraded\) -m found \}(?:\n|$)'
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request return status 503 if \{ var\(txn\.waf_degraded\) -m found \} !\{ var\(txn\.coraza_detect_only\) -m bool \}'
+        pattern: 'http-request return status 503 if \{ var\(txn\.waf_degraded\) -m found \} !\{ var\(txn\.waf_detect_only\) -m bool \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request set-var\(txn\.waf_degraded\) str\(1\) if \{ var\(txn\.coraza_active\) -m bool \} !\{ var\(txn\.hub\.coraza\.__status\) -m found \}'
+        pattern: 'http-request set-var\(txn\.waf_degraded\) str\(1\) if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.hub\.waf\.__status\) -m found \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request set-var\(txn\.waf_degraded\) str\(1\) if \{ var\(txn\.coraza_active\) -m bool \} !\{ var\(txn\.hub\.coraza\.__status\) -m str ok \}'
+        pattern: 'http-request set-var\(txn\.waf_degraded\) str\(1\) if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.hub\.waf\.__status\) -m str ok \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request set-var\(txn\.waf_degraded\) str\(1\) if \{ var\(txn\.coraza_active\) -m bool \} !\{ var\(txn\.hub\.coraza\.action\) -m found \}'
+        pattern: 'http-request set-var\(txn\.waf_degraded\) str\(1\) if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.hub\.waf\.action\) -m found \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'str\(waf_unavailable\) if \{ var\(txn\.waf_degraded\) -m found \} !\{ var\(txn\.coraza_detect_only\) -m bool \}'
+        pattern: 'str\(waf_unavailable\) if \{ var\(txn\.waf_degraded\) -m found \} !\{ var\(txn\.waf_detect_only\) -m bool \}'
       # A detect route with no answer may continue without receiving a 403.
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request deny deny_status 403 if \{ var\(txn\.coraza_active\) -m bool \} \{ var\(txn\.hub\.coraza\.action\) -m found \} !\{ var\(txn\.hub\.coraza\.action\) -m str allow \}'
+        pattern: 'http-request deny deny_status 403 if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.hub\.waf\.action\) -m found \} !\{ var\(txn\.hub\.waf\.action\) -m str allow \}'
       - type: not_contains
         target: haproxy.cfg
-        pattern: 'http-request deny deny_status 403 if \{ var\(txn\.coraza_active\) -m bool \} !\{ var\(txn\.hub\.coraza\.action\) -m str allow \}'
+        pattern: 'http-request deny deny_status 403 if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.hub\.waf\.action\) -m str allow \}'
       - type: not_contains
         target: haproxy.cfg
-        pattern: 'http-request set-var\(txn\.denied_by\) str\(waf\) if \{ var\(txn\.coraza_active\) -m bool \} !\{ var\(txn\.hub\.coraza\.action\) -m str allow \}'
+        pattern: 'http-request set-var\(txn\.denied_by\) str\(waf\) if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.hub\.waf\.action\) -m str allow \}'
 
   test-spoa-hub-waf-fail-closed-opt-in:
     description: >-
@@ -336,7 +336,7 @@ validationTests:
           timeoutProcessing: 500ms
           poolMaxConn: 100
           poolPurgeDelay: 30s
-        plugins: *pluginsCoraza
+        plugins: *pluginsWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -364,4 +364,4 @@ validationTests:
       # postures cannot drift apart.
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request deny deny_status 403 if \{ var\(txn\.coraza_active\) -m bool \} \{ var\(txn\.hub\.coraza\.action\) -m found \} !\{ var\(txn\.hub\.coraza\.action\) -m str allow \}'
+        pattern: 'http-request deny deny_status 403 if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.hub\.waf\.action\) -m found \} !\{ var\(txn\.hub\.waf\.action\) -m str allow \}'

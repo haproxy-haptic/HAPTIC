@@ -1,13 +1,13 @@
 # SPOA hub library — Coraza WAF validation tests
 #
-# Covers the per-Ingress coraza dispatch flows (modsecurity-snippet,
+# Covers the per-Ingress waf dispatch flows (modsecurity-snippet,
 # enable-modsecurity, dispatch-mode opt-in vs default-on, error paths).
 # The producing Ingress walks now live in nginx-ingress.yaml's
-# util-nginx-ingress-coraza-scan (per !1052); these tests cover the
+# util-nginx-ingress-waf-scan (per !1052); these tests cover the
 # spoa-hub side of the rendered TOML + map files.
 
 _fx:
-  extracontextCoraza: &extracontextCoraza
+  extracontextWaf: &extracontextWaf
     haproxyVersion: "3.2"
     waf:
       ingressPermissions: {allowCustomRules: true}
@@ -24,8 +24,8 @@ _fx:
         poolPurgeDelay: 30s
       hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
       plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages: ["check-request"]
           timeoutMs: 15
           dependsOn: []
@@ -56,10 +56,10 @@ validationTests:
     # Skip on HAProxy <3.1 (fixture pins haproxyVersion=3.2 so the spoa-hub
     # backend renders `mode spop`, which 3.0 can't parse) OR when nginx-ingress
     # is disabled: the fixture's nginx.ingress.kubernetes.io/* annotations are
-    # scanned only by nginx-ingress's util-nginx-ingress-coraza-scan.
+    # scanned only by nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
-    description: "A single Ingress with nginx.ingress.kubernetes.io/modsecurity-snippet sees its rule appended into the rendered coraza directives, with a comment marker identifying the source Ingress. The rule sits BELOW the values-supplied base directives."
-    extraContext: *extracontextCoraza
+    description: "A single Ingress with nginx.ingress.kubernetes.io/modsecurity-snippet sees its rule appended into the rendered waf directives, with a comment marker identifying the source Ingress. The rule sits BELOW the values-supplied base directives."
+    extraContext: *extracontextWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -85,12 +85,12 @@ validationTests:
         pattern: 'SecRule REQUEST_URI "@beginsWith /admin" "id:1001,phase:1,deny,status:403"'
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'SecRuleEngine On'}
 
-  test-spoa-hub-config-render-coraza-adaptive-concurrency:
-    _helm_skip_test: &corazaAdaptiveSkip '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
-    description: "The default Go coraza plugin with adaptiveConcurrency=true renders `adaptive_concurrency = true` in the hub config, alongside maxConcurrency as the controller's ceiling (ADR-0002)."
+  test-spoa-hub-config-render-waf-adaptive-concurrency:
+    _helm_skip_test: &wafAdaptiveSkip '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
+    description: "The waf plugin on the default Go engine with adaptiveConcurrency=true renders `adaptive_concurrency = true` in the hub config, alongside maxConcurrency as the controller's ceiling (ADR-0002)."
     extraContext:
       haproxyVersion: "3.2"
-      spoaHub: &corazaAdaptiveHub
+      spoaHub: &wafAdaptiveHub
         enabled: true
         haproxy:
           socketPath: /run/spoa/hub.sock
@@ -103,9 +103,9 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - &corazaAdaptivePlugin
-            name: coraza
-            library: libcoraza_plugin.so
+          - &wafAdaptivePlugin
+            name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -114,7 +114,7 @@ validationTests:
             directives: |
               SecRuleEngine On
             params: ""
-    fixtures: &corazaAdaptiveFixtures
+    fixtures: &wafAdaptiveFixtures
       ingresses:
         - apiVersion: networking.k8s.io/v1
           kind: Ingress
@@ -130,28 +130,28 @@ validationTests:
                       backend: { service: { name: echo, port: { number: 80 } } }
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'library = "libcoraza_plugin\.so"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'library = "libwaf_plugin\.so"'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'max_concurrency = 32'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'adaptive_concurrency = true'}
 
-  test-spoa-hub-config-render-coraza-rust-adaptive-concurrency:
-    _helm_skip_test: *corazaAdaptiveSkip
+  test-spoa-hub-config-render-waf-rust-adaptive-concurrency:
+    _helm_skip_test: *wafAdaptiveSkip
     description: "The Rust WAF loads with the same adaptive concurrency settings as Go Coraza."
     extraContext:
       haproxyVersion: "3.2"
       spoaHub:
-        <<: *corazaAdaptiveHub
+        <<: *wafAdaptiveHub
         plugins:
-          - <<: *corazaAdaptivePlugin
-            library: libcoraza_rust_plugin.so
-    fixtures: *corazaAdaptiveFixtures
+          - <<: *wafAdaptivePlugin
+            library: libwaf_rust_plugin.so
+    fixtures: *wafAdaptiveFixtures
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'library = "libcoraza_rust_plugin\.so"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'library = "libwaf_rust_plugin\.so"'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'max_concurrency = 32'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'adaptive_concurrency = true'}
 
-  test-spoa-hub-config-render-coraza-adaptive-concurrency-off-by-default:
+  test-spoa-hub-config-render-waf-adaptive-concurrency-off-by-default:
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
     description: "With adaptiveConcurrency unset (the default), the hub config emits no adaptive_concurrency line — the fixed maxConcurrency path is byte-identical to before the feature, so an older hub never sees the field."
     extraContext:
@@ -169,8 +169,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -201,10 +201,10 @@ validationTests:
     # Skip on HAProxy <3.1 (fixture pins haproxyVersion=3.2 so the spoa-hub
     # backend renders `mode spop`, which 3.0 can't parse) OR when nginx-ingress
     # is disabled: the fixture's nginx.ingress.kubernetes.io/* annotations are
-    # scanned only by nginx-ingress's util-nginx-ingress-coraza-scan.
+    # scanned only by nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
-    description: "Multiple Ingresses with modsecurity-snippet annotations are inlined into the rendered coraza directives in deterministic order — sorted by `<namespace>/<name>` — so renders are reproducible and don't churn the push payload across reconciliations."
-    extraContext: *extracontextCoraza
+    description: "Multiple Ingresses with modsecurity-snippet annotations are inlined into the rendered waf directives in deterministic order — sorted by `<namespace>/<name>` — so renders are reproducible and don't churn the push payload across reconciliations."
+    extraContext: *extracontextWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -248,10 +248,10 @@ validationTests:
     # Skip on HAProxy <3.1 (fixture pins haproxyVersion=3.2 so the spoa-hub
     # backend renders `mode spop`, which 3.0 can't parse) OR when nginx-ingress
     # is disabled: the fixture's nginx.ingress.kubernetes.io/* annotations are
-    # scanned only by nginx-ingress's util-nginx-ingress-coraza-scan.
+    # scanned only by nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: "Multi-tenant isolation: Two Ingresses with distinct modsecurity-snippet annotations each get their own [plugins.params.applications.\"<ns>/<name>\"] block in the rendered spoa-hub-config.toml."
-    extraContext: *extracontextCoraza
+    extraContext: *extracontextWaf
     fixtures:
       ingresses:
         - apiVersion: networking.k8s.io/v1
@@ -296,14 +296,14 @@ validationTests:
         target: file:spoa-hub-config.toml
         pattern: '\[plugins\.params\.applications\."tenant-b/bravo"\][\s\S]*?SecRuleEngine On'
 
-  test-spoa-hub-coraza-app-map-routes-by-resource-id:
+  test-spoa-hub-waf-app-map-routes-by-resource-id:
     # Skip on HAProxy <3.1 (mode spop) OR when nginx-ingress is disabled: the
     # fixture's nginx.ingress.kubernetes.io/* annotations are scanned only by
-    # nginx-ingress's util-nginx-ingress-coraza-scan.
+    # nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: WAF dispatch uses the policy identity map.
     extraContext:
-      <<: *extracontextCoraza
+      <<: *extracontextWaf
       waf: {failClosed: false, dispatch: {mode: opt-in}}
     fixtures:
       services:
@@ -334,23 +334,23 @@ validationTests:
                       backend: { service: { name: echo, port: { number: 80 } } }
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: map:coraza-app.map, pattern: '(?m)^default/protected default/protected$'}
+      - {type: contains, target: map:waf-app.map, pattern: '(?m)^default/protected default/protected$'}
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request set-var\(txn.coraza_app\).*coraza-app\.map'
+        pattern: 'http-request set-var\(txn.waf_app\).*waf-app\.map'
       # A snippet-only app has no explicit mode and still requires inspection.
       - {type: not_contains, target: map:haproxy-ingress-waf.map, pattern: '(?m)^default/protected '}
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request return status 503 if \{ var\(txn\.waf_degraded\) -m found \} !\{ var\(txn\.coraza_detect_only\) -m bool \}'
-      - {type: contains, target: file:spoe.conf, pattern: 'app=var\(txn.coraza_app\)'}
+        pattern: 'http-request return status 503 if \{ var\(txn\.waf_degraded\) -m found \} !\{ var\(txn\.waf_detect_only\) -m bool \}'
+      - {type: contains, target: file:spoe.conf, pattern: 'app=var\(txn.waf_app\)'}
 
   test-spoa-hub-config-render-modsecurity-snippet-host-less-accepted:
     # Skip on HAProxy <3.1 (mode spop) OR when nginx-ingress is disabled: the
     # fixture's nginx.ingress.kubernetes.io/* annotations are scanned only by
-    # nginx-ingress's util-nginx-ingress-coraza-scan.
+    # nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
-    description: "An Ingress with modsecurity-snippet and a host-less rule renders successfully — coraza-app.map is keyed by <ns>/<name> (resource id), so the host dimension is irrelevant. The previous fail-loud guard is obsolete."
+    description: "An Ingress with modsecurity-snippet and a host-less rule renders successfully — waf-app.map is keyed by <ns>/<name> (resource id), so the host dimension is irrelevant. The previous fail-loud guard is obsolete."
     extraContext:
       haproxyVersion: "3.2"
       waf:
@@ -367,8 +367,8 @@ validationTests:
           poolMaxConn: 100
           poolPurgeDelay: 30s
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -395,12 +395,12 @@ validationTests:
     assertions:
       - type: haproxy_valid
       - type: contains
-        target: map:coraza-app.map
+        target: map:waf-app.map
         pattern: '(?m)^default/hostless-modsec default/hostless-modsec$'
   test-spoa-hub-config-render-modsecurity-snippet-rejects-toml-triple-quote:
     # Skip when nginx-ingress is disabled: the fixture's
     # nginx.ingress.kubernetes.io/modsecurity-snippet annotation is scanned only
-    # by nginx-ingress's util-nginx-ingress-coraza-scan, which produces the
+    # by nginx-ingress's util-nginx-ingress-waf-scan, which produces the
     # rendering error this test asserts on.
     _helm_skip_test: '{{ include "haptic.nginxIngress.disabled" . }}'
     description: "An Ingress whose modsecurity-snippet contains a TOML triple-quote delimiter (\"\"\") is rejected at render time. The annotation value lands inside `directives = \"\"\"..."
@@ -423,8 +423,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -450,13 +450,13 @@ validationTests:
         target: rendering_error
         pattern: "default/injector annotation 'nginx.ingress.kubernetes.io/modsecurity-snippet' contains a TOML triple-quote"
 
-  test-spoa-hub-config-render-modsecurity-without-coraza-fails:
+  test-spoa-hub-config-render-modsecurity-without-waf-fails:
     # Skip when nginx-ingress is disabled: the fixture's
     # nginx.ingress.kubernetes.io/modsecurity-snippet annotation is scanned only
-    # by nginx-ingress's util-nginx-ingress-coraza-scan, which produces the
+    # by nginx-ingress's util-nginx-ingress-waf-scan, which produces the
     # rendering error this test asserts on.
     _helm_skip_test: '{{ include "haptic.nginxIngress.disabled" . }}'
-    description: "An Ingress carrying nginx.ingress.kubernetes.io/modsecurity-snippet while the spoaHub coraza plugin is NOT enabled fails the render with an explicit error. Silent ignore would hide a real misconfiguration; the operator wrote a per-Ingress WAF rule and nothing enforces it."
+    description: "An Ingress carrying nginx.ingress.kubernetes.io/modsecurity-snippet while the spoaHub waf plugin is NOT enabled fails the render with an explicit error. Silent ignore would hide a real misconfiguration; the operator wrote a per-Ingress WAF rule and nothing enforces it."
     extraContext:
       haproxyVersion: "3.2"
       waf:
@@ -494,7 +494,7 @@ validationTests:
     assertions:
       - type: contains
         target: rendering_error
-        pattern: "default/orphan-rule sets annotation 'nginx.ingress.kubernetes.io/modsecurity-snippet' but the spoaHub coraza plugin is not enabled"
+        pattern: "default/orphan-rule sets annotation 'nginx.ingress.kubernetes.io/modsecurity-snippet' but the spoaHub waf plugin is not enabled"
 
   test-spoa-hub-config-render-multiple-plugins:
     # Skip on HAProxy <3.1: fixture pins haproxyVersion=3.2 so the
@@ -516,8 +516,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -537,7 +537,7 @@ validationTests:
       ingresses: *ingressesTriggerExampleCom
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'name = "coraza"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'name = "waf"'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'name = "fingerprinting"'}
       - type: contains
         target: file:spoa-hub-config.toml
@@ -548,30 +548,30 @@ validationTests:
   # WAF dispatch mode (raw config: spec.templatingSettings.extraContext.waf.dispatch)
   # =============================================================================
 
-  test-coraza-dispatch-opt-in-default:
+  test-waf-dispatch-opt-in-default:
     # Skip on HAProxy <3.1: fixture pins haproxyVersion=3.2 so the
     # spoa-hub backend renders `mode spop`, which 3.0 can't parse.
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
-    description: "Default dispatch mode (`opt-in`) with no Ingress opted in emits no Coraza dispatch block at all, and never the coraza-disabled.map lookup or the fleet-wide mode default that belong to default-on."
-    extraContext: *extracontextCoraza
+    description: "Default dispatch mode (`opt-in`) with no Ingress opted in emits no Coraza dispatch block at all, and never the waf-disabled.map lookup or the fleet-wide mode default that belong to default-on."
+    extraContext: *extracontextWaf
     fixtures:
       # Trigger the http_frontend so the Coraza dispatch lines (which
       # render inside frontend-filters-*) can emit. After the bind-
       # derivation refactor, an empty fixture leaves no http_frontend
-      # at all. The Ingress carries no coraza-* annotation, so the
+      # at all. The Ingress carries no waf-* annotation, so the
       # opt-in block has nothing to dispatch and is not emitted.
       ingresses: *ingressesTriggerExampleCom
     assertions:
       - type: haproxy_valid
       - {type: contains, target: haproxy.cfg, pattern: 'filter spoe engine spoa-hub-check-request config'}
-      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.coraza_active\)'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_active\)'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'send-spoe-group spoa-hub-check-request'}
-      - {type: not_contains, target: haproxy.cfg, pattern: 'coraza-disabled\.map'}
-      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.coraza_mode\) str\('}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'waf-disabled\.map'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_mode\) str\('}
 
-  test-coraza-dispatch-default-on-no-annotations:
+  test-waf-dispatch-default-on-no-annotations:
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
-    description: "With dispatch.mode=default-on and no per-Ingress annotations, the rendered haproxy.cfg activates Coraza unless the route is in coraza-disabled.map, falls back to deny mode, and dispatches only when the explicit active flag is true."
+    description: "With dispatch.mode=default-on and no per-Ingress annotations, the rendered haproxy.cfg activates Coraza unless the route is in waf-disabled.map, falls back to deny mode, and dispatches only when the explicit active flag is true."
     extraContext:
       haproxyVersion: "3.2"
       waf: {dispatch: {mode: default-on, defaultEnforcement: deny}}
@@ -588,8 +588,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -600,29 +600,29 @@ validationTests:
       # Trigger the http_frontend so the Coraza dispatch lines (which
       # render inside frontend-filters-*) can emit. After the bind-
       # derivation refactor, an empty fixture leaves no http_frontend
-      # at all. The Ingress carries no coraza-* annotation so the
-      # default-on path's "coraza-disabled.map is empty" assertion
+      # at all. The Ingress carries no waf-* annotation so the
+      # default-on path's "waf-disabled.map is empty" assertion
       # still holds.
       ingresses: *ingressesTriggerExampleCom
     assertions:
       - type: haproxy_valid
       - type: contains
         target: haproxy.cfg
-        pattern: 'set-var\(txn\.coraza_disabled\).*coraza-disabled\.map'
+        pattern: 'set-var\(txn\.waf_disabled\).*waf-disabled\.map'
       - type: contains
         target: haproxy.cfg
-        pattern: 'set-var\(txn\.coraza_mode\) str\(deny\) unless \{ var\(txn\.coraza_mode\) -m found \}'
+        pattern: 'set-var\(txn\.waf_mode\) str\(deny\) unless \{ var\(txn\.waf_mode\) -m found \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'set-var\(txn\.coraza_active\) bool\(true\) unless \{ var\(txn\.coraza_disabled\) -m found \}'
+        pattern: 'set-var\(txn\.waf_active\) bool\(true\) unless \{ var\(txn\.waf_disabled\) -m found \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'send-spoe-group spoa-hub-check-request check-request-group if \{ var\(txn\.coraza_active\) -m bool \}'
+        pattern: 'send-spoe-group spoa-hub-check-request check-request-group if \{ var\(txn\.waf_active\) -m bool \}'
       - type: not_contains
         target: haproxy.cfg
-        pattern: 'send-spoe-group spoa-hub-check-request check-request-group if \{ var\(txn\.coraza_app\)'
+        pattern: 'send-spoe-group spoa-hub-check-request check-request-group if \{ var\(txn\.waf_app\)'
 
-  test-coraza-dispatch-default-on-detect:
+  test-waf-dispatch-default-on-detect:
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
     description: "With dispatch.mode=default-on and defaultEnforcement=detect, the mode fallback causes detect-only=true to be sent to Coraza. Rule decisions are observed but coerced to allow by the plugin, while plugin and hub failures still fail closed."
     extraContext:
@@ -641,8 +641,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -659,17 +659,17 @@ validationTests:
       - type: haproxy_valid
       - type: contains
         target: haproxy.cfg
-        pattern: 'set-var\(txn\.coraza_mode\) str\(detect\) unless \{ var\(txn\.coraza_mode\) -m found \}'
+        pattern: 'set-var\(txn\.waf_mode\) str\(detect\) unless \{ var\(txn\.waf_mode\) -m found \}'
       - type: contains
         target: haproxy.cfg
-        pattern: 'set-var\(txn\.coraza_detect_only\) bool\(true\) if \{ var\(txn\.coraza_active\) -m bool \} \{ var\(txn\.coraza_mode\) -m str detect \}'
+        pattern: 'set-var\(txn\.waf_detect_only\) bool\(true\) if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.waf_mode\) -m str detect \}'
 
-  test-coraza-dispatch-default-on-with-opt-out:
+  test-waf-dispatch-default-on-with-opt-out:
     # Skip on HAProxy <3.1 (mode spop) OR when nginx-ingress is disabled: the
     # fixture's nginx.ingress.kubernetes.io/* annotations are scanned only by
-    # nginx-ingress's util-nginx-ingress-coraza-scan.
+    # nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
-    description: "With dispatch.mode=default-on and one Ingress carrying nginx.ingress.kubernetes.io/enable-modsecurity: \"false\", the coraza-disabled.map gets a `<ns>/<name> 1` entry; the send-spoe-group dispatch line is gated only on txn.coraza_disabled (so the opted-out resource skips the WAF)."
+    description: "With dispatch.mode=default-on and one Ingress carrying nginx.ingress.kubernetes.io/enable-modsecurity: \"false\", the waf-disabled.map gets a `<ns>/<name> 1` entry; the send-spoe-group dispatch line is gated only on txn.waf_disabled (so the opted-out resource skips the WAF)."
     extraContext:
       haproxyVersion: "3.2"
       waf:
@@ -688,8 +688,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -712,13 +712,13 @@ validationTests:
                 http: *httpRoot
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: map:coraza-disabled.map, pattern: '(?m)^default/opted-out 1$'}
+      - {type: contains, target: map:waf-disabled.map, pattern: '(?m)^default/opted-out 1$'}
 
-  test-coraza-dispatch-enable-modsecurity-true-opt-in:
+  test-waf-dispatch-enable-modsecurity-true-opt-in:
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: Under opt-in dispatch, enable-modsecurity "true" alone sends the route to Coraza in detect mode, matching ingress-nginx.
     extraContext:
-      <<: *extracontextCoraza
+      <<: *extracontextWaf
       waf: {dispatch: {mode: opt-in}}
     fixtures:
       ingresses:
@@ -739,13 +739,13 @@ validationTests:
       - {type: contains, target: map:haproxy-ingress-waf.map, pattern: '(?m)^default/opted-in detect$'}
       - type: contains
         target: haproxy.cfg
-        pattern: 'set-var\(txn\.coraza_active\) bool\(true\) if \{ var\(txn\.coraza_app\) -m found \} \|\| \{ var\(txn\.coraza_mode\) -m found \}'
+        pattern: 'set-var\(txn\.waf_active\) bool\(true\) if \{ var\(txn\.waf_app\) -m found \} \|\| \{ var\(txn\.waf_mode\) -m found \}'
 
-  test-coraza-dispatch-enable-modsecurity-true-default-on:
+  test-waf-dispatch-enable-modsecurity-true-default-on:
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: Under default-on dispatch, enable-modsecurity "true" adds no mode entry, so waf.dispatch.defaultEnforcement applies.
     extraContext:
-      <<: *extracontextCoraza
+      <<: *extracontextWaf
       waf: {dispatch: {mode: default-on, defaultEnforcement: detect}}
     fixtures:
       ingresses:
@@ -765,10 +765,10 @@ validationTests:
       - type: haproxy_valid
       - {type: not_contains, target: map:haproxy-ingress-waf.map, pattern: 'default/opted-in'}
 
-  test-coraza-dispatch-enable-modsecurity-bogus-rejected:
+  test-waf-dispatch-enable-modsecurity-bogus-rejected:
     # Skip on HAProxy <3.1 (mode spop) OR when nginx-ingress is disabled: the
     # fixture's nginx.ingress.kubernetes.io/* annotations are scanned only by
-    # nginx-ingress's util-nginx-ingress-coraza-scan.
+    # nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: "An Ingress with nginx.ingress.kubernetes.io/enable-modsecurity set to a value other than \"true\" or \"false\" makes rendering fail loud. Only \"true\"/\"false\" are accepted."
     extraContext:
@@ -792,10 +792,10 @@ validationTests:
     assertions:
       - {type: contains, target: rendering_error, pattern: 'allowed values are "true" or "false"'}
       - {type: contains, target: rendering_error, pattern: 'default/bogus'}
-  test-coraza-dispatch-governance-violation-reconcile-fails-closed:
+  test-waf-dispatch-governance-violation-reconcile-fails-closed:
     # Skip on HAProxy <3.1 (mode spop) OR when nginx-ingress is disabled: the
     # fixture's nginx.ingress.kubernetes.io/* annotations are scanned only by
-    # nginx-ingress's util-nginx-ingress-coraza-scan.
+    # nginx-ingress's util-nginx-ingress-waf-scan.
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: >-
       On a live reconcile, an existing Ingress whose modsecurity-snippet is
@@ -842,12 +842,12 @@ validationTests:
         pattern: 'applications\."default/legacy-snippet"'
 
 
-  test-coraza-dispatch-enable-modsecurity-host-less-accepted:
-    # Skip on HAProxy <3.1 (mode spop), without coraza, OR when nginx-ingress is disabled: the
+  test-waf-dispatch-enable-modsecurity-host-less-accepted:
+    # Skip on HAProxy <3.1 (mode spop), without waf, OR when nginx-ingress is disabled: the
     # fixture's nginx.ingress.kubernetes.io/* annotations are scanned only by
-    # nginx-ingress's util-nginx-ingress-coraza-scan.
-    _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) (include "haptic.spoaHub.pluginUnavailable" (dict "root" . "name" "coraza")) }}true{{ else }}false{{ end }}'
-    description: "An Ingress with nginx.ingress.kubernetes.io/enable-modsecurity: \"false\" and a host-less rule renders successfully — coraza-disabled.map is now keyed by <ns>/<name> (resource id), so the host dimension is irrelevant and the previous fail-loud guard is obsolete."
+    # nginx-ingress's util-nginx-ingress-waf-scan.
+    _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) (include "haptic.spoaHub.pluginUnavailable" (dict "root" . "name" "waf")) }}true{{ else }}false{{ end }}'
+    description: "An Ingress with nginx.ingress.kubernetes.io/enable-modsecurity: \"false\" and a host-less rule renders successfully — waf-disabled.map is now keyed by <ns>/<name> (resource id), so the host dimension is irrelevant and the previous fail-loud guard is obsolete."
     extraContext:
       haproxyVersion: "3.2"
       waf:
@@ -868,9 +868,9 @@ validationTests:
               - http: *httpRoot
     assertions:
       - type: haproxy_valid
-      - {type: contains, target: map:coraza-disabled.map, pattern: '(?m)^default/host-less 1$'}
+      - {type: contains, target: map:waf-disabled.map, pattern: '(?m)^default/host-less 1$'}
 
-  test-coraza-dispatch-default-on-rejects-unauthorized-opt-out:
+  test-waf-dispatch-default-on-rejects-unauthorized-opt-out:
     _helm_skip_test: '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (include "haptic.nginxIngress.disabled" .) }}true{{ else }}false{{ end }}'
     description: "Default-on dispatch treats WAF coverage as an administrator-owned baseline: an Ingress cannot opt out unless extraContext.waf.ingressPermissions.allowWafDisable is explicitly true."
     extraContext:
@@ -898,12 +898,12 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: 'disabled Ingress WAF opt-outs'}
       - {type: contains, target: rendering_error, pattern: 'default/unauthorized-opt-out'}
 
-  test-coraza-rule-set-budget-rejects-over-memory-limit:
-    _helm_skip_test: &corazaBudgetSkip '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (not .Values.controller.templateLibraries.hapticAnnotations.enabled) }}true{{ else }}false{{ end }}'
+  test-waf-rule-set-budget-rejects-over-memory-limit:
+    _helm_skip_test: &wafBudgetSkip '{{ if or (semverCompare "<3.1" .Values.haproxyVersion) (not .Values.controller.templateLibraries.hapticAnnotations.enabled) }}true{{ else }}false{{ end }}'
     description: "Two distinct policy rule sets need 74 MiB, above a 73 MiB spoa-hub memory limit, so the render fails instead of the sidecar being OOM-killed."
     extraContext:
       haproxyVersion: "3.2"
-      waf: &corazaBudgetWaf
+      waf: &wafBudgetWaf
         dispatch: {mode: opt-in}
         ingressPermissions: {allowPolicySelection: true}
         policies:
@@ -913,11 +913,11 @@ validationTests:
       spoaHub:
         enabled: true
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 73}
-        plugins: &corazaBudgetPlugins
-          - {name: coraza, library: libcoraza_plugin.so, messages: [check-request], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On\n"}
+        plugins: &wafBudgetPlugins
+          - {name: waf, library: libwaf_plugin.so, messages: [check-request], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On\n"}
     fixtures:
       ingresses:
-        - &corazaBudgetIngress
+        - &wafBudgetIngress
           apiVersion: networking.k8s.io/v1
           kind: Ingress
           metadata: {name: headers-only, namespace: default, annotations: {haproxy-haptic.org/waf-policy: headers-only}}
@@ -930,19 +930,19 @@ validationTests:
       - {type: contains, target: rendering_error, pattern: 'compiles 2 distinct WAF rule sets, which need about 74 MiB, above the spoa-hub sidecar.s 73 MiB memory limit'}
       - {type: contains, target: rendering_error, pattern: 'Raise spoaHub.resources.limits.memory to at least 74Mi'}
 
-  test-coraza-rule-set-budget-counts-equal-policies-once:
-    _helm_skip_test: *corazaBudgetSkip
+  test-waf-rule-set-budget-counts-equal-policies-once:
+    _helm_skip_test: *wafBudgetSkip
     description: "Policies with equal effective directives compile to one rule set, and opt-in routes that all name a policy leave the default WAF out, so two equal policies fit a 70 MiB limit."
     extraContext:
       haproxyVersion: "3.2"
-      waf: *corazaBudgetWaf
+      waf: *wafBudgetWaf
       spoaHub:
         enabled: true
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 70}
-        plugins: *corazaBudgetPlugins
+        plugins: *wafBudgetPlugins
     fixtures:
       ingresses:
-        - *corazaBudgetIngress
+        - *wafBudgetIngress
         - apiVersion: networking.k8s.io/v1
           kind: Ingress
           metadata: {name: headers-only-copy, namespace: default, annotations: {haproxy-haptic.org/waf-policy: headers-only-copy}}
@@ -953,8 +953,8 @@ validationTests:
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'applications."policy:headers-only-copy"'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: '"""\ndefault_waf = false\n'}
 
-  test-coraza-default-waf-compiled-under-default-on-dispatch:
-    _helm_skip_test: *corazaBudgetSkip
+  test-waf-default-waf-compiled-under-default-on-dispatch:
+    _helm_skip_test: *wafBudgetSkip
     description: "Default-on dispatch sends requests without a policy to the default WAF, so it stays compiled and counts toward the memory budget: two rule sets exceed a 73 MiB limit."
     extraContext:
       haproxyVersion: "3.2"
@@ -968,23 +968,23 @@ validationTests:
       spoaHub:
         enabled: true
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 73}
-        plugins: *corazaBudgetPlugins
+        plugins: *wafBudgetPlugins
     fixtures:
       ingresses:
-        - *corazaBudgetIngress
+        - *wafBudgetIngress
     assertions:
       - {type: contains, target: rendering_error, pattern: 'compiles 2 distinct WAF rule sets'}
 
-  test-coraza-default-waf-skipped-without-waf-routes:
-    _helm_skip_test: *corazaBudgetSkip
+  test-waf-default-waf-skipped-without-waf-routes:
+    _helm_skip_test: *wafBudgetSkip
     description: "With opt-in dispatch and no WAF route no request reaches Coraza, so the hub compiles no rule set."
     extraContext:
       haproxyVersion: "3.2"
-      waf: *corazaBudgetWaf
+      waf: *wafBudgetWaf
       spoaHub:
         enabled: true
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 64}
-        plugins: *corazaBudgetPlugins
+        plugins: *wafBudgetPlugins
     fixtures:
       ingresses: []
     assertions:
@@ -992,8 +992,8 @@ validationTests:
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'default_waf = false'}
       - {type: not_contains, target: file:spoa-hub-config.toml, pattern: 'applications\.'}
 
-  test-coraza-client-penalty-off-by-default:
-    _helm_skip_test: *corazaAdaptiveSkip
+  test-waf-client-penalty-off-by-default:
+    _helm_skip_test: *wafAdaptiveSkip
     description: "Without waf.clientPenalty the config has no penalty engine and no penalty rule."
     extraContext:
       haproxyVersion: "3.2"
@@ -1003,7 +1003,7 @@ validationTests:
         haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-request", "check-ratelimit"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - {name: coraza, library: libcoraza_plugin.so, messages: ["check-request"], timeoutMs: 15, dependsOn: [], directives: "SecRuleEngine On\n", params: ""}
+          - {name: waf, library: libwaf_plugin.so, messages: ["check-request"], timeoutMs: 15, dependsOn: [], directives: "SecRuleEngine On\n", params: ""}
           - {name: rate-limit, library: librate_limit_plugin.so, messages: ["check-ratelimit"], timeoutMs: 50, dependsOn: [], params: ""}
     fixtures: &clientPenaltyFixtures
       ingresses: *ingressesTriggerExampleCom
@@ -1012,8 +1012,8 @@ validationTests:
       - {type: not_contains, target: haproxy.cfg, pattern: 'waf_client|waf-penalty'}
       - {type: not_contains, target: file:spoe.conf, pattern: 'waf-penalty'}
 
-  test-coraza-client-penalty-deny:
-    _helm_skip_test: *corazaAdaptiveSkip
+  test-waf-client-penalty-deny:
+    _helm_skip_test: *wafAdaptiveSkip
     description: "deny mode reads the client's meter before the WAF dispatch, refuses with 429 while it is over, and charges each request's anomaly score before the WAF verdict rules."
     extraContext:
       haproxyVersion: "3.2"
@@ -1029,12 +1029,12 @@ validationTests:
         target: haproxy.cfg
         description: "The read and its refusal precede the WAF dispatch; the charge precedes the WAF's own 403."
         pattern: '(?s)send-spoe-group spoa-hub-waf-penalty-read waf-penalty-read-group.*deny deny_status 429 hdr Retry-After %\[var\(txn\.hubwpr\.rate_limit\.retry_after\)\] if \{ var\(txn\.waf_client_penalty\) -m str deny \}.*send-spoe-group spoa-hub-check-request.*send-spoe-group spoa-hub-waf-penalty-charge waf-penalty-charge-group if \{ var\(txn\.waf_client_cost\) -m found \}.*deny deny_status 403'
-      - {type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_client_penalty\) str\(deny\) if \{ var\(txn\.waf_client_penalty\) -m found \} !\{ var\(txn\.coraza_detect_only\) -m bool \}'}
+      - {type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_client_penalty\) str\(deny\) if \{ var\(txn\.waf_client_penalty\) -m found \} !\{ var\(txn\.waf_detect_only\) -m bool \}'}
       - {type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.rate_limit_degraded\) str\(1\) if \{ var\(txn\.waf_client_key\) -m found \} !\{ var\(txn\.hubwpr\.rate_limit\.allowed\) -m found \}'}
       - {type: contains, target: haproxy.cfg, pattern: '%\(waf_client_penalty\)\[var\(txn\.waf_client_penalty\)\]'}
 
-  test-coraza-client-penalty-detect:
-    _helm_skip_test: *corazaAdaptiveSkip
+  test-waf-client-penalty-detect:
+    _helm_skip_test: *wafAdaptiveSkip
     description: "detect mode records the would-be penalty and still charges, but never refuses."
     extraContext:
       haproxyVersion: "3.2"
@@ -1048,8 +1048,8 @@ validationTests:
       - {type: contains, target: haproxy.cfg, pattern: 'send-spoe-group spoa-hub-waf-penalty-charge'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'waf_client_penalty\) -m str deny'}
 
-  test-coraza-client-penalty-inert-without-rate-limit-plugin:
-    _helm_skip_test: *corazaAdaptiveSkip
+  test-waf-client-penalty-inert-without-rate-limit-plugin:
+    _helm_skip_test: *wafAdaptiveSkip
     description: "Without the rate-limit plugin's message the penalty renders nothing, so a test that brings its own plugin list still renders under an operator's enabled penalty."
     extraContext:
       haproxyVersion: "3.2"
@@ -1059,14 +1059,14 @@ validationTests:
         haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-request"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - {name: coraza, library: libcoraza_plugin.so, messages: ["check-request"], timeoutMs: 15, dependsOn: [], directives: "SecRuleEngine On\n", params: ""}
+          - {name: waf, library: libwaf_plugin.so, messages: ["check-request"], timeoutMs: 15, dependsOn: [], directives: "SecRuleEngine On\n", params: ""}
     fixtures: *clientPenaltyFixtures
     assertions:
       - type: haproxy_valid
       - {type: not_contains, target: haproxy.cfg, pattern: 'waf_client|waf-penalty'}
 
-  test-coraza-client-penalty-invalid-mode-rejected:
-    _helm_skip_test: *corazaAdaptiveSkip
+  test-waf-client-penalty-invalid-mode-rejected:
+    _helm_skip_test: *wafAdaptiveSkip
     description: "An unknown clientPenalty mode fails the render."
     extraContext:
       haproxyVersion: "3.2"

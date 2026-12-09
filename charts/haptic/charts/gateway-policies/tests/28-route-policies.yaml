@@ -960,7 +960,7 @@ validationTests:
         varnish:
           enabled: true
   test-gateway-policy-waf:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -1096,8 +1096,8 @@ validationTests:
         haproxy:
           messages: [check-request]
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -1142,22 +1142,22 @@ validationTests:
       target: map:haproxy-ingress-waf.map
       pattern: (?m)^gateway/h_default_same-name_0 deny$
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_0 policy:headers$
     - type: contains
-      target: map:coraza-body.map
+      target: map:waf-body.map
       pattern: (?m)^gateway/h_default_same-name_0 none any 8192$
     - type: contains
       target: map:haproxy-ingress-waf.map
       pattern: (?m)^gateway/g_default_same-name_0 deny$
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/g_default_same-name_0 policy:headers$
     - type: contains
-      target: map:coraza-body.map
+      target: map:waf-body.map
       pattern: (?m)^gateway/g_default_same-name_0 none any 8192$
     - type: contains
-      target: map:coraza-body.map
+      target: map:waf-body.map
       pattern: (?m)^gateway/h_default_same-name_1 buffered json 4096$
     - type: contains
       target: file:spoa-hub-config.toml
@@ -1167,9 +1167,9 @@ validationTests:
       pattern: (?s)applications\."policy:body".*SecRequestBodyAccess On
     - type: contains
       target: haproxy.cfg
-      pattern: var\(txn.policy_id\),map\([^ ]*coraza-app.map
+      pattern: var\(txn.policy_id\),map\([^ ]*waf-app.map
   test-gateway-policy-waf-invalid:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -1322,8 +1322,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -1377,7 +1377,7 @@ validationTests:
       pattern: gateway/g_default_same-name_0
 
   test-gateway-policy-waf-catalogs:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -1528,8 +1528,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -1567,17 +1567,17 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: invalid
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_0 policy:trusted$
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_1 policy:default/waf-policies/policies.yaml/tenant$
     - type: contains
       target: file:spoa-hub-config.toml
       pattern: applications\."policy:default/waf-policies/policies.yaml/tenant"
 
   test-gateway-policy-waf-baseline:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -1724,8 +1724,8 @@ validationTests:
     extraContext:
       spoaHub:
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -1766,10 +1766,10 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: gateway/h_default_same-name_0
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: policy:default/waf-policies/policies.yaml/tenant
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: policy:trusted
 
   test-gateway-policy-unavailable-watch:
@@ -2161,7 +2161,7 @@ validationTests:
       pattern: (?m)^gateway/g_default_unsupported-cache_0 invalid$
 
   test-gateway-policy-waf-mutable-catalog:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -2243,8 +2243,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -2282,10 +2282,10 @@ validationTests:
       target: events
       pattern: is mutable
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
   test-gateway-policy-waf-missing-catalog:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -2360,8 +2360,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -2399,10 +2399,10 @@ validationTests:
       target: events
       pattern: is missing
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
   test-gateway-policy-waf-malformed-catalog:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -2485,8 +2485,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -2524,10 +2524,10 @@ validationTests:
       target: events
       pattern: invalid YAML
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
   test-gateway-policy-waf-catalog-key-missing:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -2611,8 +2611,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -2650,10 +2650,10 @@ validationTests:
       target: events
       pattern: empty or missing
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
   test-gateway-policy-waf-catalog-selfservice-disabled:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -2736,8 +2736,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -2775,10 +2775,10 @@ validationTests:
       target: events
       pattern: catalog references are disabled
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
   test-gateway-policy-waf-catalog-no-implicit-reference:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -2859,8 +2859,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -2898,11 +2898,11 @@ validationTests:
       target: events
       pattern: policy.*tenant.*is missing
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
 
   test-gateway-policy-waf-catalog-versions:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3016,8 +3016,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3053,10 +3053,10 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: invalid
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_0 policy:default/waf-v1/policies\.yaml/tenant$
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_1 policy:default/waf-v2/policies\.yaml/tenant$
     - type: contains
       target: map:haproxy-ingress-waf.map
@@ -3065,7 +3065,7 @@ validationTests:
       target: map:haproxy-ingress-waf.map
       pattern: (?m)^gateway/h_default_same-name_1 detect$
   test-gateway-policy-waf-catalog-namespace-limit:
-    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.coraza.enabled }}true{{ end }}'
+    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.waf.enabled }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3179,8 +3179,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3223,7 +3223,7 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: (?m)^gateway/h_default_same-name_1 invalid$
   test-gateway-policy-waf-catalog-cluster-limit:
-    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.coraza.enabled }}true{{ end }}'
+    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.waf.enabled }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3337,8 +3337,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3381,7 +3381,7 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: (?m)^gateway/h_default_same-name_1 invalid$
   test-gateway-policy-waf-shared-catalog-budget:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3487,8 +3487,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3526,13 +3526,13 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: invalid
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_0 policy:default/waf-v1/policies\.yaml/tenant$
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_1 policy:default/waf-v1/policies\.yaml/tenant$
   test-gateway-policy-waf-ingress-shared-catalog-budget:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3647,8 +3647,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3686,13 +3686,13 @@ validationTests:
       target: map:gw-policy-errors.map
       pattern: invalid
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_0 policy:default/waf-policies/policies\.yaml/tenant$
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^gateway/h_default_same-name_1 policy:default/waf-policies/policies\.yaml/tenant$
   test-gateway-policy-waf-mutable-reference-admission:
-    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.coraza.enabled }}true{{ end }}'
+    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.waf.enabled }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3774,8 +3774,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3810,7 +3810,7 @@ validationTests:
       target: rendering_error
       pattern: is mutable
   test-gateway-policy-waf-malformed-reference-admission:
-    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.coraza.enabled }}true{{ end }}'
+    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.waf.enabled }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -3893,8 +3893,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -3929,7 +3929,7 @@ validationTests:
       target: rendering_error
       pattern: invalid YAML
   test-gateway-policy-waf-mutable-trusted-catalog:
-    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.coraza.enabled }}true{{ end }}'
+    _helm_skip_test: '{{ if not .Values.spoaHub.plugins.waf.enabled }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -4080,8 +4080,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -4126,7 +4126,7 @@ validationTests:
       pattern: gateway/h_default_same-name_1
 
   test-gateway-policy-waf-invalid-unselected-entry:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - httproutes
     - grpcroutes
@@ -4209,8 +4209,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -4248,7 +4248,7 @@ validationTests:
       target: events
       pattern: requestBody.mode
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: gateway/h_default_same-name_0
 
   test-gateway-policy-jwt-resource-metadata:

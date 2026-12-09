@@ -10,8 +10,8 @@ templateSnippets:
           var sources = to_str_map(catalog["policySource"])
           var broken = to_str_map(catalog["selfServiceBrokenPolicy"])
           var brokenCatalogs = to_str_map(catalog["selfServiceBrokenCatalog"])
-          if catalog["corazaEnabled"] != true {
-            result["error"] = "The WAF policy can't be enforced because the spoaHub coraza plugin is not enabled. Enable spoaHub.plugins.coraza and leave spoaHub.enabled unset or true."
+          if catalog["wafEnabled"] != true {
+            result["error"] = "The WAF policy can't be enforced because the spoaHub waf plugin is not enabled. Enable spoaHub.plugins.waf and leave spoaHub.enabled unset or true."
           } else if catalog["allowPolicySelection"] != true {
             result["error"] = "WAF policy selection is disabled. Ask the administrator to enable waf.ingressPermissions.allowPolicySelection."
           } else if !regex_search(requested, "^[a-z0-9][a-z0-9._-]{0,62}$") {
@@ -41,7 +41,7 @@ templateSnippets:
             var setup = to_str_map(catalog["policySetupDirectives"])[selected]
             if selected == ownPolicy && catalog["dispatchMode"] == "default-on" && catalog["dispatchDefaultEnforcement"] == "deny" && mode == "detect" {
               result["error"] = "The self-service WAF policy weakens default-on enforcement. Set enforcement to deny."
-            } else if setup != "" && !strings_contains(tostring(catalog["corazaBaseDirectives"]), "Include @owasp_crs") {
+            } else if setup != "" && !strings_contains(tostring(catalog["wafBaseDirectives"]), "Include @owasp_crs") {
               result["error"] = "The WAF policy needs the CRS ruleset. Restore Include @owasp_crs in the Coraza directives."
             } else {
               var maxBody = to_str_map(catalog["policyMaxBody"])[selected]

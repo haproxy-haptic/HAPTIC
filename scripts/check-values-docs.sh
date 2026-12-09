@@ -19,7 +19,7 @@
 #   - a documented parameter matches it exactly, or
 #   - a documented parameter with a `<name>` placeholder matches it with
 #     `<name>` standing for one path segment (e.g. `spoaHub.plugins.<name>.
-#     enabled` covers `spoaHub.plugins.coraza.enabled`), or
+#     enabled` covers `spoaHub.plugins.waf.enabled`), or
 #   - a documented parameter is a dotted-path ancestor of it. This is how a
 #     documented map row covers the free-form data inside it (label selectors,
 #     version-pin maps, podSecurityContext passthrough blocks). It

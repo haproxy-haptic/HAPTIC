@@ -8,8 +8,8 @@ templates:
 
 tests:
   # Baseline: with the plugin-triggering libraries off, the spoa-hub sidecar
-  # is not rendered. haproxy-ingress / nginx-ingress auto-enable coraza via
-  # spoaHub.plugins.coraza.enabled's `or` predicate (the documented tradeoff
+  # is not rendered. haproxy-ingress / nginx-ingress auto-enable waf via
+  # spoaHub.plugins.waf.enabled's `or` predicate (the documented tradeoff
   # for path-scoped `haproxy-ingress.github.io/waf` to work without a second
   # toggle), and the gateway library (on by default) auto-enables the `mirror`
   # plugin so HTTPRoute RequestMirror filters work out of the box. The default
@@ -220,20 +220,20 @@ tests:
           count: 1
       - matchRegex:
           path: data["config.toml"]
-          pattern: 'name = "coraza"'
+          pattern: 'name = "waf"'
       - matchRegex:
           path: data["config.toml"]
-          pattern: 'library = "libcoraza_plugin\.so"'
+          pattern: 'library = "libwaf_plugin\.so"'
 
   - it: should load the Rust WAF in the bootstrap and validator config
     template: spoa-hub-configmap.yaml
     set:
-      spoaHub.plugins.coraza.enabled: true
-      spoaHub.plugins.coraza.engine: rust
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.plugins.waf.engine: rust
     asserts:
       - matchRegex:
           path: data["config.toml"]
-          pattern: 'name = "coraza"\nlibrary = "libcoraza_rust_plugin\.so"'
+          pattern: 'name = "waf"\nlibrary = "libwaf_rust_plugin\.so"'
 
   - it: should select the Rust WAF for the controller-rendered hub config
     template: haproxytemplateconfig.yaml
@@ -241,12 +241,12 @@ tests:
       path: metadata.name
       value: haptic-config
     set:
-      spoaHub.plugins.coraza.enabled: true
-      spoaHub.plugins.coraza.engine: rust
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.plugins.waf.engine: rust
     asserts:
       - equal:
-          path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="coraza")].library
-          value: libcoraza_rust_plugin.so
+          path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="waf")].library
+          value: libwaf_rust_plugin.so
 
   # A burst of parallel requests above the adaptive limit must wait for a
   # slot inside Coraza's budget instead of being refused at once as
@@ -254,11 +254,11 @@ tests:
   - it: should give Coraza a bounded queue by default
     template: spoa-hub-configmap.yaml
     set:
-      spoaHub.plugins.coraza.enabled: true
+      spoaHub.plugins.waf.enabled: true
     asserts:
       - matchRegex:
           path: data["config.toml"]
-          pattern: 'name = "coraza"\nlibrary = "[^"]+"\nmessages = [^\n]+\ntimeout_ms = \d+\nmax_concurrency = \d+\nmax_queue = 64\n'
+          pattern: 'name = "waf"\nlibrary = "[^"]+"\nmessages = [^\n]+\ntimeout_ms = \d+\nmax_concurrency = \d+\nmax_queue = 64\n'
 
   - it: should give the controller-rendered Coraza plugin a bounded queue by default
     template: haproxytemplateconfig.yaml
@@ -266,10 +266,10 @@ tests:
       path: metadata.name
       value: haptic-config
     set:
-      spoaHub.plugins.coraza.enabled: true
+      spoaHub.plugins.waf.enabled: true
     asserts:
       - equal:
-          path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="coraza")].maxQueue
+          path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="waf")].maxQueue
           value: 64
 
   - it: should stage the fetched CRS setup alongside rules and data for admission
@@ -286,10 +286,10 @@ tests:
     template: haproxytemplateconfig.yaml
     set:
       controller.config.templatingSettings.extraContext.waf.dispatch.mode: default-on
-      spoaHub.plugins.coraza.enabled: false
+      spoaHub.plugins.waf.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: "The configured WAF dispatch/policy behavior requires spoaHub.plugins.coraza. Remove spoaHub.plugins.coraza.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog."
+          errorMessage: "The configured WAF dispatch/policy behavior requires spoaHub.plugins.waf. Remove spoaHub.plugins.waf.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog."
 
   - it: should reject forcing Coraza off with only a ConfigMap policy catalog
     template: haproxytemplateconfig.yaml
@@ -297,10 +297,10 @@ tests:
       controller.config.templatingSettings.extraContext.waf.policies.configMapRefs.security.namespace: security
       controller.config.templatingSettings.extraContext.waf.policies.configMapRefs.security.name: haptic-waf-policies
       controller.config.templatingSettings.extraContext.waf.policies.configMapRefs.security.key: policies.yaml
-      spoaHub.plugins.coraza.enabled: false
+      spoaHub.plugins.waf.enabled: false
     asserts:
       - failedTemplate:
-          errorMessage: "The configured WAF dispatch/policy behavior requires spoaHub.plugins.coraza. Remove spoaHub.plugins.coraza.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog."
+          errorMessage: "The configured WAF dispatch/policy behavior requires spoaHub.plugins.waf. Remove spoaHub.plugins.waf.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog."
 
   - it: should reject unknown Coraza dispatch fields
     template: haproxytemplateconfig.yaml
@@ -670,11 +670,11 @@ tests:
     template: spoa-hub-configmap.yaml
     set:
       spoaHub.plugins.fingerprinting.enabled: true
-      spoaHub.plugins.coraza.enabled: true
+      spoaHub.plugins.waf.enabled: true
     asserts:
       - matchRegex:
           path: data["config.toml"]
-          pattern: 'name = "coraza"'
+          pattern: 'name = "waf"'
       - matchRegex:
           path: data["config.toml"]
           pattern: 'name = "fingerprinting"'
@@ -920,17 +920,17 @@ tests:
   - it: should reject duplicate Coraza directives ownership
     template: spoa-hub-configmap.yaml
     set:
-      spoaHub.plugins.coraza.enabled: true
-      spoaHub.plugins.coraza.params: |
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.plugins.waf.params: |
         directives = "SecRuleEngine Off"
     asserts:
       - failedTemplate:
-          errorMessage: "spoaHub.plugins.coraza.params must not define directives; spoaHub.plugins.coraza.directives is its single owner."
+          errorMessage: "spoaHub.plugins.waf.params must not define directives; spoaHub.plugins.waf.directives is its single owner."
 
   - it: should derive Coraza request limits from the shared HAProxy body capacity
     template: spoa-hub-configmap.yaml
     set:
-      spoaHub.plugins.coraza.enabled: true
+      spoaHub.plugins.waf.enabled: true
       controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer.sizeBytes: 32768
       controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer.reservedBytes: 8192
     asserts:
@@ -947,12 +947,12 @@ tests:
   - it: should reject manual Coraza body-contract params
     template: spoa-hub-configmap.yaml
     set:
-      spoaHub.plugins.coraza.enabled: true
-      spoaHub.plugins.coraza.params: |
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.plugins.waf.params: |
         response_check = true
     asserts:
       - failedTemplate:
-          errorMessage: "spoaHub.plugins.coraza.params must not define request_body_limit, request_body_in_memory_limit, response_body_limit, or response_check. The chart derives request limits from controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer and disables unsupported response-body inspection."
+          errorMessage: "spoaHub.plugins.waf.params must not define request_body_limit, request_body_in_memory_limit, response_body_limit, or response_check. The chart derives request limits from controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer and disables unsupported response-body inspection."
 
   - it: should reject mirror message slots under plugin runtime settings
     template: spoa-hub-configmap.yaml
@@ -1016,7 +1016,7 @@ tests:
       value: haptic-config
     set:
       spoaHub.plugins.fingerprinting.enabled: true
-      spoaHub.plugins.coraza.enabled: true
+      spoaHub.plugins.waf.enabled: true
     asserts:
       - contains:
           path: spec.templatingSettings.extraContext.spoaHub.haproxy.messages

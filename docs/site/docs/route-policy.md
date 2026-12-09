@@ -159,7 +159,7 @@ weaken a `default-on` deny baseline, and unless
 `waf.dispatch.defaultEnforcement`. The route policy doesn't override enforcement
 mode.
 
-Requires `spoaHub.plugins.coraza.enabled=true`. GRPCRoute requires the selected
+Requires `spoaHub.plugins.waf.enabled=true`. GRPCRoute requires the selected
 catalog policy's `requestBody.mode` to be `none`. See the
 [WAF catalog documentation](./operations/waf-policies.md).
 

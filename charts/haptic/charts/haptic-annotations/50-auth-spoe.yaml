@@ -12,13 +12,13 @@
 #     (requires spoaHub.plugins.external-auth — see the plugin note below).
 #   - OAuth2-proxy: haproxy-ingress's `oauth` desugaring onto external-auth.
 #   - WAF: haproxy-ingress's waf / waf-mode enforcement-mode map + nginx's
-#     per-app modsecurity-snippet (both via the spoa-hub coraza plugin).
+#     per-app modsecurity-snippet (both via the spoa-hub waf plugin).
 #
 # Plugin requirement (accurate, not auto-enabled): the external-auth and WAF
 # capabilities only take effect when the operator has enabled the corresponding
-# spoa-hub plugin (spoaHub.plugins external-auth / coraza). The values layer
+# spoa-hub plugin (spoaHub.plugins external-auth / waf). The values layer
 # owns plugin enablement; these snippets never flip it on. The WAF snippets
-# fail-loud when their annotations are present without the coraza plugin (a
+# fail-loud when their annotations are present without the waf plugin (a
 # silent no-op would hide a real misconfiguration); the external-auth map
 # contributions mirror the vendor behaviour and populate the SPOE maps
 # unconditionally — the spoa-hub frontend wiring self-gates on the check-auth

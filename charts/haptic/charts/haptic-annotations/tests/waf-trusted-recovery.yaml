@@ -1,6 +1,6 @@
 validationTests:
   test-haptic-waf-trusted-missing-no-tenant-fallback:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - ingresses
     fixtures:
@@ -100,8 +100,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -143,16 +143,16 @@ validationTests:
       target: haproxy.cfg
       pattern: http-request deny deny_status 503 if \{ var\(txn.resource_key\) -m str default/trusted-ingress \}
     - type: not_contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: default/trusted-ingress
     - type: contains
       target: events
       pattern: cannot resolve safely
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^default/inline-policy policy:inline-safe$
   test-haptic-waf-trusted-missing-default:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     requires:
     - ingresses
     fixtures:
@@ -239,8 +239,8 @@ validationTests:
           messages:
           - check-request
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages:
           - check-request
           timeoutMs: 15
@@ -281,5 +281,5 @@ validationTests:
       target: haproxy.cfg
       pattern: http-request deny deny_status 503 if \{ var\(txn.resource_key\) -m str default/default-policy \}
     - type: contains
-      target: map:coraza-app.map
+      target: map:waf-app.map
       pattern: (?m)^default/inline-policy policy:inline-safe$

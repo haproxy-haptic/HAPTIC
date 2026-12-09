@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "api-gateway": ("libapi_gateway_plugin",),
-    "coraza": ("libcoraza_plugin", "libcoraza_rust_plugin"),
+    "waf": ("libwaf_plugin", "libwaf_rust_plugin"),
     "external-auth": ("libexternal_auth_plugin",),
     "fingerprinting": ("libfingerprinting_plugin",),
     "maxmind": ("libmaxmind_plugin",),
@@ -228,8 +228,8 @@ class SPOAPluginPreparationTests(unittest.TestCase):
 
     def test_rejects_tampered_cached_files(self):
         self.assert_all_verified(*self.run_preparation("valid"), (github_identity, gitlab_identity))
-        library = self.cached("coraza", f"libcoraza_rust_plugin-arm64-glibc{self.versions['SPOA_PLUGIN_GLIBC_VERSION']}.so")
-        sums = self.cached("coraza", "SHA256SUMS")
+        library = self.cached("waf", f"libwaf_rust_plugin-arm64-glibc{self.versions['SPOA_PLUGIN_GLIBC_VERSION']}.so")
+        sums = self.cached("waf", "SHA256SUMS")
         original = library.read_bytes(), sums.read_text()
         library.write_bytes(b"tampered")
         result, calls, _ = self.run_preparation("transport-failure")
@@ -256,7 +256,7 @@ class SPOAPluginPreparationTests(unittest.TestCase):
                 self.assertNotIn("Cached files in", result.stderr)
 
     def test_prunes_release_files_no_longer_pinned(self):
-        stale = [self.cache / "coraza/v0.0.1/SHA256SUMS", self.cache / "retired-plugin/v1.0.0/SHA256SUMS"]
+        stale = [self.cache / "waf/v0.0.1/SHA256SUMS", self.cache / "retired-plugin/v1.0.0/SHA256SUMS"]
         for path in stale:
             path.parent.mkdir(parents=True)
             path.write_text("stale")

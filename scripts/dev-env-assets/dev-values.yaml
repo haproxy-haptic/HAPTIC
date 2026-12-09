@@ -66,8 +66,8 @@ controller:
   # Route the rendered SPOA-hub TOML through the validator sidecar at
   # admission time. The webhook dry-renders the prospective config
   # (including any per-Ingress nginx.ingress.kubernetes.io/modsecurity-snippet
-  # inlined into [plugins.params.coraza].directives) and the validator
-  # calls each loaded plugin's validate() — the coraza plugin compiles
+  # inlined into [plugins.params.waf].directives) and the validator
+  # calls each loaded plugin's validate() — the waf plugin compiles
   # SecLang via Coraza and surfaces line-numbered diagnostics. Operators
   # applying an Ingress with a typo'd SecRule see the parser error in
   # the kubectl error message instead of a runtime hub crash.
@@ -208,13 +208,13 @@ spoaHub:
     # /waf and /waf-mode wire dispatch + enforcement correctly without
     # depending on the per-Ingress modsec-snippet path. The 7700xxx ID
     # range is intentionally distant from the 91xx/92xx range used by
-    # per-Ingress modsec-snippet tests — coraza rejects duplicate rule
+    # per-Ingress modsec-snippet tests — waf rejects duplicate rule
     # IDs across global directives + per-Ingress snippet appends, so
     # any e2e test inlining a SecRule must use a non-overlapping ID.
     # The runtime hub reloads on file-watch (haproxy-spoa-hub MR1), so
     # per-Ingress rules land in the running config without a pod
     # restart.
-    coraza:
+    waf:
       directives: |
         SecRuleEngine On
         SecRule REQUEST_HEADERS:User-Agent "@streq haptic-waf-block-probe" "id:7700201,phase:1,deny,status:403,msg:'haptic-e2e-waf-probe blocked'"

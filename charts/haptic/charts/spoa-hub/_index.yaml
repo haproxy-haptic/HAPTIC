@@ -56,37 +56,37 @@ _helm_load:
       when: *maxmindOff
 
 maps:
-  coraza-app.map:
+  waf-app.map:
     template: |
       # Coraza WAF per-Ingress app routing: <ns>/<name> (resource id) → app, so each
       # tenant's modsecurity-snippet rules stay isolated. Populated by nginx-ingress
-      # map-coraza-app-*; fed to the check-request SPOE app= arg (empty → default WAF).
+      # map-waf-app-*; fed to the check-request SPOE app= arg (empty → default WAF).
       # See https://haproxy-haptic.org/docs/latest/operations/spoa-hub/
-      {{ on_own_lines(render_glob "map-coraza-app-*") -}}
+      {{ on_own_lines(render_glob "map-waf-app-*") -}}
 
-  coraza-body.map:
+  waf-body.map:
     template: |
       # HAPTIC WAF body contract: <ns>/<name> →
       # "none|buffered any|json max_body_bytes". The centrally authored policy
       # decides whether this Ingress stays on the low-latency metadata path or
       # waits for a bounded complete request body.
-      {{ on_own_lines(render_glob "map-coraza-body-*") -}}
+      {{ on_own_lines(render_glob "map-waf-body-*") -}}
 
   haproxy-ingress-waf.map:
     template: |
       # Coraza WAF per-Ingress enforcement mode: <ns>/<name> → deny (block) | detect (shadow).
       # Populated by map-haproxy-ingress-waf-* snippets; read into
-      # txn.coraza_mode (empty → no opt-in; request skips the WAF SPOE roundtrip).
+      # txn.waf_mode (empty → no opt-in; request skips the WAF SPOE roundtrip).
       # See https://haproxy-haptic.org/docs/latest/operations/spoa-hub/
       {{ on_own_lines(render_glob "map-haproxy-ingress-waf-*") -}}
 
-  coraza-disabled.map:
+  waf-disabled.map:
     template: |
       # Coraza WAF per-path opt-out (only under waf.dispatch.mode=default-on): an entry
       # (keyed by host+path) excludes that path from the unconditional WAF SPOE dispatch.
-      # Populated by nginx-ingress map-coraza-disabled-* (enable-modsecurity: "false");
+      # Populated by nginx-ingress map-waf-disabled-* (enable-modsecurity: "false");
       # empty under the default opt-in dispatch. See https://haproxy-haptic.org/docs/latest/operations/spoa-hub/
-      {{ on_own_lines(render_glob "map-coraza-disabled-*") -}}
+      {{ on_own_lines(render_glob "map-waf-disabled-*") -}}
 
   auth-url.map:
     template: |

@@ -180,9 +180,9 @@ when testing another build.
 | `spoaHub.plugins.api-gateway.timeoutMs` | int | `25` | Hub-side processing timeout for JSON validation. The chart derives the message's outer HAProxy deadline from this value; increase only for measured CPU or scheduling pressure |
 | `spoaHub.plugins.api-gateway.maxConcurrency` | int/tpl | derived from sidecar memory (32 at the default 384Mi) | Ceiling for concurrent JSON parse/schema evaluations. With `adaptiveConcurrency` on (default) this is the controller's upper bound, not a fixed limit; derived from `spoaHub.resources` memory so it self-scales. Set a literal to override |
 
-## Coraza WAF
+## WAF plugin
 
-Template-side routing, policy catalogs, and Ingress-author permissions live in the structured `extraContext.waf` bag so raw `HAProxyTemplateConfig` users get the same behavior. Process and plugin execution settings live under `spoaHub.plugins.coraza`; neither tree aliases or overrides the other. A non-empty `policies.inline`, `policies.configMapRefs`, or `policies.defaultPolicy` activates policy governance—there is no second enable flag that can leave a configured catalog inert.
+Template-side routing, policy catalogs, and Ingress-author permissions live in the structured `extraContext.waf` bag so raw `HAProxyTemplateConfig` users get the same behavior. Process and plugin execution settings live under `spoaHub.plugins.waf`; neither tree aliases or overrides the other. A non-empty `policies.inline`, `policies.configMapRefs`, or `policies.defaultPolicy` activates policy governance—there is no second enable flag that can leave a configured catalog inert.
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -218,9 +218,9 @@ Template-side routing, policy catalogs, and Ingress-author permissions live in t
 | `controller.config.templatingSettings.extraContext.waf.policies.limits.maxCount` | int | `16` | Maximum policies across inline definitions and all trusted ConfigMaps |
 | `controller.config.templatingSettings.extraContext.waf.policies.limits.maxSecLangBytes` | int | `65536` | Maximum advanced SecLang bytes in one reusable policy |
 | `controller.config.templatingSettings.extraContext.waf.policies.limits.maxRuleExclusions` | int | `256` | Maximum structured Core Rule Set (CRS) rule-exclusion entries in one reusable policy |
-| `spoaHub.plugins.coraza.timeoutMs` | int | `15` | Hub-side processing timeout for WAF evaluation. The chart derives the message's outer HAProxy deadline from this value; this is a failure bound, not expected latency |
-| `spoaHub.plugins.coraza.maxConcurrency` | int/tpl | derived from sidecar memory (32 at the default 384Mi) | Ceiling for concurrent Coraza evaluations. With `adaptiveConcurrency` on (default) this is the controller's upper bound, not a fixed limit; derived from `spoaHub.resources` memory so it self-scales (give the sidecar more memory → higher ceiling). Set a literal to override |
-| `spoaHub.plugins.coraza.adaptiveConcurrency` | bool | `true` | Adjust concurrent WAF evaluations from measured latency, up to `maxConcurrency`. Set `false` for a fixed limit. Requires a hub image with adaptive concurrency support. |
+| `spoaHub.plugins.waf.timeoutMs` | int | `15` | Hub-side processing timeout for WAF evaluation. The chart derives the message's outer HAProxy deadline from this value; this is a failure bound, not expected latency |
+| `spoaHub.plugins.waf.maxConcurrency` | int/tpl | derived from sidecar memory (32 at the default 384Mi) | Ceiling for concurrent Coraza evaluations. With `adaptiveConcurrency` on (default) this is the controller's upper bound, not a fixed limit; derived from `spoaHub.resources` memory so it self-scales (give the sidecar more memory → higher ceiling). Set a literal to override |
+| `spoaHub.plugins.waf.adaptiveConcurrency` | bool | `true` | Adjust concurrent WAF evaluations from measured latency, up to `maxConcurrency`. Set `false` for a fixed limit. Requires a hub image with adaptive concurrency support. |
 
 ## Policy guardrails (governance)
 
@@ -894,20 +894,20 @@ One `PodMonitor` for every metrics endpoint on the HAProxy pod. See [Where to sc
 | `spoaHub.plugins.<name>.enabled` | bool/string | `'{{ false }}'` (templatable) | Per-plugin enable. Default value is a chart-evaluated `tpl` string so a plugin can auto-enable when the template libraries that rely on it are on; explicit `--set` bool always wins |
 | `spoaHub.plugins.<name>.timeoutMs` | int | per-plugin | Plugin processing timeout in milliseconds |
 | `spoaHub.plugins.<name>.maxConcurrency` | int/null | plugin default | Maximum plugin calls executing concurrently. Use this as the single owner of plugin CPU admission |
-| `spoaHub.plugins.<name>.maxQueue` | int/null | plugin default | Maximum calls waiting for a concurrency slot. Coraza defaults to `64`, so a burst waits for a slot within `timeoutMs`; `0` rejects excess work at once |
+| `spoaHub.plugins.<name>.maxQueue` | int/null | plugin default | Maximum calls waiting for a concurrency slot. The waf plugin defaults to `64`, so a burst waits for a slot within `timeoutMs`; `0` rejects excess work at once |
 | `spoaHub.plugins.<name>.queueTimeoutMs` | int/null | plugin default | Maximum queue wait when `maxQueue` is non-zero |
-| `spoaHub.plugins.<name>.adaptiveConcurrency` | bool | plugin default (on for coraza/api-gateway) | Adjust plugin concurrency from measured latency, up to `maxConcurrency`. Requires a hub image with adaptive concurrency support. |
+| `spoaHub.plugins.<name>.adaptiveConcurrency` | bool | plugin default (on for waf/api-gateway) | Adjust plugin concurrency from measured latency, up to `maxConcurrency`. Requires a hub image with adaptive concurrency support. |
 | `spoaHub.plugins.<name>.messages` | list | per-plugin | SPOE messages this plugin handles |
 | `spoaHub.plugins.<name>.dependsOn` | list | `[]` | Other plugin names this plugin must run after |
 | `spoaHub.plugins.<name>.params` | string | per-plugin | Free-form TOML blob spliced verbatim under `[plugins.params]` — use dotted keys (`x.y = "..."`) or fully qualified headers (`[plugins.params.x]`) for nested values; bare `[x]` headers close the params scope and break the config |
-| `spoaHub.plugins.coraza.engine` | string | `go` | WAF implementation for request inspection and policy validation. Select `go` for Coraza or `rust` for zentinel-modsec. See [Choose the WAF engine](operations/spoa-hub.md#choose-the-waf-engine). |
-| `spoaHub.plugins.coraza.directives` | string | OWASP CRS includes + `SecRuleEngine On` | Chart-wide Coraza WAF directives. Reusable policy applications and authorized per-Ingress rules layer on this base. Keep `SecRuleEngine On` *after* the includes — `@coraza.conf-recommended` sets `DetectionOnly`, so an earlier `On` is silently overridden and the WAF never blocks. Don't also set `directives` inside `params:`; the duplicate TOML field breaks the config |
+| `spoaHub.plugins.waf.engine` | string | `go` | WAF implementation for request inspection and policy validation. Select `go` for Coraza or `rust` for zentinel-modsec. See [Choose the WAF engine](operations/spoa-hub.md#choose-the-waf-engine). |
+| `spoaHub.plugins.waf.directives` | string | OWASP CRS includes + `SecRuleEngine On` | Chart-wide Coraza WAF directives. Reusable policy applications and authorized per-Ingress rules layer on this base. Keep `SecRuleEngine On` *after* the includes — `@coraza.conf-recommended` sets `DetectionOnly`, so an earlier `On` is silently overridden and the WAF never blocks. Don't also set `directives` inside `params:`; the duplicate TOML field breaks the config |
 | `spoaHub.plugins.mirror.targetTimeoutMs` | int | `2000` | Per-target timeout for asynchronous mirror requests. It's independent of application backend timeouts so a dead mirror releases shared hub capacity quickly |
 | `spoaHub.plugins.mirror.targetRetries` | int | `0` | Retry count for asynchronous mirror requests. The default avoids multiplying work against an unavailable observability target |
 | `spoaHub.securityContext` | map | See values.yaml | Container security context for the spoa-hub container. Default runs user and group 99, matching the pod's `fsGroup`, so the Unix socket the hub creates under `/run/spoa` is accessible to the HAProxy container; read-only root filesystem, no privilege escalation, all capabilities dropped |
 | `spoaHub.extraVolumeMounts` | list | `[]` | Extra volume mounts added to the spoa-hub container only (rendered through `tpl`) — for OpenID Connect (OIDC) client secrets (`sso-auth`) and similar plugin data |
 
-Available plugin names (`<name>`): `api-gateway`, `coraza`, `external-auth`, `fingerprinting`, `maxmind`, `mirror`, `rate-limit`, `sso-auth`. See `values.yaml` for each plugin's defaults and the upstream plugin README for the `params:` schema.
+Available plugin names (`<name>`): `api-gateway`, `waf`, `external-auth`, `fingerprinting`, `maxmind`, `mirror`, `rate-limit`, `sso-auth`. See `values.yaml` for each plugin's defaults and the upstream plugin README for the `params:` schema.
 
 ## Vector sidecar
 

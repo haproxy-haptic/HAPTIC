@@ -63,7 +63,7 @@ The validator MUST handle multiple concurrent connections from the same controll
   "files": [
     {
       "path": "/etc/haproxy-spoa-hub/config.toml",
-      "content": "[hub]\nlisten = \"0.0.0.0:9000\"\n\n[plugins.params.coraza]\ndirectives = \"SecRuleEngine On\"\n"
+      "content": "[hub]\nlisten = \"0.0.0.0:9000\"\n\n[plugins.params.waf]\ndirectives = \"SecRuleEngine On\"\n"
     }
   ]
 }
@@ -190,7 +190,7 @@ closed.
 ```text
 00 00 00 C1  # length: 193 bytes
 
-{"protocol_version":1,"files":[{"path":"/etc/haproxy-spoa-hub/config.toml","content":"[hub]\nlisten = \"0.0.0.0:9000\"\n\n[plugins.params.coraza]\ndirectives = \"SecRulRemoveById 942100\"\n"}]}
+{"protocol_version":1,"files":[{"path":"/etc/haproxy-spoa-hub/config.toml","content":"[hub]\nlisten = \"0.0.0.0:9000\"\n\n[plugins.params.waf]\ndirectives = \"SecRulRemoveById 942100\"\n"}]}
 ```
 
 ### Response

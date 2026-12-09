@@ -15,7 +15,7 @@ import (
 // TestIngressModSecuritySnippetRejectedByAdmission verifies the
 // validator-sidecar half of ADR-0007's per-Ingress modsecurity-snippet
 // path: an Ingress carrying a typo'd `nginx.ingress.kubernetes.io/modsecurity-snippet`
-// annotation must be rejected at admission time, with the coraza
+// annotation must be rejected at admission time, with the waf
 // plugin's parser diagnostic surfaced in the webhook denial message.
 //
 // Flow under test:
@@ -24,13 +24,13 @@ import (
 //  2. the apiserver dispatches the admission request to HAPTIC's webhook
 //  3. HAPTIC's dryrun-validator simulates the Ingress's effect on the
 //     in-memory resource store and re-renders the SPOA hub TOML with
-//     the new snippet appended into `[plugins.params.coraza].directives`
+//     the new snippet appended into `[plugins.params.waf].directives`
 //  4. the rendered TOML matches the chart's `general/spoa-hub-config.toml`
 //     glob (configured under `controller.validators.entries[*].files`),
 //     so the controller routes it to the `spoa-hub` validator socket
 //  5. the validator sidecar parses the TOML, sees the
-//     `[plugins.params.coraza]` subtree, and dispatches it to the coraza
-//     plugin's `validate()` override (haproxy-spoa-hub-plugin-coraza
+//     `[plugins.params.waf]` subtree, and dispatches it to the waf
+//     plugin's `validate()` override (haproxy-spoa-hub-plugin-waf
 //     v0.4.1+), which compiles SecLang via Coraza and captures any
 //     parser errors
 //  6. the diagnostic flows back through the validator wire protocol to
@@ -55,7 +55,7 @@ func TestIngressModSecuritySnippetRejectedByAdmission(t *testing.T) {
 			t.Helper()
 			config, err := execInHAProxyPod(ctx, "deployment/"+ControllerDeploymentName, "validators", "cat", "/etc/haproxy-spoa-hub/config.toml")
 			require.NoError(t, err)
-			require.Contains(t, config, expectedCorazaLibrarySetting(), "controller-side validator configuration")
+			require.Contains(t, config, expectedWafLibrarySetting(), "controller-side validator configuration")
 
 			client, err := cfg.NewClient()
 			if err != nil {
@@ -71,7 +71,7 @@ func TestIngressModSecuritySnippetRejectedByAdmission(t *testing.T) {
 			// at directive-load time. The plugin's `validate()`
 			// captures the line number from Coraza's debug logger and
 			// returns a `Diagnostic` the validator sidecar relays to
-			// HAPTIC. See haproxy-spoa-hub-plugin-coraza
+			// HAPTIC. See haproxy-spoa-hub-plugin-waf
 			// `tests/ffi_test.rs::test_waf_create_invalid_directives`
 			// for the FFI-level coverage of the same parser path.
 			brokenSnippet := `SecBogusDirective totally-invalid`
@@ -91,7 +91,7 @@ func TestIngressModSecuritySnippetRejectedByAdmission(t *testing.T) {
 			// reading hub logs. Coraza's parser surfaces the
 			// directive name lowercased (`unknown directive
 			// "secbogusdirective"`) — match the lowercased form so
-			// the test stays insensitive to coraza's normalisation
+			// the test stays insensitive to waf's normalisation
 			// without needing a regex.
 			lowered := strings.ToLower(err.Error())
 			if !strings.Contains(lowered, "secbogusdirective") {

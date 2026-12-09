@@ -91,7 +91,7 @@ var MetricsServerYAML []byte
 // Gateway API / Ingress conformance suites. Stripped-down version of
 // dev-values.yaml: no HTTP-store demo (the blocklist URL was burning
 // 7s per render against an unreachable service in conformance), no
-// coraza WAF override (e2e-specific). Keeps the 10/10/50ms timing
+// waf WAF override (e2e-specific). Keeps the 10/10/50ms timing
 // preset because the conformance suite's 5s-poll-vs-all-disabled-
 // slots race requires it (see comment block in this file). The e2e
 // suite selects via the HAPTIC_E2E_PROFILE env var:

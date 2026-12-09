@@ -30,7 +30,7 @@ import (
 //
 // The trigger is an Ingress with `nginx.ingress.kubernetes.io/modsecurity-snippet`.
 // The chart-library inlines the annotation value into the rendered TOML's
-// coraza directives field; that's a real config delta the controller
+// waf directives field; that's a real config delta the controller
 // must push and the hub must observe. We verify two facts after applying
 // the Ingress:
 //

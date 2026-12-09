@@ -66,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The bundled Coraza plugin is the v0.12.1 release instead of a release candidate. Its Rust engine builds on zentinel-modsec 0.18.0 and names matched fields in `waf_matched_var` as ModSecurity v3 does (`ARGS:id` instead of `ARGS_GET:id`).
+- The bundled WAF plugin is the v0.13.0 release instead of a release candidate. Its Rust engine builds on zentinel-modsec 0.18.0 and names matched fields in `waf_matched_var` as ModSecurity v3 does (`ARGS:id` instead of `ARGS_GET:id`).
 - The bundled SPOA hub is the v0.13.1 release instead of a release candidate, and the bundled plugins other than Coraza are new patch releases built with Rust 1.100: api-gateway v0.1.2, external-auth v0.6.2, fingerprinting v0.3.2, maxmind v0.5.2, mirror v0.6.2, rate-limit v0.6.2 and sso-auth v0.4.3. The mirror plugin's HTTPS client uses the aws-lc-rs crypto provider instead of ring.
 - Admission, HTTP-store promotion and input selection run `haproxy -c` and the rendered-output validators at the same time, so validation takes the longer of the two instead of their sum. A configuration both refuse still reports HAProxy's error ([#822](https://github.com/haproxy-haptic/HAPTIC/issues/822)).
 - Templates compile each `regexp()` pattern and each `regex_search` pattern with a counted repeat such as `{0,62}` once per engine instead of on every call. The `regex_search` cache bounds the total size of the programs it keeps rather than each one ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
@@ -78,7 +78,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The bundled maxmind plugin is v0.5.0, which indexes arrays in lookup paths, such as `[subdivisions, "0", iso_code]`.
 - The bundled rate-limit plugin is v0.6.0. The WAF client penalty's per-request read no longer waits for the shared store when a pod's cached verdict has just expired: the pod answers from it while it refreshes the verdict in the background, for up to `meter_stale_ms` (30 s by default), and never serves a penalty past the moment the score drains.
 - The bundled hub reuses registered plugin metric handles. The Rust WAF reuses repeated transformations across rules and reduces rule-ID and keyword lookup costs.
-- The bundled SPOA hub returns WAF decisions faster. Both WAF engines now omit routine OWASP CRS bookkeeping from `plugin_coraza_rule_hits_total` by default.
+- The bundled SPOA hub returns WAF decisions faster. Both WAF engines now omit routine OWASP CRS bookkeeping from `plugin_waf_rule_hits_total` by default.
 - Adding or removing a TLS certificate updates HAProxy at runtime instead of reloading it, wherever its crt-list line lands. A change to the default certificate, or one that would change which line serves an SNI name two lines share, still reloads.
 - `haptic_rejected_watched_inputs` carries `resource_type`, `namespace`, and `name` labels, one series per rejected resource, so an alert names the resource to fix.
 
@@ -106,14 +106,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `extraContext.ipBlocklists` refuses clients whose address is on a public blocklist. It's off by default; when enabled, the Spamhaus DROP lists apply, and further bundled or custom lists are opt-in.
 - `extraContext.maxmind.databases` and `extraContext.maxmind.lookups` deliver GeoIP databases to the bundled maxmind plugin: the controller downloads and refreshes each database, and every request gets each lookup's result as `txn.hub.maxmind.<outputVar>`. Declaring a database enables the plugin ([#743](https://github.com/haproxy-haptic/HAPTIC/issues/743)).
 - `blobs.enabled` gives the controller and each HAProxy pod a disk-backed `blobs` volume of `blobs.sizeLimit` at `/var/lib/haptic/blobs`, read-only in the validator and the spoa-hub, and starts the controller and the agent with `--blob-dir`; `blobs.maxSize` caps one blob. It's on whenever `extraContext.maxmind.databases` is set ([#743](https://github.com/haproxy-haptic/HAPTIC/issues/743)).
-- Set `spoaHub.plugins.coraza.engine: rust` to inspect requests and validate WAF policies with the bundled Rust engine, which follows ModSecurity v3 rather than Go Coraza. Go Coraza remains the default.
+- Set `spoaHub.plugins.waf.engine: rust` to inspect requests and validate WAF policies with the bundled Rust engine, which follows ModSecurity v3 rather than Go Coraza. Go Coraza remains the default.
 - `haproxy-haptic.org/upstream-authorization-secret` replaces the request's `Authorization` header with a value from a Secret in the Ingress's namespace, after every client check ([#672](https://github.com/haproxy-haptic/HAPTIC/issues/672)).
 - `HAProxyRoutePolicy` `spec.upstreamAuthorization.secretRef` does the same for HTTPRoute and GRPCRoute rules, from an immutable Secret in the policy's namespace ([#676](https://github.com/haproxy-haptic/HAPTIC/issues/676)).
 - WAF policies accept `extends: <policy>` to build on a trusted policy, so a per-route exclusion no longer copies the whole baseline; self-service policies can extend trusted ones ([#694](https://github.com/haproxy-haptic/HAPTIC/issues/694)).
 
 #### Changed
 
-- `spoaHub.plugins.coraza.maxQueue` defaults to `64` instead of `0`. A burst of parallel requests above Coraza's adaptive concurrency limit, such as a package manager fetching many index files at once, now waits for a slot within `timeoutMs` instead of being answered `overloaded` and marked `waf_degraded`. Set `0` to restore the previous behaviour.
+- **BREAKING:** The SPOA hub's WAF plugin is renamed from `coraza` to `waf`: move `spoaHub.plugins.coraza` to `spoaHub.plugins.waf`, read its variables as `txn.hub.waf.*`, and update dashboards and alerts from `plugin_coraza_*` to `plugin_waf_*` metrics. A render that still sets `spoaHub.plugins.coraza` fails.
+- `spoaHub.plugins.waf.maxQueue` defaults to `64` instead of `0`. A burst of parallel requests above Coraza's adaptive concurrency limit, such as a package manager fetching many index files at once, now waits for a slot within `timeoutMs` instead of being answered `overloaded` and marked `waf_degraded`. Set `0` to restore the previous behaviour.
 - The base library collapses blank lines in `haproxy.cfg` with `collapse_blank_lines` instead of a regular-expression template; the output is unchanged and the step is about 20 times faster ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
 - **BREAKING:** `vector.socketPath` is removed because HAProxy now reaches Vector over loopback UDP. A render that still sets it fails until you delete it from your values.
 - Backends without an explicit algorithm use `balance random` (power of two choices) instead of `roundrobin`, steering requests away from loaded pods. Set `haproxy-haptic.org/load-balance: roundrobin` to keep the previous distribution.
