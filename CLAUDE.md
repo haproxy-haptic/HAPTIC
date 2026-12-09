@@ -39,6 +39,19 @@ The test for the exception: *could an operator plausibly swap this resource out 
 
 **Corollary on the chart side.** Resource-specific behaviour lives in resource-specific libraries (`ingress.yaml`, `gateway/*.yaml`, `haproxytech.yaml`, etc.), never in `base.yaml`. Vendor annotation libraries (`haproxy-ingress/`, `nginx-ingress/`, etc.) follow the same pattern. See `charts/CLAUDE.md` for the chart-side version.
 
+## Every Template Is First-Class (RULE #7)
+
+**HAPTIC has no first- and second-class templates.** The libraries bundled with the chart and the templates an operator or user writes are treated exactly the same: the same CRDs, the same delivery path, the same rendering, the same validation, and the same ability to inspect, override, replace or edit them.
+
+**What this rules out:**
+
+- Embedding template content in the controller binary or image, or loading bundled content from anywhere a user's own template cannot come from.
+- Any code path, flag, fast path, cache, validation shortcut or feature that exists only for bundled libraries.
+- Refusing or ignoring an edit, override or replacement of a bundled library that would be accepted for a user's own library.
+- Coupling template content to a controller version, so that a library only works with the image it was built into.
+
+**Consequence.** A size, performance or upgrade problem caused by bundled template content is solved in a way that applies equally to user templates (for example, by changing how every library is stored or delivered), never by moving bundled content out of the user-visible path. Do not propose a design that only works because the content is bundled.
+
 ## Validation Is Never Traded Away (RULE #2)
 
 **Sacrificing validation to make an operation succeed is ALWAYS out of the question.**
