@@ -77,10 +77,12 @@ application, so it fails when any part of that path fails.
 | Setting | Default | Meaning |
 |---------|---------|---------|
 | `port` | `8405` | Listener for the replicas' votes and the status endpoint |
-| `maxWithdrawnPercent` | `50` | The largest share of sites that may be withdrawn, from 0 to 100; when the majority verdict would withdraw more, none is withdrawn |
+| `maxWithdrawnPercent` | `50` | The largest share of a group's sites that may be withdrawn, from 0 to 100, sites without an address included; when the majority verdict would withdraw more, none of the group's sites is withdrawn |
 | `statusHosts` | none | Hosts on which the HTTP frontends answer the status endpoint |
 | `peers` | the chart's headless Service | DNS name that resolves to the ready HAProxy pods; HAProxy resolves it at runtime and checks up to 64 of them |
-| `sites.<name>.address` | required | The IPv4 or IPv6 address DNS publishes for the site |
+| `sites.<name>.address` | none | The IPv4 or IPv6 address DNS publishes for the site; leave it out for a [site without an address](#sites-without-an-address) |
+| `sites.<name>.group` | `default` | The [group](#group-sites-by-service) of sites that are alternatives to this one |
+| `groups.<name>.maxWithdrawnPercent` | `maxWithdrawnPercent` | The withdrawal limit for that group |
 | `sites.<name>.probe.address` | required | The address each replica probes the site through |
 | `sites.<name>.probe.port` | `443`, or `80` without TLS | The probe's port |
 | `sites.<name>.probe.host` | required | The probe's `Host` header and TLS server name |
@@ -93,9 +95,58 @@ application, so it fails when any part of that path fails.
 | `sites.<name>.fall` | `2` | Consecutive failed probes before a replica calls the site sick |
 | `sites.<name>.rise` | `120` | Consecutive successful probes before a replica calls a sick site healthy again |
 
-A site name is a DNS label of up to 32 characters. HAPTIC rejects a
-configuration with one site, a duplicate address or probe target, or an unknown
-setting, and names the setting to fix.
+A site or group name is a DNS label of up to 32 characters. HAPTIC rejects a
+configuration with one site, a group with one site, a duplicate address or
+probe target, settings for a group no site names, or an unknown setting, and
+names the setting to fix.
+
+### Group sites by service
+
+Put sites in one group when they're alternatives to each other: the sites of
+one service, where clients of a withdrawn site go to another site of the same
+group. Sites without `group` share the group `default`, so a configuration for
+one service needs no groups. The fleet applies the withdrawal limit and the
+abstention of a replica that calls every site sick to each group on its own.
+
+Without groups, sites of unrelated services would affect each other. With two
+login load balancers and three relay servers in one group, two withdrawn relay
+servers would use up the default 50 % limit and block withdrawing a gray-failing
+login load balancer. A replica that sees the relay sites sick would also count
+toward abstaining for the login sites. Separate groups keep both decisions
+within one service:
+
+```yaml
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        siteHealth:
+          groups:
+            relay:
+              maxWithdrawnPercent: 34   # one of the three relay servers
+          sites:
+            login-a:
+              group: login
+              address: 203.0.113.10
+              probe: {address: 198.51.100.5, host: login.example.com, path: /healthz}
+            login-b:
+              group: login
+              address: 203.0.113.20
+              probe: {address: 198.51.100.6, host: login.example.com, path: /healthz}
+            relay-a:
+              group: relay
+              probe: {address: 198.51.100.15, port: 8080, host: relay.example.com, path: /healthz, tls: false}
+            relay-b:
+              group: relay
+              probe: {address: 198.51.100.16, port: 8080, host: relay.example.com, path: /healthz, tls: false}
+            relay-c:
+              group: relay
+              probe: {address: 198.51.100.17, port: 8080, host: relay.example.com, path: /healthz, tls: false}
+```
+
+Each group needs at least two sites, one to withdraw and one to serve. A
+group of one site could only be withdrawn with nothing left to take its
+clients, so HAPTIC rejects it.
 
 ## Give the verdict to your checker
 
@@ -132,7 +183,8 @@ A request for `/healthz` on `vpn.example.com`, with a `User-Agent` containing
 `ExampleDNS` and a site's address as its destination, gets `503` while that site
 is withdrawn, and the access-log field `denied_by` is `site_withdrawn`.
 Otherwise the request takes its normal route, so the checker still sees your
-application's answer. Leave out `user-agent` to match any checker.
+application's answer. Leave out `user-agent` to match any checker. Admission
+rejects the annotation while no site has an address.
 
 ### Out of band: one status URL per site
 
@@ -146,6 +198,59 @@ sessions at its site. Each replica answers
 - on every `statusHosts` host in the HTTP and HTTPS frontends.
 
 It returns `200 serving` or `503 withdrawn`, and `404` for an unknown site.
+
+### Sites without an address
+
+Leave out a site's `address` when nothing checks it in band, for example when
+the service at each site reads its own site's verdict. Such a site is probed,
+voted on, and answered on `/.well-known/haptic/sites/<name>` and in the
+[metrics](#monitor-it) like any other site. No request's destination matches it, so the `site-health-check`
+annotation never answers `503` for it.
+
+It still takes part in its group's decision. A replica that calls every site of
+the group sick, this one included, abstains for the group, and the group's
+withdrawal limit counts sites with and without an address alike. With two sites
+that have an address and one that doesn't in one group, the default limit of
+50 % allows one withdrawn site among the three. Give such sites their own
+[group](#group-sites-by-service) when they belong to another service.
+
+This example declares a UDP service that runs at two sites, as its own group.
+While its site is withdrawn, the service stops accepting new sessions and asks
+its clients to reconnect to another site. Each replica probes an HTTP health endpoint that the
+service serves on a stable address at each site:
+
+```yaml
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        siteHealth:
+          sites:
+            relay-a:
+              group: relay
+              probe:
+                address: 198.51.100.15  # the service's health endpoint at site A
+                port: 8080
+                host: relay.example.com
+                path: /healthz
+                tls: false
+            relay-b:
+              group: relay
+              probe:
+                address: 198.51.100.16
+                port: 8080
+                host: relay.example.com
+                path: /healthz
+                tls: false
+```
+
+The service at site A asks `/.well-known/haptic/sites/relay-a` on the
+site-health port or a status host and treats `503` as withdrawn.
+
+A probe covers only the path that its HTTP request takes to the health
+endpoint. It doesn't cover a path the service's own traffic takes without
+HTTP, such as a UDP port forward in front of the service: if that forward
+fails while the health endpoint still answers, the site stays serving.
 
 ### Checker examples
 
@@ -167,20 +272,22 @@ the fleet already applied the hysteresis.
 2. **Vote.** Each replica serves its votes on the site-health port and checks
    the votes of every ready HAProxy pod that `peers` resolves to, so every
    replica counts the same votes.
-   Only pods that serve the same set of sites vote. A replica that calls every
-   site sick abstains by voting all of them healthy, because it's more likely cut
-   off itself than every site at once.
+   Only pods that serve the same sites in the same groups vote. A replica that
+   calls every site of a group sick abstains for that group by voting all of its
+   sites healthy, because it's more likely cut off itself than every site of a
+   service at once.
 3. **Decide.** A site is withdrawn when all of these hold:
     - at least two replicas vote,
     - fewer than half of the voters call the site healthy,
-    - the sites withdrawn this way are at most `maxWithdrawnPercent` of all sites.
+    - the sites of its group withdrawn this way are at most the group's
+      `maxWithdrawnPercent` of the group's sites.
 
 | Situation | Result |
 |-----------|--------|
 | A majority of voters calls one site sick | Withdrawn until a majority calls it healthy again |
 | Only a minority calls a site sick | Nothing is withdrawn |
-| The majority verdict exceeds the limit, for example 3 of 4 sites at the default 50 % | Nothing is withdrawn |
-| Every site fails for every replica, for example a regional incident | Every replica abstains; nothing is withdrawn |
+| The majority verdict exceeds a group's limit, for example 3 of 4 sites at the default 50 % | Nothing is withdrawn in that group; other groups decide on their own |
+| Every site of a group fails for every replica, for example a regional incident | Every replica abstains for that group; nothing is withdrawn in it |
 | Fewer than two voters: one replica, or replicas that can't reach each other | Nothing is withdrawn |
 
 Every degraded case fails open: the checker then sees the application's answer,
@@ -253,9 +360,10 @@ active servers of these backends:
 | `site-health_probe_<site>` | `1` while this replica's probe calls the site healthy |
 | `site-health_votes_<site>` | Voters that call the site healthy |
 | `site-health_voters` | Replicas this replica counts as voters |
-| `site-health_within-limit` | `1` while withdrawals are allowed; `0` while the withdrawal limit holds them all back |
+| `site-health_within-limit_<group>` | `1` while the group's withdrawals are allowed; `0` while its withdrawal limit holds them all back |
 
-Sites the fleet withdraws, per replica:
+Sites a majority of the voters calls sick, per replica. Such a site is withdrawn
+while its group's `site-health_within-limit_<group>` is `1`:
 
 ```promql
 (
@@ -264,20 +372,23 @@ Sites the fleet withdraws, per replica:
   haproxy_backend_active_servers{proxy="site-health_voters"}
 )
 and on (instance) haproxy_backend_active_servers{proxy="site-health_voters"} >= 2
-and on (instance) haproxy_backend_active_servers{proxy="site-health_within-limit"} == 1
 ```
 
-The withdrawal limit holds every withdrawal back:
+A group's withdrawal limit holds every withdrawal in it back:
 
 ```promql
-haproxy_backend_active_servers{proxy="site-health_within-limit"} == 0
+haproxy_backend_active_servers{proxy=~"site-health_within-limit_.*"} == 0
 ```
 
-A replica abstains because its probes call every site sick:
+A replica abstains for the group `relay` because its probes call every site of
+that group sick:
 
 ```promql
-sum by (instance) (haproxy_backend_active_servers{proxy=~"site-health_probe_.*"}) == 0
+sum by (instance) (haproxy_backend_active_servers{proxy=~"site-health_probe_relay-.*"}) == 0
 ```
+
+The last query relies on the sites' names sharing a prefix; adjust the
+`proxy` pattern to the names of your group's sites.
 
 Fewer than two voters, so nothing can be withdrawn:
 

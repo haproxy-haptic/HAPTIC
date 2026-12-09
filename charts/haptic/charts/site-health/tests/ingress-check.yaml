@@ -8,6 +8,14 @@ _fx:
   siteHealthSites: &siteHealthSites
     zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com, path: /healthz}}
     zone-b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com, path: /healthz}}
+  siteHealthOutOfBandSites: &siteHealthOutOfBandSites
+    zone-a: {probe: {address: 198.51.100.5, host: vpn.example.com, path: /healthz}}
+    zone-b: {probe: {address: 198.51.100.6, host: vpn.example.com, path: /healthz}}
+  siteHealthCheckIngress: &siteHealthCheckIngress
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: path=/healthz}}
+      spec: {ingressClassName: haptic, rules: [{host: vpn.example.com, http: *siteHealthRoot}]}
 
 validationTests:
   test-site-health-check:
@@ -39,6 +47,49 @@ validationTests:
         pattern: 'http-request set-var\(txn\.sh_voters\) nbsrv\(site-health_voters\) if \{ dst 203\.0\.113\.10 203\.0\.113\.20 \} \{ path /healthz \} \{ req\.hdr\(host\),field\(1,:\) -i vpn\.example\.com vpn2\.example\.com \} \{ req\.hdr\(user-agent\) -m sub "ExampleDNS Monitor/2\.0" \}\n'
       - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_healthy\) nbsrv\(site-health_votes_zone-b\) if \{ var\(txn\.sh_voters\) -m found \} \{ dst 203\.0\.113\.20 \}\n'}
       - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.denied_by\) str\(site_withdrawn\) if \{ var\(txn\.sh_withdraw\) -m bool \}\n  http-request return status 503 content-type text/plain string "site withdrawn" if \{ var\(txn\.sh_withdraw\) -m bool \}'}
+
+  test-site-health-check-out-of-band-site:
+    description: >-
+      A site without an address is never matched by the checker's destination,
+      but still counts toward the withdrawal limit (50 % of 3 sites).
+    extraContext:
+      siteHealth:
+        sites:
+          zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com, path: /healthz}}
+          zone-b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com, path: /healthz}}
+          zone-c: {probe: {address: 198.51.100.7, port: 8443, host: relay.example.com, path: /healthz}}
+    fixtures: {ingresses: *siteHealthCheckIngress}
+    assertions:
+      - type: haproxy_valid
+      - {type: match_count, target: haproxy.cfg, expected: "3", pattern: 'http-request set-var\(txn\.sh_voters\) nbsrv\(site-health_voters\) if \{ dst 203\.0\.113\.10 203\.0\.113\.20 \} \{ path /healthz \} \{ req\.hdr\(host\),field\(1,:\) -i vpn\.example\.com \}\n'}
+      - {type: match_count, target: haproxy.cfg, expected: "3", pattern: 'http-request set-var\(txn\.sh_healthy\) nbsrv\(site-health_votes_zone-b\) if \{ var\(txn\.sh_voters\) -m found \} \{ dst 203\.0\.113\.20 \}\n'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'nbsrv\(site-health_votes_zone-c\) if \{ var\(txn\.sh_voters\) -m found \} \{ dst '}
+      - type: match_count
+        target: haproxy.cfg
+        expected: "3"
+        pattern: '# site-health-check \(edge/vpn\)\n(?:\s*http-request .*\n)*?\s*http-request set-var\(txn\.sh_withdrawn\) var\(txn\.sh_withdrawn\),add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ var\(txn\.sh_group\) -m int 0 \} \{ nbsrv\(site-health_votes_zone-c\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \}\n(?:\s*http-request .*\n)*?\s*http-request set-var\(txn\.sh_withdraw\) bool\(true\) if .* \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 150 \}\n'
+        description: Each HTTP frontend's check counts zone-c among the withdrawn sites.
+
+  test-site-health-check-all-out-of-band-rejected:
+    description: With no site address, the checker's request can never match, so admission rejects the annotation.
+    extraContext:
+      renderMode: admission
+      siteHealth: {sites: *siteHealthOutOfBandSites}
+    fixtures: {ingresses: *siteHealthCheckIngress}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check', but no site in controller.config.templatingSettings.extraContext.siteHealth.sites has an address; the Ingress is rejected."}
+
+  test-site-health-check-all-out-of-band-reconcile-skips:
+    description: On reconcile the annotation gets a Warning Event while the status endpoint keeps serving.
+    extraContext:
+      renderMode: reconcile
+      siteHealth: {sites: *siteHealthOutOfBandSites}
+    fixtures: {ingresses: *siteHealthCheckIngress}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: events, pattern: "InvalidAnnotationValue[^\\n]*Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check', but no site [^\\n]* has an address; its checker requests take their normal route\\."}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'site_withdrawn'}
+      - {type: contains, target: haproxy.cfg, pattern: 'string "serving" if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/zone-a /\.well-known/haptic/sites/zone-b \}'}
 
   test-site-health-check-malformed-rejected:
     description: An unknown key in the annotation is rejected at admission.

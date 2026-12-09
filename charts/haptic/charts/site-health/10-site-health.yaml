@@ -1,19 +1,21 @@
 # Site health: a health source for health-checked DNS and global server load
-# balancing. A site is one load balancer that DNS publishes an address of. Every
+# balancing. A site is one load balancer, usually one that DNS publishes an
+# address of; sites that are alternatives to each other form a group. Every
 # HAProxy replica probes every site; the fleet calls a site withdrawn when a
-# majority of the replicas calls it sick, and exposes that verdict to checkers:
+# majority of the replicas calls it sick, within its group's withdrawal limit,
+# and exposes that verdict to checkers:
 #   - out of band, as /.well-known/haptic/sites/<name> (200 serving, 503 withdrawn)
 #     on the site-health listener and on extraContext.siteHealth.statusHosts;
-#   - in band, through the haproxy-haptic.org/site-health-check annotation
-#     (20-ingress-check), which answers a checker's own request through a
-#     withdrawn site with 503.
+#   - in band, for a site with an address, through the
+#     haproxy-haptic.org/site-health-check annotation (20-ingress-check), which
+#     answers a checker's own request through a withdrawn site with 503.
 # Design, defaults and failure modes: docs/site/docs/operations/site-health.md.
 #
 # Rendered while extraContext.siteHealth.sites declares a site:
 #   site-health_probe_<site>   this replica's probe of the site
 #   site-health_voters         ready HAProxy pods (from DNS) that vote on the same sites
 #   site-health_votes_<site>   ready HAProxy pods (from DNS) that call the site healthy
-#   site-health_within-limit   DOWN while the withdrawal limit holds every withdrawal back
+#   site-health_within-limit_<group>  DOWN while the group's withdrawal limit holds its withdrawals back
 # and the site-health frontend, which serves this replica's votes to the others.
 templateSnippets:
   util-site-health:
@@ -21,7 +23,9 @@ templateSnippets:
       {%- import "util-haproxy-duration" for HAProxyDurationMs -%}
       {#- SiteHealth() returns the validated extraContext.siteHealth, cached per
           render, or fails the render naming the setting to fix. "sites" is
-          sorted by name; an empty list means the feature is off. -#}
+          sorted by name; an empty list means the feature is off. A site's
+          "address" is "" when it has none (out of band only). "groups" is
+          sorted by name; a site's "groupIndex" is its group's index there. -#}
       {%- var SiteHealth = func() map[string]any {
         var cached, _ = shared.ComputeIfAbsent("siteHealth", func() any {
           var root = "controller.config.templatingSettings.extraContext.siteHealth"
@@ -48,8 +52,8 @@ templateSnippets:
             return split(blocks[s][0], "/")[0], true
           }
           for key := range cfg {
-            if key != "port" && key != "maxWithdrawnPercent" && key != "statusHosts" && key != "sites" && key != "peers" {
-              return root + "." + key + " isn't a site-health setting. Use port, maxWithdrawnPercent, statusHosts, sites or peers."
+            if key != "port" && key != "maxWithdrawnPercent" && key != "statusHosts" && key != "sites" && key != "groups" && key != "peers" {
+              return root + "." + key + " isn't a site-health setting. Use port, maxWithdrawnPercent, statusHosts, sites, groups or peers."
             }
           }
           var port = str(cfg, "port", "8405")
@@ -86,7 +90,8 @@ templateSnippets:
           var sites = []any{}
           var seenAddress = map[string]string{}
           var seenProbe = map[string]string{}
-          var siteFields = map[string]bool{"address": true, "probe": true, "interval": true, "timeout": true, "fall": true, "rise": true}
+          var siteFields = map[string]bool{"address": true, "group": true, "probe": true, "interval": true, "timeout": true, "fall": true, "rise": true}
+          var groupSites = map[string][]any{}
           var probeFields = map[string]bool{"address": true, "port": true, "host": true, "path": true, "status": true, "text": true, "tls": true}
           for _, nameAny := range sort_strings(names) {
             var name = tostring(nameAny)
@@ -96,21 +101,30 @@ templateSnippets:
             }
             var site, siteOK = sitesRaw[name].(map[string]any)
             if !siteOK {
-              return at + " must be a map with address and probe."
+              return at + " must be a map with a probe and an optional address."
             }
             for key := range site {
               if !siteFields[key] {
-                return at + "." + key + " isn't a site setting. Use address, probe, interval, timeout, fall or rise."
+                return at + "." + key + " isn't a site setting. Use address, group, probe, interval, timeout, fall or rise."
               }
             }
-            var address, addressOK = parseIP(str(site, "address", ""))
-            if !addressOK {
-              return at + ".address must be the IPv4 or IPv6 address DNS publishes for the site, got '" + str(site, "address", "") + "'."
+            var group = str(site, "group", "default")
+            if !regex_search(group, `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`) {
+              return at + ".group must be a DNS label of up to 32 lowercase letters, digits and '-', got '" + group + "'."
             }
-            if other := seenAddress[address]; other != "" {
-              return at + ".address " + address + " is also site " + other + "'s address."
+            groupSites[group] = append(groupSites[group], name)
+            var address = ""
+            if _, declared := site["address"]; declared {
+              var parsed, addressOK = parseIP(str(site, "address", ""))
+              if !addressOK {
+                return at + ".address must be the IPv4 or IPv6 address DNS publishes for the site, got '" + str(site, "address", "") + "'."
+              }
+              if other := seenAddress[parsed]; other != "" {
+                return at + ".address " + parsed + " is also site " + other + "'s address."
+              }
+              seenAddress[parsed] = name
+              address = parsed
             }
-            seenAddress[address] = name
             var probe, probeOK = (site["probe"] | fallback(map[string]any{})).(map[string]any)
             if !probeOK {
               return at + ".probe must be a map."
@@ -175,7 +189,7 @@ templateSnippets:
               return at + ".rise must be an integer from 1 to 9999, got '" + rise + "'."
             }
             sites = append(sites, map[string]any{
-              "name": name, "address": address,
+              "name": name, "address": address, "group": group,
               "probeAddress": probeAddress, "probePort": toint(probePort), "host": host, "path": path,
               "status": status, "text": text, "tls": tls == "true",
               "interval": interval, "timeout": timeout, "fall": fall, "rise": rise,
@@ -183,6 +197,44 @@ templateSnippets:
           }
           if len(sites) == 1 {
             return root + ".sites declares one site; site health needs at least 2, one to withdraw and one to serve."
+          }
+          var groupsRaw, groupsOK = (cfg["groups"] | fallback(map[string]any{})).(map[string]any)
+          if !groupsOK {
+            return root + ".groups must be a map of group name to group settings."
+          }
+          for _, gAny := range keys(groupsRaw) {
+            var g = tostring(gAny)
+            var settings, settingsOK = groupsRaw[g].(map[string]any)
+            if len(groupSites[g]) == 0 || !settingsOK {
+              return root + ".groups." + g + " must be a map of settings for a group a site names in sites.<name>.group."
+            }
+            for key := range settings {
+              if key != "maxWithdrawnPercent" {
+                return root + ".groups." + g + "." + key + " isn't a group setting. Use maxWithdrawnPercent."
+              }
+            }
+          }
+          var groups = []any{}
+          var groupIndex = map[string]int{}
+          var memberships = []any{}
+          for _, gAny := range keys(groupSites) {
+            var g = tostring(gAny)
+            var members = groupSites[g]
+            if len(members) == 1 {
+              return root + ".sites." + tostring(members[0]) + " is the only site in group " + g + "; a group needs at least 2 sites, one to withdraw and one to serve."
+            }
+            var settings = (groupsRaw[g] | fallback(map[string]any{})).(map[string]any)
+            var percent = str(settings, "maxWithdrawnPercent", maxWithdrawn)
+            if !regex_search(percent, `^(100|[1-9]?[0-9])$`) {
+              return root + ".groups." + g + ".maxWithdrawnPercent must be an integer from 0 to 100, got '" + percent + "'."
+            }
+            groupIndex[g] = len(groups)
+            groups = append(groups, map[string]any{"name": g, "index": len(groups), "sites": members, "withdrawnLimit": len(members) * toint(percent)})
+            memberships = append(memberships, g + "=" + join(members, ","))
+          }
+          for _, sAny := range sites {
+            var site = sAny.(map[string]any)
+            site["groupIndex"] = groupIndex[tostring(site["group"])]
           }
           if len(sites) > 0 && peers == "" {
             return root + ".peers must be the DNS name that resolves to the ready HAProxy pods; set it when the chart does not deploy HAProxy."
@@ -192,12 +244,13 @@ templateSnippets:
             "peers": peers,
             "peersService": peersService,
             "namespace": namespace,
-            "withdrawnLimit": len(sites) * toint(maxWithdrawn),
             "statusHosts": statusHosts,
             "sites": sites,
-            // Peers vote only while they serve the same sites, so a rollout that
-            // adds a site never counts a replica without it as calling it sick.
-            "voterPath": "/voter/" + sha256(join(sort_strings(names), ","))[0:12],
+            "groups": groups,
+            // Peers vote only while they serve the same sites in the same groups,
+            // so a rollout that adds a site never counts a replica without it as
+            // calling it sick, and abstentions always cover the same group.
+            "voterPath": "/voter/" + sha256(join(memberships, ";"))[0:12],
           }
         })
         if problem, isProblem := cached.(string); isProblem {
@@ -205,35 +258,46 @@ templateSnippets:
         }
         return cached.(map[string]any)
       } -%}
-      {#- SiteHealthTally(cfg, match) counts, for a request matching `match`, the
-          voters (txn.sh_voters) and the sites a majority of them calls sick
-          (txn.sh_withdrawn). Each block starts afresh, so nothing carries over
-          from an earlier block. -#}
-      {%- var SiteHealthTally = func(cfg map[string]any, match string) []any {
-        var lines = []any{
-          "http-request unset-var(txn.sh_voters)",
-          "http-request unset-var(txn.sh_healthy)",
-          "http-request set-var(txn.sh_voters) nbsrv(site-health_voters) if " + match,
-          "http-request set-var(txn.sh_withdrawn) int(0) if { var(txn.sh_voters) -m found }",
-        }
-        for _, sAny := range toSlice(cfg["sites"]) {
-          var name = tostring(sAny.(map[string]any)["name"])
-          lines = append(lines, "http-request set-var(txn.sh_withdrawn) var(txn.sh_withdrawn),add(1) if { var(txn.sh_voters) -m found } { nbsrv(site-health_votes_" + name + "),mul(2),sub(txn.sh_voters) -m int lt 0 }")
+      {#- SiteHealthGroupTally(group, cond) counts in txn.sh_withdrawn the sites of
+          the group a majority of the voters (txn.sh_voters) calls sick, for
+          requests that also meet cond. -#}
+      {%- var SiteHealthGroupTally = func(group map[string]any, cond string) []any {
+        var lines = []any{"http-request set-var(txn.sh_withdrawn) int(0) if { var(txn.sh_voters) -m found } " + cond}
+        for _, n := range toSlice(group["sites"]) {
+          lines = append(lines, "http-request set-var(txn.sh_withdrawn) var(txn.sh_withdrawn),add(1) if { var(txn.sh_voters) -m found } " + cond + " { nbsrv(site-health_votes_" + tostring(n) + "),mul(2),sub(txn.sh_voters) -m int lt 0 }")
         }
         return lines
       } -%}
-      {#- SiteHealthDecision(cfg, match, selectors) also sets txn.sh_withdraw when
-          the site the request's selector picks is withdrawn: at least two voters,
-          fewer than half of them call the site healthy, and the sites so
-          withdrawn stay within the withdrawal limit. selectors maps a site name
-          to the condition that picks it. -#}
+      {#- SiteHealthDecision(cfg, match, selectors) counts the voters for a request
+          matching `match` and sets txn.sh_withdraw when the site its selector
+          picks is withdrawn: at least two voters, fewer than half of them call
+          the site healthy, and the sites so withdrawn in its group stay within
+          the group's limit. selectors maps a site name to the condition that
+          picks it; a site without one is never picked. Each block starts
+          afresh, so nothing carries over from an earlier block. -#}
       {%- var SiteHealthDecision = func(cfg map[string]any, match string, selectors map[string]string) []any {
-        var lines = SiteHealthTally(cfg, match)
-        for _, sAny := range toSlice(cfg["sites"]) {
-          var name = tostring(sAny.(map[string]any)["name"])
-          lines = append(lines, "http-request set-var(txn.sh_healthy) nbsrv(site-health_votes_" + name + ") if { var(txn.sh_voters) -m found } " + selectors[name])
+        var lines = []any{
+          "http-request unset-var(txn.sh_voters)",
+          "http-request unset-var(txn.sh_healthy)",
+          "http-request unset-var(txn.sh_group)",
+          "http-request set-var(txn.sh_voters) nbsrv(site-health_voters) if " + match,
         }
-        return append(lines, "http-request set-var(txn.sh_withdraw) bool(true) if { var(txn.sh_voters) -m int ge 2 } { var(txn.sh_healthy),mul(2),sub(txn.sh_voters) -m int lt 0 } { var(txn.sh_withdrawn),mul(100) -m int le " + tostring(cfg["withdrawnLimit"]) + " }")
+        for _, sAny := range toSlice(cfg["sites"]) {
+          var site = sAny.(map[string]any)
+          var name = tostring(site["name"])
+          if selector, picked := selectors[name]; picked {
+            lines = append(lines,
+              "http-request set-var(txn.sh_healthy) nbsrv(site-health_votes_" + name + ") if { var(txn.sh_voters) -m found } " + selector,
+              "http-request set-var(txn.sh_group) int(" + tostring(site["groupIndex"]) + ") if { var(txn.sh_voters) -m found } " + selector)
+          }
+        }
+        for _, gAny := range toSlice(cfg["groups"]) {
+          var g = gAny.(map[string]any)
+          var inGroup = "{ var(txn.sh_group) -m int " + tostring(g["index"]) + " }"
+          lines = append(lines, SiteHealthGroupTally(g, inGroup)...)
+          lines = append(lines, "http-request set-var(txn.sh_withdraw) bool(true) if { var(txn.sh_voters) -m int ge 2 } { var(txn.sh_healthy),mul(2),sub(txn.sh_voters) -m int lt 0 } " + inGroup + " { var(txn.sh_withdrawn),mul(100) -m int le " + tostring(g["withdrawnLimit"]) + " }")
+        }
+        return lines
       } -%}
       {#- SiteStatusEndpoint(cfg, match) answers /.well-known/haptic/sites/<name>
           for requests matching `match`. -#}
@@ -245,7 +309,7 @@ templateSnippets:
           selectors[name] = "{ path /.well-known/haptic/sites/" + name + " }"
           paths = append(paths, "/.well-known/haptic/sites/" + name)
         }
-        var lines = SiteHealthDecision(cfg, "{ path_beg /.well-known/haptic/sites/ } " + match, selectors)
+        var lines = SiteHealthDecision(cfg, strip("{ path_beg /.well-known/haptic/sites/ } " + match), selectors)
         return append(lines,
           `http-request return status 503 content-type text/plain string "withdrawn" if { var(txn.sh_withdraw) -m bool }`,
           `http-request return status 200 content-type text/plain string "serving" if { var(txn.sh_voters) -m found } { path ` + join(paths, " ") + " }",
@@ -290,6 +354,10 @@ templateSnippets:
         for _, sAny := range toSlice(cfg["sites"]) {
           var s = sAny.(map[string]any)
           var name = tostring(s["name"])
+          var label = name
+          if tostring(s["address"]) != "" {
+            label = name + " (" + tostring(s["address"]) + ")"
+          }
           var body = []any{
             "option httpchk",
             "http-check send meth GET uri " + tostring(s["path"]) + " ver HTTP/1.1 hdr Host " + tostring(s["host"]),
@@ -317,7 +385,7 @@ templateSnippets:
           backends = append(backends, map[string]any{
             "name": "site-health_probe_" + name,
             "guid": make_guid("be", "site-health_probe_" + name),
-            "comments": []any{"# site-health: this replica's probe of site " + name + " (" + tostring(s["address"]) + ")"},
+            "comments": []any{"# site-health: this replica's probe of site " + label},
             "body": body,
             "defaultServer": server,
             "servers": []any{map[string]any{"name": name, "address": s["probeAddress"], "port": s["probePort"]}},
@@ -325,42 +393,54 @@ templateSnippets:
           backends = append(backends, peerBackend("site-health_votes_" + name, "/sites/" + name, "2", peers))
         }
         backends = append(backends, peerBackend("site-health_voters", tostring(cfg["voterPath"]), "2", peers))
-        backends = append(backends, peerBackend("site-health_within-limit", "/within-limit", "1",
-          []any{map[string]any{"name": "local", "address": "127.0.0.1", "port": port}}))
+        for _, gAny := range toSlice(cfg["groups"]) {
+          var g = tostring(gAny.(map[string]any)["name"])
+          backends = append(backends, peerBackend("site-health_within-limit_" + g, "/within-limit/" + g, "1",
+            []any{map[string]any{"name": "local", "address": "127.0.0.1", "port": port}}))
+        }
       %%}
       {%- for _, b := range backends %}
       {{ "\n" }}{{ Backend(b.(map[string]any)) }}
       {%- end %}
       {%- end -%}
 
-  # This replica's votes for the others, the withdrawal-limit indicator and the
-  # fleet verdict per site. A replica that calls every site sick abstains: it is
-  # more likely cut off itself than every load balancer at once.
+  # This replica's votes for the others, the withdrawal-limit indicator per
+  # group and the fleet verdict per site. A replica that calls every site of a
+  # group sick abstains for that group: it is more likely cut off itself than
+  # every load balancer of a service at once.
   frontends-846-site-health:
     template: |
-      {%- import "util-site-health" for SiteHealth, SiteHealthTally, SiteStatusEndpoint -%}
+      {%- import "util-site-health" for SiteHealth, SiteHealthGroupTally, SiteStatusEndpoint -%}
       {%- var cfg = SiteHealth() -%}
       {%- if len(toSlice(cfg["sites"])) > 0 %}
-        {%- var allDown = "" %}
-        {%- for _, sAny := range toSlice(cfg["sites"]) %}
-          {%- allDown = allDown + " { nbsrv(site-health_probe_" + tostring(sAny.(map[string]any)["name"]) + ") eq 0 }" %}
-        {%- end %}
       {{ "\n" }}frontend site-health
           guid fe:site-health
           mode http
           bind *:{{ cfg["port"] }}{{ render "util-http-frontend-settings" }}
           http-request set-log-level silent
           http-request return status 200 if { path {{ cfg["voterPath"] }} }
-          http-request return status 200 if { path_beg /sites/ }{{ allDown }}
+        {%- for _, gAny := range toSlice(cfg["groups"]) %}
+          {%- var paths, allDown = "", "" %}
+          {%- for _, n := range toSlice(gAny.(map[string]any)["sites"]) %}
+            {%- paths, allDown = paths + " /sites/" + tostring(n), allDown + " { nbsrv(site-health_probe_" + tostring(n) + ") eq 0 }" %}
+          {%- end %}
+          http-request return status 200 if { path{{ paths }} }{{ allDown }}
+        {%- end %}
         {%- for _, sAny := range toSlice(cfg["sites"]) %}
           {%- var name = tostring(sAny.(map[string]any)["name"]) %}
           http-request return status 200 if { path /sites/{{ name }} } { nbsrv(site-health_probe_{{ name }}) gt 0 }
         {%- end %}
-        {%- for _, line := range SiteHealthTally(cfg, "{ path /within-limit }") %}
+          http-request unset-var(txn.sh_voters)
+          http-request set-var(txn.sh_voters) nbsrv(site-health_voters) if { path_beg /within-limit/ }
+        {%- for _, gAny := range toSlice(cfg["groups"]) %}
+          {%- var g = gAny.(map[string]any) %}
+          {%- var at = "{ path /within-limit/" + tostring(g["name"]) + " }" %}
+          {%- for _, line := range SiteHealthGroupTally(g, at) %}
           {{ line }}
+          {%- end %}
+          http-request return status 503 if {{ at }} { var(txn.sh_voters) -m int ge 2 } { var(txn.sh_withdrawn),mul(100) -m int gt {{ g["withdrawnLimit"] }} }
+          http-request return status 200 if {{ at }}
         {%- end %}
-          http-request return status 503 if { path /within-limit } { var(txn.sh_voters) -m int ge 2 } { var(txn.sh_withdrawn),mul(100) -m int gt {{ cfg["withdrawnLimit"] }} }
-          http-request return status 200 if { path /within-limit }
         {%- for _, line := range SiteStatusEndpoint(cfg, "") %}
           {{ line }}
         {%- end %}
@@ -403,6 +483,9 @@ _fx:
   twoSites: &twoSites
     zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com, path: /healthz}}
     zone-b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com, path: /healthz}}
+  outOfBandSites: &outOfBandSites
+    zone-a: {probe: {address: 198.51.100.5, port: 8443, host: relay.example.com, path: /healthz}}
+    zone-b: {probe: {address: 198.51.100.6, port: 8443, host: relay.example.com, path: /healthz}}
 
 validationTests:
   test-site-health-two-sites:
@@ -427,16 +510,17 @@ validationTests:
       - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_probe_zone-a from haptic-be-\w+\n  guid be:site-health_probe_zone-a\n  server zone-a 198\.51\.100\.5:443$'}
       - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_votes_zone-b from haptic-be-\w+\n  guid \S+\n  server-template peer 64 \S+:8405 resolvers dns init-addr none$'}
       - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_voters from haptic-be-\w+\n  guid \S+\n  server-template peer 64 \S+:8405 resolvers dns init-addr none$'}
-      - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_within-limit from haptic-be-\w+\n  guid \S+\n  server local 127\.0\.0\.1:8405$'}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_within-limit_default from haptic-be-\w+\n  guid \S+\n  server local 127\.0\.0\.1:8405$'}
       - {type: contains, target: haproxy.cfg, pattern: '(?m)^  default-server check inter 1s fall 2 rise 2\n  option httpchk\n  http-check send meth GET uri /voter/[0-9a-f]{12}\n'}
       - type: contains
         target: haproxy.cfg
-        pattern: '(?m)^frontend site-health\n  guid fe:site-health\n  mode http\n  bind \*:8405\n(?:  .*\n)*?  http-request set-log-level silent\n  http-request return status 200 if \{ path /voter/[0-9a-f]{12} \}\n  http-request return status 200 if \{ path_beg /sites/ \} \{ nbsrv\(site-health_probe_zone-a\) eq 0 \} \{ nbsrv\(site-health_probe_zone-b\) eq 0 \}\n  http-request return status 200 if \{ path /sites/zone-a \} \{ nbsrv\(site-health_probe_zone-a\) gt 0 \}\n'
-        description: A replica that calls every site sick abstains by voting all of them healthy.
-      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 503 if \{ path /within-limit \} \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int gt 100 \}\n  http-request return status 200 if \{ path /within-limit \}\n'}
-      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_withdrawn\) var\(txn\.sh_withdrawn\),add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ nbsrv\(site-health_votes_zone-b\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \}\n'}
+        pattern: '(?m)^frontend site-health\n  guid fe:site-health\n  mode http\n  bind \*:8405\n(?:  .*\n)*?  http-request set-log-level silent\n  http-request return status 200 if \{ path /voter/[0-9a-f]{12} \}\n  http-request return status 200 if \{ path /sites/zone-a /sites/zone-b \} \{ nbsrv\(site-health_probe_zone-a\) eq 0 \} \{ nbsrv\(site-health_probe_zone-b\) eq 0 \}\n  http-request return status 200 if \{ path /sites/zone-a \} \{ nbsrv\(site-health_probe_zone-a\) gt 0 \}\n'
+        description: A replica that calls every site of a group sick abstains by voting all of them healthy.
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 503 if \{ path /within-limit/default \} \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int gt 100 \}\n  http-request return status 200 if \{ path /within-limit/default \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_withdrawn\) var\(txn\.sh_withdrawn\),add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ var\(txn\.sh_group\) -m int 0 \} \{ nbsrv\(site-health_votes_zone-b\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_group\) int\(0\) if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/zone-b \}\n'}
       - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_healthy\) nbsrv\(site-health_votes_zone-a\) if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/zone-a \}\n'}
-      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_withdraw\) bool\(true\) if \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_healthy\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 100 \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_withdraw\) bool\(true\) if \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_healthy\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \} \{ var\(txn\.sh_group\) -m int 0 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 100 \}\n'}
       - type: match_count
         target: haproxy.cfg
         expected: "4"
@@ -468,6 +552,80 @@ validationTests:
       - {type: match_count, target: haproxy.cfg, expected: "1", pattern: 'if \{ path_beg /\.well-known/haptic/sites/ \}'}
       - {type: match_count, target: haproxy.cfg, expected: "4", pattern: '(?m)^backend site-health_votes_'}
 
+  test-site-health-out-of-band-site:
+    description: >-
+      A site without an address is probed, voted on and answered on the status
+      endpoint like the others, and counts toward the withdrawal limit (50 % of
+      3 sites).
+    extraContext:
+      siteHealth:
+        statusHosts: [status.example.com]
+        sites:
+          zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com}}
+          zone-b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com}}
+          zone-c: {probe: {address: 198.51.100.7, port: 8443, host: relay.example.com, path: /healthz}}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^# site-health: this replica''s probe of site zone-c\nbackend site-health_probe_zone-c from haptic-be-\w+\n  guid \S+\n  server zone-c 198\.51\.100\.7:8443$'}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_votes_zone-c from '}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 200 if \{ path /sites/zone-c \} \{ nbsrv\(site-health_probe_zone-c\) gt 0 \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 200 if \{ path /sites/zone-a /sites/zone-b /sites/zone-c \} \{ nbsrv\(site-health_probe_zone-a\) eq 0 \} \{ nbsrv\(site-health_probe_zone-b\) eq 0 \} \{ nbsrv\(site-health_probe_zone-c\) eq 0 \}\n'}
+      - type: match_count
+        target: haproxy.cfg
+        expected: "5"
+        pattern: 'http-request set-var\(txn\.sh_withdrawn\) var\(txn\.sh_withdrawn\),add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ [^}]+ \} \{ nbsrv\(site-health_votes_zone-c\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \}\n'
+        description: Counted by the withdrawal limit and by each status endpoint (listener, HTTP, h2c and HTTPS).
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 503 if \{ path /within-limit/default \} \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int gt 150 \}\n'}
+      - {type: match_count, target: haproxy.cfg, expected: "4", pattern: 'http-request set-var\(txn\.sh_healthy\) nbsrv\(site-health_votes_zone-c\) if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/zone-c \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'string "serving" if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/zone-a /\.well-known/haptic/sites/zone-b /\.well-known/haptic/sites/zone-c \}\n'}
+
+  test-site-health-all-out-of-band:
+    description: >-
+      Sites without addresses still get each replica's probe and votes and
+      answer the status endpoint.
+    extraContext:
+      siteHealth: {statusHosts: [status.example.com], sites: *outOfBandSites}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^  server zone-b 198\.51\.100\.6:8443$'}
+      - {type: match_count, target: haproxy.cfg, expected: "4", pattern: 'string "serving" if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/zone-a /\.well-known/haptic/sites/zone-b \}\n'}
+
+  test-site-health-groups:
+    description: >-
+      Each group has its own abstention, withdrawal limit and limit indicator,
+      here 50 % of 2 login sites and an override of 34 % of 3 relay sites, so a
+      flap in one group never holds back or causes a withdrawal in the other.
+    extraContext:
+      siteHealth:
+        statusHosts: [status.example.com]
+        groups: {relay: {maxWithdrawnPercent: 34}}
+        sites:
+          login-a: {group: login, address: 203.0.113.10, probe: {address: 198.51.100.5, host: login.example.com}}
+          login-b: {group: login, address: 203.0.113.20, probe: {address: 198.51.100.6, host: login.example.com}}
+          relay-a: {group: relay, probe: {address: 198.51.100.15, port: 8080, host: relay.example.com, tls: false}}
+          relay-b: {group: relay, probe: {address: 198.51.100.16, port: 8080, host: relay.example.com, tls: false}}
+          relay-c: {group: relay, probe: {address: 198.51.100.17, port: 8080, host: relay.example.com, tls: false}}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 200 if \{ path /sites/login-a /sites/login-b \} \{ nbsrv\(site-health_probe_login-a\) eq 0 \} \{ nbsrv\(site-health_probe_login-b\) eq 0 \}\n'}
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request return status 200 if \{ path /sites/relay-a /sites/relay-b /sites/relay-c \} \{ nbsrv\(site-health_probe_relay-a\) eq 0 \} \{ nbsrv\(site-health_probe_relay-b\) eq 0 \} \{ nbsrv\(site-health_probe_relay-c\) eq 0 \}\n'
+        description: A replica that calls every relay site sick abstains for the relay group only.
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_within-limit_login from haptic-be-\w+\n  guid \S+\n  server local 127\.0\.0\.1:8405$'}
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^backend site-health_within-limit_relay from '}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 503 if \{ path /within-limit/login \} \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int gt 100 \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request return status 503 if \{ path /within-limit/relay \} \{ var\(txn\.sh_voters\) -m int ge 2 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int gt 102 \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ path /within-limit/relay \} \{ nbsrv\(site-health_votes_relay-c\),'}
+      - {type: not_contains, target: haproxy.cfg, pattern: '\{ path /within-limit/relay \} \{ nbsrv\(site-health_votes_login-'}
+      - {type: not_contains, target: haproxy.cfg, pattern: '\{ path /within-limit/login \} \{ nbsrv\(site-health_votes_relay-'}
+      - {type: match_count, target: haproxy.cfg, expected: "4", pattern: 'http-request set-var\(txn\.sh_group\) int\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/relay-b \}\n'}
+      - {type: match_count, target: haproxy.cfg, expected: "4", pattern: 'http-request set-var\(txn\.sh_group\) int\(0\) if \{ var\(txn\.sh_voters\) -m found \} \{ path /\.well-known/haptic/sites/login-a \}\n'}
+      - {type: not_contains, target: haproxy.cfg, pattern: '\{ var\(txn\.sh_group\) -m int 1 \} \{ nbsrv\(site-health_votes_login-'}
+      - {type: not_contains, target: haproxy.cfg, pattern: '\{ var\(txn\.sh_group\) -m int 0 \} \{ nbsrv\(site-health_votes_relay-'}
+      - {type: match_count, target: haproxy.cfg, expected: "4", pattern: '\{ var\(txn\.sh_group\) -m int 0 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 100 \}\n'}
+      - {type: match_count, target: haproxy.cfg, expected: "4", pattern: '\{ var\(txn\.sh_group\) -m int 1 \} \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 102 \}\n'}
+
   test-site-health-off-by-default:
     description: Without sites nothing is probed and no listener is opened.
     assertions:
@@ -491,6 +649,39 @@ validationTests:
           zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com}}
     assertions:
       - {type: contains, target: rendering_error, pattern: "controller.config.templatingSettings.extraContext.siteHealth.sites declares one site; site health needs at least 2, one to withdraw and one to serve."}
+
+  test-site-health-one-site-group-rejected:
+    description: A group of one site could only be withdrawn with nothing left to serve its service.
+    extraContext:
+      siteHealth:
+        sites:
+          a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com}}
+          b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com}}
+          c: {group: relay, probe: {address: 198.51.100.7, host: relay.example.com}}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "siteHealth.sites.c is the only site in group relay; a group needs at least 2 sites, one to withdraw and one to serve."}
+
+  test-site-health-unknown-group-setting-rejected:
+    description: Settings for a group no site names would silently do nothing.
+    extraContext:
+      siteHealth:
+        groups: {relays: {maxWithdrawnPercent: 34}}
+        sites:
+          a: {group: relay, probe: {address: 198.51.100.5, host: relay.example.com}}
+          b: {group: relay, probe: {address: 198.51.100.6, host: relay.example.com}}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "siteHealth.groups.relays must be a map of settings for a group a site names in sites.<name>.group."}
+
+  test-site-health-bad-group-limit-rejected:
+    description: A group's limit is a percentage like the default one.
+    extraContext:
+      siteHealth:
+        groups: {relay: {maxWithdrawnPercent: 101}}
+        sites:
+          a: {group: relay, probe: {address: 198.51.100.5, host: relay.example.com}}
+          b: {group: relay, probe: {address: 198.51.100.6, host: relay.example.com}}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "siteHealth.groups.relay.maxWithdrawnPercent must be an integer from 0 to 100, got '101'."}
 
   test-site-health-duplicate-address-rejected:
     description: Two spellings of one public address are one site.
@@ -521,6 +712,16 @@ validationTests:
           b: {address: 203.0.113.256, probe: {address: 198.51.100.6, host: vpn.example.com}}
     assertions:
       - {type: contains, target: rendering_error, pattern: "siteHealth.sites.b.address must be the IPv4 or IPv6 address DNS publishes for the site, got '203.0.113.256'."}
+
+  test-site-health-empty-address-rejected:
+    description: An address left empty is a mistake, not an out-of-band site.
+    extraContext:
+      siteHealth:
+        sites:
+          a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com}}
+          b: {address: "", probe: {address: 198.51.100.6, host: vpn.example.com}}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "siteHealth.sites.b.address must be the IPv4 or IPv6 address DNS publishes for the site, got ''."}
 
   test-site-health-unknown-setting-rejected:
     description: A misspelled setting would silently keep a default.
