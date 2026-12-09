@@ -63,7 +63,7 @@ func TestHapticWAFGRPCStreaming(t *testing.T) {
 					"haproxy-haptic.org/request-buffering": "off",
 				},
 			})
-			waitForSnippetOnPod(ctx, t, []string{expectedCorazaLibrarySetting(), `[plugins.params.applications."policy:grpc-api"]`})
+			waitForSnippetOnPod(ctx, t, []string{expectedWafLibrarySetting(), `[plugins.params.applications."policy:grpc-api"]`})
 			return ctx
 		}).
 		Assess("all RPC shapes progress and rejected metadata stays at the proxy", func(ctx context.Context, t *testing.T, _ *envconf.Config) context.Context {

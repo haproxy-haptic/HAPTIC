@@ -29,7 +29,7 @@ wait_for_log() {
     done
 }
 
-cat > "$test_dir/without-coraza.toml" <<'EOF'
+cat > "$test_dir/without-waf.toml" <<'EOF'
 plugin_dir = "/etc/haproxy-spoa-hub/plugins"
 log_level = "debug"
 [[listeners]]
@@ -40,22 +40,22 @@ name = "mirror"
 library = "libmirror_plugin.so"
 messages = ["mirror"]
 EOF
-for library in libcoraza_plugin.so libcoraza_rust_plugin.so; do
-    cp "$test_dir/without-coraza.toml" "$test_dir/config.toml"
+for library in libwaf_plugin.so libwaf_rust_plugin.so; do
+    cp "$test_dir/without-waf.toml" "$test_dir/config.toml"
     cat >> "$test_dir/config.toml" <<EOF
 [[plugins]]
-name = "coraza"
+name = "waf"
 library = "$library"
-messages = ["coraza"]
+messages = ["waf"]
 EOF
 
-    chmod 0644 "$test_dir/config.toml" "$test_dir/without-coraza.toml"
+    chmod 0644 "$test_dir/config.toml" "$test_dir/without-waf.toml"
     container="$(docker create --network none --user 65532:65532 "$image" --config /etc/haproxy-spoa-hub/reload-test.toml)"
     docker cp "$test_dir/config.toml" "$container:/etc/haproxy-spoa-hub/reload-test.toml"
     docker start "$container" >/dev/null
     wait_for_log '"all plugins loaded"'
     docker exec "$container" grep -qF "$library" /proc/1/maps
-    docker cp "$test_dir/without-coraza.toml" "$container:/etc/haproxy-spoa-hub/reload-next.toml"
+    docker cp "$test_dir/without-waf.toml" "$container:/etc/haproxy-spoa-hub/reload-next.toml"
     docker exec --user 0 "$container" mv /etc/haproxy-spoa-hub/reload-next.toml /etc/haproxy-spoa-hub/reload-test.toml
     docker kill --signal HUP "$container" >/dev/null
     wait_for_log '"configuration reloaded successfully"'

@@ -230,7 +230,7 @@ consumer identity fail authentication before quota enforcement.
     ```yaml
     spoaHub:
       plugins:
-        coraza:
+        waf:
           enabled: true
     controller:
       config:

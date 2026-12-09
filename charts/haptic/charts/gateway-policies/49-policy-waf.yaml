@@ -71,14 +71,14 @@ templateSnippets:
       effects: [publishValue]
     template: '{{- "" -}}'
 
-  util-waf-route-policy-coraza-scan:
+  util-waf-route-policy-waf-scan:
     template: |-
       {{- render_glob "gateway-policy-waf-apps-*" -}}
-      {%- var _, _ = shared.ComputeIfAbsent("gatewayPolicyCorazaApplications", func() any {
+      {%- var _, _ = shared.ComputeIfAbsent("gatewayPolicyWafApplications", func() any {
         var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} })
         var gf = shared.Get("globalFeatures").(map[string]any)
         var applications = map[string]any{}
-        for _, application := range toSlice(gf["sphCorazaApps"]) {
+        for _, application := range toSlice(gf["sphWafApps"]) {
           var name = dig_string(application, "", "appName")
           if name == "" { name = dig_string(application, "", "ns") + "/" + dig_string(application, "", "name") }
           applications[name] = application
@@ -88,7 +88,7 @@ templateSnippets:
         }
         var sorted = []any{}
         for _, name := range keys(applications) { sorted = append(sorted, applications[name]) }
-        gf["sphCorazaApps"] = sorted
+        gf["sphWafApps"] = sorted
         return true
       }) -%}
 
@@ -102,24 +102,24 @@ templateSnippets:
       {%- import "util-map-haproxy-ingress-waf-821-gateway" for GatewayWAFModeMap -%}
       {{- GatewayWAFModeMap(item, "HTTPRoute") -}}
 
-  map-coraza-app-821-gateway-http:
+  map-waf-app-821-gateway-http:
     requires: [httproutes]
     incremental:
       whenAnyPathExists: ["spec.rules[*].filters", "spec.rules[*].backendRefs[*].filters"]
       source: httproutes
       consumes: [gateway-policy-records]
     template: |-
-      {%- import "util-map-coraza-app-821-gateway" for GatewayWAFAppMap -%}
+      {%- import "util-map-waf-app-821-gateway" for GatewayWAFAppMap -%}
       {{- GatewayWAFAppMap(item, "HTTPRoute") -}}
 
-  map-coraza-body-821-gateway-http:
+  map-waf-body-821-gateway-http:
     requires: [httproutes]
     incremental:
       whenAnyPathExists: ["spec.rules[*].filters", "spec.rules[*].backendRefs[*].filters"]
       source: httproutes
       consumes: [gateway-policy-records]
     template: |-
-      {%- import "util-map-coraza-body-821-gateway" for GatewayWAFBodyMap -%}
+      {%- import "util-map-waf-body-821-gateway" for GatewayWAFBodyMap -%}
       {{- GatewayWAFBodyMap(item, "HTTPRoute") -}}
 
   gateway-policy-waf-apps-http:
@@ -144,24 +144,24 @@ templateSnippets:
       {%- import "util-map-haproxy-ingress-waf-821-gateway" for GatewayWAFModeMap -%}
       {{- GatewayWAFModeMap(item, "GRPCRoute") -}}
 
-  map-coraza-app-821-gateway-grpc:
+  map-waf-app-821-gateway-grpc:
     requires: [grpcroutes]
     incremental:
       whenAnyPathExists: ["spec.rules[*].filters", "spec.rules[*].backendRefs[*].filters"]
       source: grpcroutes
       consumes: [gateway-policy-records]
     template: |-
-      {%- import "util-map-coraza-app-821-gateway" for GatewayWAFAppMap -%}
+      {%- import "util-map-waf-app-821-gateway" for GatewayWAFAppMap -%}
       {{- GatewayWAFAppMap(item, "GRPCRoute") -}}
 
-  map-coraza-body-821-gateway-grpc:
+  map-waf-body-821-gateway-grpc:
     requires: [grpcroutes]
     incremental:
       whenAnyPathExists: ["spec.rules[*].filters", "spec.rules[*].backendRefs[*].filters"]
       source: grpcroutes
       consumes: [gateway-policy-records]
     template: |-
-      {%- import "util-map-coraza-body-821-gateway" for GatewayWAFBodyMap -%}
+      {%- import "util-map-waf-body-821-gateway" for GatewayWAFBodyMap -%}
       {{- GatewayWAFBodyMap(item, "GRPCRoute") -}}
 
   gateway-policy-waf-apps-grpc:
@@ -189,7 +189,7 @@ templateSnippets:
         {%- end -%}
       {%- end macro -%}
 
-  util-map-coraza-app-821-gateway:
+  util-map-waf-app-821-gateway:
     template: |-
       {%- import "util-gateway-policy-decision" for GatewayPolicyDecision -%}
       {%- macro GatewayWAFAppMap(route any, kind string) -%}
@@ -202,7 +202,7 @@ templateSnippets:
         {%- end -%}
       {%- end macro -%}
 
-  util-map-coraza-body-821-gateway:
+  util-map-waf-body-821-gateway:
     template: |-
       {%- import "util-gateway-policy-decision" for GatewayPolicyDecision -%}
       {%- macro GatewayWAFBodyMap(route any, kind string) -%}

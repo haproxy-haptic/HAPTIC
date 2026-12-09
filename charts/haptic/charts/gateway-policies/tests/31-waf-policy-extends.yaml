@@ -1,6 +1,6 @@
 validationTests:
   test-gateway-policy-waf-extends-mutable-base-rejected:
-    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.coraza.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
     description: A Gateway rule can't select a policy whose base comes from a mutable ConfigMap; the mutability is inherited.
     requires: [httproutes, routepolicies]
     fixtures:
@@ -40,8 +40,8 @@ validationTests:
       spoaHub:
         enabled: true
         plugins:
-        - name: coraza
-          library: libcoraza_plugin.so
+        - name: waf
+          library: libwaf_plugin.so
           messages: [check-request]
           timeoutMs: 15
           params: ''

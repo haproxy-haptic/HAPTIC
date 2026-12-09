@@ -467,7 +467,7 @@ controller:
   # Pluggable validator sidecar
   # Runs a second instance of the haproxy-spoa-hub binary alongside the
   # controller pod, in --validate-socket mode. Every render pipeline
-  # consults it to reject plugin TOML (e.g. coraza modsecurity-snippet)
+  # consults it to reject plugin TOML (e.g. waf modsecurity-snippet)
   # that would be broken on the data plane. Loads the same plugins and config.toml as
   # the HAProxy-side sidecar (so the validator and runtime see identical
   # plugin behavior). Communicates via a Unix socket on a shared emptyDir.
@@ -509,7 +509,7 @@ controller:
         drop: [ALL]
     # Extra volume mounts added to the validator sidecar only. Useful
     # when a plugin's validate() override needs auxiliary data (e.g.
-    # MMDB databases for maxmind, OWASP CRS rule files for coraza).
+    # MMDB databases for maxmind, OWASP CRS rule files for waf).
     # Same shape as spoaHub.extraVolumeMounts.
     extraVolumeMounts: []
     # Entries appended to spec.validators (CRD shape: name, socketPath,
@@ -1375,7 +1375,7 @@ controller:
           allowedIssuers: {}  # @schema skipProperties; additionalProperties: {type: string}
 
         # WAF routing and policy behavior. This remains engine-neutral; Coraza
-        # implementation/runtime settings belong under spoaHub.plugins.coraza.
+        # implementation/runtime settings belong under spoaHub.plugins.waf.
         waf:
           # Deny-mode routes return 503 when WAF inspection is unavailable.
           # Set true to require a verdict on all active WAF routes, including
@@ -1405,13 +1405,13 @@ controller:
             # Enforcement for policies that omit `enforcement`, and for
             # default-on routes without a policy or route override.
             defaultEnforcement: deny  # @schema enum: [deny, detect]
-          # Replaces the OWASP CRS compiled into the coraza plugin with one
+          # Replaces the OWASP CRS compiled into the waf plugin with one
           # fetched over HTTP, so a CRS release can be adopted without
           # rebuilding and redeploying the plugin image.
           #
           # Empty (the default) uses the embedded ruleset. When set, HAPTIC
           # substitutes the fetched files for the `@crs-setup.conf.example` and
-          # `@owasp_crs/*.conf` includes in spoaHub.plugins.coraza.directives;
+          # `@owasp_crs/*.conf` includes in spoaHub.plugins.waf.directives;
           # everything else there, including the ORDER that decides whether the
           # WAF blocks or only detects, is left alone.
           #
@@ -2484,7 +2484,7 @@ spoaHub:
       # requestSchemaValidation feature tree so replacing this free-form blob
       # cannot silently sever the template and plugin defaults.
       params: ""
-    coraza:
+    waf:
       # Select the WAF library for all routes and the policy validator.
       engine: go  # @schema enum: [go, rust]
       # Auto-enabled when nginx-ingress OR haproxy-ingress is on. Configures
@@ -2498,7 +2498,7 @@ spoaHub:
       timeoutMs: 15  # @schema type: [integer, string]
       messages: ["check-request"]
       dependsOn: []  # @schema item: string
-      # Concurrent WAF checks per HAProxy pod. A coraza check holds its slot
+      # Concurrent WAF checks per HAProxy pod. A waf check holds its slot
       # ~0.9ms but uses only ~0.1ms of CPU, so the right concurrency is many
       # times the core count and varies by request mix — no single number is
       # correct across machines. So it's ADAPTIVE by default (ADR-0002): the hub
@@ -2518,14 +2518,14 @@ spoaHub:
       # rendered TOML's `directives = """..."""` field, then appends
       # any per-Ingress `nginx.ingress.kubernetes.io/modsecurity-snippet`
       # values from watched Ingresses, so per-resource rules land in the
-      # runtime hub's coraza section without per-request SPOE shipping.
+      # runtime hub's waf section without per-request SPOE shipping.
       # Order is: this base, then snippets sorted by `<ns>/<name>` for
       # determinism. Each appended snippet is preceded by a comment of
       # the form `# nginx-ingress modsecurity-snippet from <ns>/<name>`.
       #
       # Do NOT also set `directives = "..."` inside `params:` below —
       # the chart emits its own `directives = """..."""` line, so a
-      # duplicate would produce a coraza parse error.
+      # duplicate would produce a waf parse error.
       #
       # `SecRuleEngine On` MUST come AFTER the includes: directives are
       # processed sequentially and `@coraza.conf-recommended` itself sets

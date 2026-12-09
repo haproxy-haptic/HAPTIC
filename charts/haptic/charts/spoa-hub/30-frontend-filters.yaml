@@ -4,7 +4,7 @@
 #   - frontend-filters-100-spoa-hub        (filter spoe directive)
 #   - frontend-spoe-filters-020-rate-limit-config (shared-limit map lookup)
 #   - frontend-spoe-filters-025-rate-limit-ip (pre-WAF source-IP limit)
-#   - frontend-spoe-filters-050-coraza     (WAF dispatch + deny)
+#   - frontend-spoe-filters-050-waf     (WAF dispatch + deny)
 #   - frontend-spoe-filters-100-external-auth (external-auth subrequest)
 
 templateSnippets:
@@ -110,24 +110,24 @@ templateSnippets:
         request, where the metric gives only the fleet aggregate. All three are
         near-empty on the happy path.
 
-        None of these is typed :sint. The vars only exist once the coraza SPOE
+        None of these is typed :sint. The vars only exist once the waf SPOE
         message has run, and a typed item whose fetch does not resolve emits ""
         into a numeric JSON slot — a string where the schema promises a number.
 
         waf_matched_var names the request FIELDS the rules matched on — e.g.
-        `ARGS_GET:id,REQUEST_LINE` — and never their values (coraza plugin
-        >= v0.8.0). That is the "on what did it fire" half of triage, which
+        `ARGS_GET:id,REQUEST_LINE`, or `ARGS:id` with the Rust engine — and
+        never their values (waf plugin >= v0.8.0). That is the "on what did it fire" half of triage, which
         otherwise requires Coraza's audit log, and that log writes the client IP,
         every request header and the matched bytes to the sidecar's stdout. Names
         are safe to log where values are not, so this needs no opt-in.
 
         waf_rule_ids names the scoring rules behind the verdict — e.g.
-        `930130,920420`, most severe first (coraza plugin >= the release with
+        `930130,920420`, most severe first (waf plugin >= the release with
         `rule_ids`). In CRS's anomaly mode waf_rule_id is the scoring rule 949110
         for every request over the threshold, so this is what says which rules
         to look at or to exclude. Rule IDs only, no request content.
 
-        txn.hub.coraza.data is deliberately never logged here — it echoes request
+        txn.hub.waf.data is deliberately never logged here — it echoes request
         payload fragments and is off by default (expose_matched_data=false). An
         operator who needs the matched target for false-positive triage opts into
         it knowingly; the JSON encoder escapes quotes and newlines, so the
@@ -135,12 +135,12 @@ templateSnippets:
       #}
       {%- var messages = toStringSlice(extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{})) %}
       {%- if messages contains "check-request" %}
-      %(waf_action)[var(txn.hub.coraza.action)]
-      %(waf_rule_id)[var(txn.hub.coraza.rule_id)]
-      %(waf_score)[var(txn.hub.coraza.anomaly_score)]
-      %(waf_rules_hit)[var(txn.hub.coraza.rules_hit)]
-      %(waf_matched_var)[var(txn.hub.coraza.matched_var)]
-      %(waf_rule_ids)[var(txn.hub.coraza.rule_ids)]
+      %(waf_action)[var(txn.hub.waf.action)]
+      %(waf_rule_id)[var(txn.hub.waf.rule_id)]
+      %(waf_score)[var(txn.hub.waf.anomaly_score)]
+      %(waf_rules_hit)[var(txn.hub.waf.rules_hit)]
+      %(waf_matched_var)[var(txn.hub.waf.matched_var)]
+      %(waf_rule_ids)[var(txn.hub.waf.rule_ids)]
       {%- if WafClientPenaltyMode(extraContext) != "off" %}
       %(waf_client_penalty)[var(txn.waf_client_penalty)]
       {%- end %}
@@ -267,8 +267,8 @@ templateSnippets:
   # Multi-tenant per-path dispatch (no rule bleed across Ingresses):
   #
   # Two maps drive the per-path lookup:
-  #   - coraza-app.map (populated by nginx-ingress.yaml's
-  #     map-coraza-app-* snippet): `<host><path>` → `<ns>/<name>` for
+  #   - waf-app.map (populated by nginx-ingress.yaml's
+  #     map-waf-app-* snippet): `<host><path>` → `<ns>/<name>` for
   #     Ingresses that carry `nginx.ingress.kubernetes.io/modsecurity-snippet`.
   #     The matching app's `[plugins.params.applications."<ns>/<name>"]`
   #     block carries the chart-default base directives + that
@@ -294,14 +294,14 @@ templateSnippets:
   # Now, modsec-snippets only fire on traffic owned by their carrying
   # Ingress (resource_key keying). Operators who depended on the
   # rule-bleed behavior must move shared rules into chart-level
-  # `spoaHub.plugins.coraza.directives` (the base ruleset, applied to
+  # `spoaHub.plugins.waf.directives` (the base ruleset, applied to
   # every per-Ingress app + the default WAF).
   #
   # Priority 050 runs the WAF pass BEFORE the external-auth subrequest
   # at priority 100 — standard "WAF first, auth second" pipeline. Emits
   # nothing unless `check-request` is in the chart's messages union
-  # (i.e. coraza is enabled).
-  frontend-spoe-filters-050-coraza:
+  # (i.e. waf is enabled).
+  frontend-spoe-filters-050-waf:
     template: |
       {%- import "util-refusal" for Refusal -%}
       {%- import "util-waf-client-penalty" for WafClientPenaltyMode -%}
@@ -310,52 +310,52 @@ templateSnippets:
       {%- if messages contains "check-request" %}
       {%- var dispatchMode = extraContext | dig_string("opt-in", "waf", "dispatch", "mode") %}
       {%- var defaultEnforcement = extraContext | dig_string("deny", "waf", "dispatch", "defaultEnforcement") %}
-      {%- var corazaBodyWaitTimeout = extraContext | dig_string("100ms", "waf", "policies", "requestBody", "waitTimeout") %}
+      {%- var wafBodyWaitTimeout = extraContext | dig_string("100ms", "waf", "policies", "requestBody", "waitTimeout") %}
       {%- if dispatchMode != "opt-in" && dispatchMode != "default-on" %}
         {%- fail("Invalid WAF dispatch mode '" + dispatchMode + "'; set controller.config.templatingSettings.extraContext.waf.dispatch.mode in Helm values or spec.templatingSettings.extraContext.waf.dispatch.mode in a raw HAProxyTemplateConfig to 'opt-in' or 'default-on'.") %}
       {%- end %}
       {%- if defaultEnforcement != "deny" && defaultEnforcement != "detect" %}
         {%- fail("Invalid WAF default enforcement '" + defaultEnforcement + "'; set controller.config.templatingSettings.extraContext.waf.dispatch.defaultEnforcement in Helm values or spec.templatingSettings.extraContext.waf.dispatch.defaultEnforcement in a raw HAProxyTemplateConfig to 'deny' or 'detect'.") %}
       {%- end %}
-      {%- if !regex_search(corazaBodyWaitTimeout, "^[1-9][0-9]*(us|ms|s|m|h|d)?$") %}
+      {%- if !regex_search(wafBodyWaitTimeout, "^[1-9][0-9]*(us|ms|s|m|h|d)?$") %}
         {%- fail("extraContext.waf.policies.requestBody.waitTimeout must be a positive HAProxy duration.") %}
       {%- end %}
       {%- var penaltyMode = WafClientPenaltyMode(extraContext) %}
       {#- Emitted only while a route has a WAF map entry, or dispatch is
           default-on; the first route reloads once, as does removing the last. #}
-      {%- var wafRoutes = strip((render_glob "map-coraza-app-*") + (render_glob "map-haproxy-ingress-waf-*")) %}
+      {%- var wafRoutes = strip((render_glob "map-waf-app-*") + (render_glob "map-haproxy-ingress-waf-*")) %}
       {%- if dispatchMode == "default-on" || wafRoutes != "" %}
-      http-request set-var(txn.coraza_app) var(txn.policy_id),map({{ pathResolver.GetPath("coraza-app.map", "map") }}) unless { var(txn.coraza_app) -m found }
-      http-request set-var(txn.coraza_mode) var(txn.policy_id),map({{ pathResolver.GetPath("haproxy-ingress-waf.map", "map") }}) unless { var(txn.coraza_mode) -m found }
-      http-request set-var(txn.coraza_body_cfg) var(txn.policy_id),map({{ pathResolver.GetPath("coraza-body.map", "map") }}) unless { var(txn.coraza_body_cfg) -m found }
-      http-request set-var(txn.coraza_body_policy) var(txn.coraza_body_cfg),field(1,' ') if { var(txn.coraza_body_cfg) -m found }
-      http-request set-var(txn.coraza_content_policy) var(txn.coraza_body_cfg),field(2,' ') if { var(txn.coraza_body_cfg) -m found }
-      http-request set-var(txn.coraza_max_body) var(txn.coraza_body_cfg),field(3,' ') if { var(txn.coraza_body_cfg) -m found }
-      http-request set-var(txn.coraza_body_mode) str(none)
-      http-request set-var(txn.coraza_body_complete) bool(false)
-      http-request set-var(txn.coraza_detect_only) bool(false)
-      http-request set-var(txn.coraza_active) bool(false)
+      http-request set-var(txn.waf_app) var(txn.policy_id),map({{ pathResolver.GetPath("waf-app.map", "map") }}) unless { var(txn.waf_app) -m found }
+      http-request set-var(txn.waf_mode) var(txn.policy_id),map({{ pathResolver.GetPath("haproxy-ingress-waf.map", "map") }}) unless { var(txn.waf_mode) -m found }
+      http-request set-var(txn.waf_body_cfg) var(txn.policy_id),map({{ pathResolver.GetPath("waf-body.map", "map") }}) unless { var(txn.waf_body_cfg) -m found }
+      http-request set-var(txn.waf_body_policy) var(txn.waf_body_cfg),field(1,' ') if { var(txn.waf_body_cfg) -m found }
+      http-request set-var(txn.waf_content_policy) var(txn.waf_body_cfg),field(2,' ') if { var(txn.waf_body_cfg) -m found }
+      http-request set-var(txn.waf_max_body) var(txn.waf_body_cfg),field(3,' ') if { var(txn.waf_body_cfg) -m found }
+      http-request set-var(txn.waf_body_mode) str(none)
+      http-request set-var(txn.waf_body_complete) bool(false)
+      http-request set-var(txn.waf_detect_only) bool(false)
+      http-request set-var(txn.waf_active) bool(false)
       {%- if dispatchMode == "default-on" %}
-      http-request set-var(txn.coraza_disabled) var(txn.policy_id),map({{ pathResolver.GetPath("coraza-disabled.map", "map") }}) unless { var(txn.coraza_disabled) -m found }
-      http-request set-var(txn.coraza_mode) str({{ defaultEnforcement }}) unless { var(txn.coraza_mode) -m found }
-      http-request set-var(txn.coraza_active) bool(true) unless { var(txn.coraza_disabled) -m found }
+      http-request set-var(txn.waf_disabled) var(txn.policy_id),map({{ pathResolver.GetPath("waf-disabled.map", "map") }}) unless { var(txn.waf_disabled) -m found }
+      http-request set-var(txn.waf_mode) str({{ defaultEnforcement }}) unless { var(txn.waf_mode) -m found }
+      http-request set-var(txn.waf_active) bool(true) unless { var(txn.waf_disabled) -m found }
       {%- else %}
-      http-request set-var(txn.coraza_active) bool(true) if { var(txn.coraza_app) -m found } || { var(txn.coraza_mode) -m found }
+      http-request set-var(txn.waf_active) bool(true) if { var(txn.waf_app) -m found } || { var(txn.waf_mode) -m found }
       {%- end %}
-      http-request set-var(txn.coraza_body_mode) str(buffered) if { var(txn.coraza_active) -m bool } { var(txn.coraza_body_policy) -m str buffered } { method POST PUT PATCH DELETE }
-      http-request set-var(txn.coraza_detect_only) bool(true) if { var(txn.coraza_active) -m bool } { var(txn.coraza_mode) -m str detect }
+      http-request set-var(txn.waf_body_mode) str(buffered) if { var(txn.waf_active) -m bool } { var(txn.waf_body_policy) -m str buffered } { method POST PUT PATCH DELETE }
+      http-request set-var(txn.waf_detect_only) bool(true) if { var(txn.waf_active) -m bool } { var(txn.waf_mode) -m str detect }
       {%- if penaltyMode != "off" %}
       {# Before the body wait and the dispatch, so a penalised client costs no
           WAF work. A missing verdict allows: see "Runtime dependency failure"
           in charts/CLAUDE.md. #}
-      http-request set-var-fmt(txn.waf_client_key) waf-penalty|%[src]|%[var(txn.coraza_app)] if { var(txn.coraza_active) -m bool } !{ var(txn.rl_allow) -m bool }
+      http-request set-var-fmt(txn.waf_client_key) waf-penalty|%[src]|%[var(txn.waf_app)] if { var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }
       http-request send-spoe-group spoa-hub-waf-penalty-read waf-penalty-read-group if { var(txn.waf_client_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.waf_client_key) -m found } !{ var(txn.hubwpr.rate_limit.allowed) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.waf_client_key) -m found } { var(txn.hubwpr.rate_limit.degraded) -m bool }
       http-request set-var(txn.waf_client_penalty) str(detect) if { var(txn.hubwpr.rate_limit.allowed) -m found } !{ var(txn.hubwpr.rate_limit.allowed) -m bool }
       {%- if penaltyMode == "deny" %}
       {# A detect-mode route never blocks live traffic, so it only records. #}
-      http-request set-var(txn.waf_client_penalty) str(deny) if { var(txn.waf_client_penalty) -m found } !{ var(txn.coraza_detect_only) -m bool }
+      http-request set-var(txn.waf_client_penalty) str(deny) if { var(txn.waf_client_penalty) -m found } !{ var(txn.waf_detect_only) -m bool }
       http-request set-var(txn.denied_by) str(waf_client_penalty) if { var(txn.waf_client_penalty) -m str deny }
       {{- Refusal(`deny deny_status 429 hdr Retry-After %[var(txn.hubwpr.rate_limit.retry_after)]`, `{ var(txn.waf_client_penalty) -m str deny }`) }}
       {%- end %}
@@ -369,15 +369,15 @@ templateSnippets:
           before the parameter `;`. All body-contract rejections are skipped in
           detect (shadow) mode: a detect policy observes without blocking live
           traffic; truncated/uninspectable bodies simply aren't inspected. #}
-      http-request set-var(txn.denied_by) str(waf_body_content_type) if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { var(txn.coraza_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
-      http-request return status 415 if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { var(txn.coraza_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
-      http-request set-var(txn.denied_by) str(waf_body_duplicate_content_length) if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }
-      http-request return status 400 if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }
-      http-request set-var(txn.denied_by) str(waf_body_chunked) if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
-      http-request return status 411 if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
-      http-request set-var(txn.coraza_body_size) req.body_size if { var(txn.coraza_body_mode) -m str buffered }
-      http-request set-var(txn.denied_by) str(waf_body_too_large) if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { var(txn.coraza_body_size),sub(txn.coraza_max_body) -m int gt 0 }
-      {{- Refusal(`return status 413`, `{ var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { var(txn.coraza_body_size),sub(txn.coraza_max_body) -m int gt 0 }`) }}
+      http-request set-var(txn.denied_by) str(waf_body_content_type) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
+      http-request return status 415 if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
+      http-request set-var(txn.denied_by) str(waf_body_duplicate_content_length) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }
+      http-request return status 400 if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }
+      http-request set-var(txn.denied_by) str(waf_body_chunked) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
+      http-request return status 411 if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
+      http-request set-var(txn.waf_body_size) req.body_size if { var(txn.waf_body_mode) -m str buffered }
+      http-request set-var(txn.denied_by) str(waf_body_too_large) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_body_size),sub(txn.waf_max_body) -m int gt 0 }
+      {{- Refusal(`return status 413`, `{ var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_body_size),sub(txn.waf_max_body) -m int gt 0 }`) }}
       {# The wait is split by enforcement mode because only one of them is
           allowed to block.
 
@@ -400,11 +400,11 @@ templateSnippets:
           fail-closed refusal rather than a defect. The consequence is that a
           buffered policy cannot be combined with a streaming route — see
           docs/site/docs/libraries/haptic-annotations.md#waf-and-grpc-streaming. #}
-      http-request wait-for-body time {{ corazaBodyWaitTimeout }} if { var(txn.coraza_body_mode) -m str buffered } { var(txn.coraza_detect_only) -m bool } { req.hdr(Content-Length) -m found }
-      http-request wait-for-body time {{ corazaBodyWaitTimeout }} if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool }
-      http-request set-var(txn.coraza_body_len) req.body_len if { var(txn.coraza_body_mode) -m str buffered }
-      http-request set-var(txn.denied_by) str(waf_body_incomplete) if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { var(txn.coraza_body_len),sub(txn.coraza_body_size) -m int lt 0 }
-      {{- Refusal(`return status 413`, `{ var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool } { var(txn.coraza_body_len),sub(txn.coraza_body_size) -m int lt 0 }`) }}
+      http-request wait-for-body time {{ wafBodyWaitTimeout }} if { var(txn.waf_body_mode) -m str buffered } { var(txn.waf_detect_only) -m bool } { req.hdr(Content-Length) -m found }
+      http-request wait-for-body time {{ wafBodyWaitTimeout }} if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool }
+      http-request set-var(txn.waf_body_len) req.body_len if { var(txn.waf_body_mode) -m str buffered }
+      http-request set-var(txn.denied_by) str(waf_body_incomplete) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_body_len),sub(txn.waf_body_size) -m int lt 0 }
+      {{- Refusal(`return status 413`, `{ var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_body_len),sub(txn.waf_body_size) -m int lt 0 }`) }}
       {# body-complete must mirror the wait split exactly, or it lies. The SPOE
           contract (20-config-content.yaml) is that a buffered profile sets
           complete only after HAProxy proves the advertised body fits and was
@@ -416,13 +416,13 @@ templateSnippets:
           have been safe". Enforce always waits, and a wait that times out has
           already returned 408 before reaching here, so its unconditional form
           stays correct. #}
-      http-request set-var(txn.coraza_body_complete) bool(true) if { var(txn.coraza_body_mode) -m str buffered } { var(txn.coraza_detect_only) -m bool } { req.hdr(Content-Length) -m found }
-      http-request set-var(txn.coraza_body_complete) bool(true) if { var(txn.coraza_body_mode) -m str buffered } !{ var(txn.coraza_detect_only) -m bool }
-      http-request send-spoe-group spoa-hub-check-request check-request-group if { var(txn.coraza_active) -m bool }
+      http-request set-var(txn.waf_body_complete) bool(true) if { var(txn.waf_body_mode) -m str buffered } { var(txn.waf_detect_only) -m bool } { req.hdr(Content-Length) -m found }
+      http-request set-var(txn.waf_body_complete) bool(true) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool }
+      http-request send-spoe-group spoa-hub-check-request check-request-group if { var(txn.waf_active) -m bool }
       {%- if penaltyMode != "off" %}
       {# Charged before the verdict rules below: a denied request ends there.
           The plugin reads cost as a string. #}
-      http-request set-var-fmt(txn.waf_client_cost) %[var(txn.hub.coraza.anomaly_score)] if { var(txn.waf_client_key) -m found } { var(txn.hub.coraza.anomaly_score) -m int gt 0 }
+      http-request set-var-fmt(txn.waf_client_cost) %[var(txn.hub.waf.anomaly_score)] if { var(txn.waf_client_key) -m found } { var(txn.hub.waf.anomaly_score) -m int gt 0 }
       http-request send-spoe-group spoa-hub-waf-penalty-charge waf-penalty-charge-group if { var(txn.waf_client_cost) -m found }
       {%- end %}
       {# A deny-mode route requires a completed inspection. The global strict
@@ -430,25 +430,25 @@ templateSnippets:
           legacy app with no explicit mode uses the enforcing body-check path. #}
       {%- var wafUnavailable = "{ var(txn.waf_degraded) -m found }" %}
       {%- if tostring(extraContext | dig("waf", "failClosed") | fallback(false)) != "true" %}
-        {%- wafUnavailable += " !{ var(txn.coraza_detect_only) -m bool }" %}
+        {%- wafUnavailable += " !{ var(txn.waf_detect_only) -m bool }" %}
       {%- end %}
-      http-request set-var(txn.waf_degraded) str(1) if { var(txn.coraza_active) -m bool } !{ var(txn.hub.coraza.__status) -m found }
-      http-request set-var(txn.waf_degraded) str(1) if { var(txn.coraza_active) -m bool } !{ var(txn.hub.coraza.__status) -m str ok }
-      http-request set-var(txn.waf_degraded) str(1) if { var(txn.coraza_active) -m bool } !{ var(txn.hub.coraza.action) -m found }
+      http-request set-var(txn.waf_degraded) str(1) if { var(txn.waf_active) -m bool } !{ var(txn.hub.waf.__status) -m found }
+      http-request set-var(txn.waf_degraded) str(1) if { var(txn.waf_active) -m bool } !{ var(txn.hub.waf.__status) -m str ok }
+      http-request set-var(txn.waf_degraded) str(1) if { var(txn.waf_active) -m bool } !{ var(txn.hub.waf.action) -m found }
       http-request set-var(txn.denied_by) str(waf_unavailable) if {{ wafUnavailable }}
       http-request return status 503 if {{ wafUnavailable }}
-      http-request set-var(txn.denied_by) str(waf_status_400) if { var(txn.coraza_active) -m bool } { var(txn.hub.coraza.status) -m int 400 }
-      http-request return status 400 if { var(txn.coraza_active) -m bool } { var(txn.hub.coraza.status) -m int 400 }
-      http-request set-var(txn.denied_by) str(waf_status_413) if { var(txn.coraza_active) -m bool } { var(txn.hub.coraza.status) -m int 413 }
-      {{- Refusal(`return status 413`, `{ var(txn.coraza_active) -m bool } { var(txn.hub.coraza.status) -m int 413 }`) }}
-      http-request set-var(txn.denied_by) str(waf_unavailable) if { var(txn.coraza_active) -m bool } { var(txn.hub.coraza.status) -m int 500:599 }
-      http-request return status 503 if { var(txn.coraza_active) -m bool } { var(txn.hub.coraza.status) -m int 500:599 }
+      http-request set-var(txn.denied_by) str(waf_status_400) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 400 }
+      http-request return status 400 if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 400 }
+      http-request set-var(txn.denied_by) str(waf_status_413) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 413 }
+      {{- Refusal(`return status 413`, `{ var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 413 }`) }}
+      http-request set-var(txn.denied_by) str(waf_unavailable) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 500:599 }
+      http-request return status 503 if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 500:599 }
       {# `-m found` first: an unset action means the plugin never answered, and
           `!{ … -m str allow }` alone is true for it — which would 403 the very
           requests fail-open exists to let through. Same gate the rate limiter
           puts on its 429 above. #}
-      http-request set-var(txn.denied_by) str(waf) if { var(txn.coraza_active) -m bool } { var(txn.hub.coraza.action) -m found } !{ var(txn.hub.coraza.action) -m str allow }
-      {{- Refusal(`deny deny_status 403`, `{ var(txn.coraza_active) -m bool } { var(txn.hub.coraza.action) -m found } !{ var(txn.hub.coraza.action) -m str allow }`) }}
+      http-request set-var(txn.denied_by) str(waf) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.action) -m found } !{ var(txn.hub.waf.action) -m str allow }
+      {{- Refusal(`deny deny_status 403`, `{ var(txn.waf_active) -m bool } { var(txn.hub.waf.action) -m found } !{ var(txn.hub.waf.action) -m str allow }`) }}
       {%- end %}
       {%- end %}
 

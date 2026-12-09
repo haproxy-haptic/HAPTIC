@@ -9,7 +9,7 @@
 validationTests:
   test-spoa-hub-crs-embedded-by-default:
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
-    description: "With no waf.crs.url the coraza directives keep the plugin's embedded CRS includes untouched."
+    description: "With no waf.crs.url the waf directives keep the plugin's embedded CRS includes untouched."
     extraContext:
       haproxyVersion: "3.2"
       spoaHub: &crsHub
@@ -25,8 +25,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -149,7 +149,7 @@ validationTests:
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
     # Emitting nothing here would leave a WAF with no ruleset that still
     # renders, validates and looks healthy — so it has to be loud.
-    description: "Setting waf.crs.url while the coraza directives no longer include the embedded CRS fails the render with an actionable message."
+    description: "Setting waf.crs.url while the waf directives no longer include the embedded CRS fails the render with an actionable message."
     extraContext:
       haproxyVersion: "3.2"
       waf: {crs: {url: https://example.test/coreruleset.tar.gz}}
@@ -166,8 +166,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []

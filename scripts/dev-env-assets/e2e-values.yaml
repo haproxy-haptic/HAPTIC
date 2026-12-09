@@ -11,7 +11,7 @@
 #
 # IDENTICAL: credentials, ingressClass, image, controller config
 # minus the timing knobs, validators, http-store demo, spoaHub
-# config (including the e2e-specific coraza WAF rule that
+# config (including the e2e-specific waf WAF rule that
 # TestIngressHaproxyIngressWafDeny depends on), haproxy service
 # shape, resources, webhook.
 #
@@ -95,7 +95,7 @@ controller:
     # family, and a vendor's annotations are inert on resources that don't carry
     # them. hapticAnnotations covers the ingress_haptic_* suite alongside them.
     #
-    # The external-auth + coraza SPOA plugins the haptic-native auth-url / waf
+    # The external-auth + waf SPOA plugins the haptic-native auth-url / waf
     # tests need are enabled explicitly under spoaHub.plugins below rather than
     # inherited from a vendor library.
     haproxytech:
@@ -111,8 +111,8 @@ controller:
   # Route the rendered SPOA-hub TOML through the validator sidecar at
   # admission time. The webhook dry-renders the prospective config
   # (including any per-Ingress nginx.ingress.kubernetes.io/modsecurity-snippet
-  # inlined into [plugins.params.coraza].directives) and the validator
-  # calls each loaded plugin's validate() — the coraza plugin compiles
+  # inlined into [plugins.params.waf].directives) and the validator
+  # calls each loaded plugin's validate() — the waf plugin compiles
   # SecLang via Coraza and surfaces line-numbered diagnostics. Operators
   # applying an Ingress with a typo'd SecRule see the parser error in
   # the kubectl error message instead of a runtime hub crash.
@@ -330,13 +330,13 @@ spoaHub:
     # /waf and /waf-mode wire dispatch + enforcement correctly without
     # depending on the per-Ingress modsec-snippet path. The 7700xxx ID
     # range is intentionally distant from the 91xx/92xx range used by
-    # per-Ingress modsec-snippet tests — coraza rejects duplicate rule
+    # per-Ingress modsec-snippet tests — waf rejects duplicate rule
     # IDs across global directives + per-Ingress snippet appends, so
     # any e2e test inlining a SecRule must use a non-overlapping ID.
     # The runtime hub reloads on file-watch (haproxy-spoa-hub MR1), so
     # per-Ingress rules land in the running config without a pod
     # restart.
-    coraza:
+    waf:
       enabled: true
       directives: |
         SecRuleEngine On

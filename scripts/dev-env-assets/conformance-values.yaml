@@ -14,7 +14,7 @@
 #
 # IDENTICAL: credentials, ingressClass, image, controller config
 # (logLevel, fast timings, validators), haproxy service shape,
-# resources, webhook, spoaHub minus coraza directives.
+# resources, webhook, spoaHub minus waf directives.
 #
 # REMOVED: the HTTP store demo (maps.header-blocklist.map +
 # templateSnippets.frontend-filters-http-store-demo). Those are
@@ -23,7 +23,7 @@
 # unconditional http.Fetch was burning the render hot path on an
 # unreachable URL during cluster boot.
 #
-# REMOVED: spoaHub.plugins.coraza.directives. The dev WAF rule
+# REMOVED: spoaHub.plugins.waf.directives. The dev WAF rule
 # (User-Agent=haptic-waf-block-probe → 403) is e2e-test-specific
 # and conformance doesn't exercise it. The plugin still loads with
 # chart-default directives if any chart code enables it.
@@ -134,7 +134,7 @@ haproxy:
 
 # SPOA hub kept enabled so any chart paths that wire SPOE messages
 # (e.g. SupportHTTPRouteRequestMirror conformance — bundled mirror
-# plugin) work. Conformance doesn't exercise coraza, so no
+# plugin) work. Conformance doesn't exercise waf, so no
 # directives override here; the plugin loads with chart defaults.
 spoaHub:
   hub:

@@ -1,5 +1,5 @@
 _sso_auth_fixtures:
-  # Lists replace the deployment's, so coraza stays in: a WAF default policy
+  # Lists replace the deployment's, so waf stays in: a WAF default policy
   # applies to these fixtures in the deployment render (#554).
   spoaHub: &ssoSpoaHub
     enabled: true
@@ -14,9 +14,9 @@ _sso_auth_fixtures:
       poolPurgeDelay: 30s
     hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
     plugins:
-      - &ssoCoraza
-        name: coraza
-        library: libcoraza_plugin.so
+      - &ssoWaf
+        name: waf
+        library: libwaf_plugin.so
         messages: [check-request]
         timeoutMs: 15
         params: ""
@@ -228,7 +228,7 @@ validationTests:
         enabled: true
         haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: [check-request], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
-        plugins: [*ssoCoraza]
+        plugins: [*ssoWaf]
       ssoAuth: *ssoAllowIdp
     fixtures:
       services: *ssoServices

@@ -31,8 +31,8 @@ import (
 // a SecRule is blocked with 403. Requests to the same path without the
 // triggering input pass through to the backend.
 //
-// The trigger lives in the chart-level coraza directives (set by
-// dev-values.yaml's `spoaHub.plugins.coraza.directives`), not in the
+// The trigger lives in the chart-level waf directives (set by
+// dev-values.yaml's `spoaHub.plugins.waf.directives`), not in the
 // per-Ingress annotation, because haproxy-ingress.github.io's
 // `/waf` annotation is dispatch-scoped — it gates whether the WAF runs
 // at all for the path, but doesn't carry rule text. The chart-level
@@ -42,10 +42,10 @@ import (
 //
 // The test also covers `waf-mode: detect` (shadow rollout): a second
 // Ingress with `waf-mode: detect` still dispatches the WAF (so
-// `txn.hub.coraza.*` vars are populated for observability), but the
+// `txn.hub.waf.*` vars are populated for observability), but the
 // deny rule is skipped via the
-// `!{ var(txn.coraza_mode) -m str detect }` predicate emitted by
-// `frontend-spoe-filters-050-coraza` — traffic still passes even when
+// `!{ var(txn.waf_mode) -m str detect }` predicate emitted by
+// `frontend-spoe-filters-050-waf` — traffic still passes even when
 // the SecRule matches.
 func TestIngressHaproxyIngressWafDeny(t *testing.T) {
 	RequireVendorLibrary(t, "haproxyIngress")

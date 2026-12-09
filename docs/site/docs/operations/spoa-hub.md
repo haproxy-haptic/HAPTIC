@@ -37,14 +37,14 @@ spoaHub:
 Some features enable their plugins automatically:
 
 - **api-gateway** follows `controller.config.templatingSettings.extraContext.apiGateway.requestSchemaValidation.enabled`,
-- **coraza** follows a non-empty WAF policy catalog, `waf.dispatch.mode=default-on`, `controller.templateLibraries.nginxIngress.enabled`, or `controller.templateLibraries.haproxyIngress.enabled`,
+- **waf** follows a non-empty WAF policy catalog, `waf.dispatch.mode=default-on`, `controller.templateLibraries.nginxIngress.enabled`, or `controller.templateLibraries.haproxyIngress.enabled`,
 - **external-auth** follows `controller.templateLibraries.nginxIngress.enabled`,
 - **mirror** follows `controller.templateLibraries.gateway.enabled`,
 - **rate-limit** follows `rateLimit.shared.enabled`.
 
 A default installation runs the hub with `mirror`. Enable `fingerprinting`, `maxmind`, and `sso-auth` explicitly if you need them.
 
-Configure [WAF policies](waf-policies.md) under `extraContext.waf`. Set Coraza timeouts, concurrency limits, and plugin parameters under `spoaHub.plugins.coraza`.
+Configure [WAF policies](waf-policies.md) under `extraContext.waf`. Set Coraza timeouts, concurrency limits, and plugin parameters under `spoaHub.plugins.waf`.
 
 An explicit boolean on `spoaHub.enabled` always wins: `false` forces the sidecar off even with plugins enabled; `true` renders it with none. See the [Chart Values Reference](../reference.md#spoa-hub-sidecar) for every `spoaHub.*` value.
 
@@ -58,13 +58,13 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 | --------------- | --------------------------------------- |
 | Hub               | `v0.13.1`                     |
 | `api-gateway`    | `v0.1.2`      |
-| `coraza`          | `v0.12.0-rc.9`           |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.2`   |
 | `maxmind`         | `v0.5.2`          |
 | `mirror`          | `v0.6.2`           |
 | `rate-limit`      | `v0.6.2`       |
 | `sso-auth`        | `v0.4.3`         |
+| `waf`             | `v0.13.0`              |
 
 Plugin `.so` files target glibc `2.36` (Debian bookworm).
 
@@ -79,7 +79,7 @@ HAProxy replicas available during an upgrade.
 ## What each plugin does
 
 - **api-gateway** — performs bounded JSON request validation against schemas compiled at plugin initialization/reload.
-- **coraza** — runs HTTP request inspection against the Open Worldwide Application Security Project (OWASP) Core Rule Set v4. HAPTIC wires the request phase only — there's no response-body inspection stage, so response compression doesn't interact with the WAF.
+- **waf** — runs HTTP request inspection against the Open Worldwide Application Security Project (OWASP) Core Rule Set v4. HAPTIC wires the request phase only — there's no response-body inspection stage, so response compression doesn't interact with the WAF.
 - **external-auth** — implements nginx-style `auth_request` semantics: makes an HTTP subrequest to an upstream auth service and returns allow/deny plus identity headers to HAProxy.
 - **fingerprinting** — computes JA3, JA3N, and JA4 TLS fingerprints from the ClientHello.
 - **maxmind** — performs in-memory MaxMind MMDB lookups: City, Country, Autonomous System Number (ASN), and so on. HAPTIC [delivers the databases](#geolocation-lookups).
@@ -92,25 +92,29 @@ validation. Consumer rate limits run after authentication establishes the identi
 
 ## Choose the WAF engine
 
-The `coraza` plugin defaults to Go Coraza. Select the pure Rust
+The `waf` plugin defaults to Go Coraza. Select the pure Rust
 zentinel-modsec engine for an installation by adding this to your Helm values:
 
 ```yaml
 spoaHub:
   plugins:
-    coraza:
+    waf:
       engine: rust
 ```
 
 Both engines use the chart's WAF policy catalog and embedded OWASP Core Rule
-Set. The HAProxy sidecar inspects requests and the controller validates policy
+Set. The Rust engine follows ModSecurity v3 rather than Go Coraza, so the
+fields `waf_matched_var` names can differ (`ARGS:id` instead of `ARGS_GET:id`).
+It doesn't support `@validateSchema` or `SecRequestBodyInMemoryLimit`, so
+admission rejects a policy that uses them; remove them or keep `engine: go`.
+The HAProxy sidecar inspects requests and the controller validates policy
 changes with the selected engine. Changing it rolls the affected pods.
 Set `engine: go` to switch back. Both engines support the
 [JSON audit log configuration](waf-tuning.md#last-resort-the-coraza-audit-log).
 
 ## Update the WAF rule set
 
-The Coraza plugin embeds an Open Worldwide Application Security Project (OWASP)
+The waf plugin embeds an Open Worldwide Application Security Project (OWASP)
 Core Rule Set (CRS) v4 release, so the WAF has rules the moment you enable it.
 That embedded ruleset only moves when the plugin image does. To pick up a CRS
 release without waiting for a HAPTIC release, point HAPTIC at the release
@@ -142,7 +146,7 @@ content causes no update. Coraza compiles changed rules before activating them;
 requests in progress finish with the previous rules. A refresh doesn't reload
 HAProxy or the SPOA hub.
 
-Automatic rule refresh needs Coraza plugin v0.10.0 or later, which is what this HAPTIC version
+Automatic rule refresh needs waf plugin v0.10.0 or later, which is what this HAPTIC version
 bundles. If you pin an older SPOA hub bundle through `spoaHub.image`, the files
 arrive but nothing rebuilds, and the WAF keeps running the previous rules until
 something else reloads the hub.
@@ -154,10 +158,10 @@ startup and on every successful refresh. The embedded ruleset compiles to 661
 rules:
 
 ```console
-$ kubectl -n haptic logs -l app.kubernetes.io/component=loadbalancer -c spoa-hub | grep -i coraza
-Coraza WAF app 'policy:base' initialized with 661 rules
+$ kubectl -n haptic logs -l app.kubernetes.io/component=loadbalancer -c spoa-hub | grep -i waf
+WAF WAF app 'policy:base' initialized with 661 rules
 Coraza compiled 1 distinct rule set(s) for 1 application(s)
-Coraza reloaded its rule set after an on-disk change
+WAF reloaded its rule set after an on-disk change
 ```
 
 The rule count alone doesn't identify the ruleset, since a CRS release can
@@ -168,7 +172,7 @@ compile to a similar number. List the files to see which one is on the pods —
 kubectl -n haptic exec deploy/haptic-haproxy -c haproxy -- ls /etc/haproxy/general/ | grep '^crs-'
 ```
 
-`plugin_coraza_rule_reloads_total{result="failed"}` counts refreshes that didn't
+`plugin_waf_rule_reloads_total{result="failed"}` counts refreshes that didn't
 compile. New increments mean a refresh failed and the previous rules remained active.
 A later successful refresh doesn't reset this counter.
 
@@ -180,7 +184,7 @@ embedded rules. A download failure doesn't block unrelated configuration changes
 
 HAPTIC rejects archives with no `.conf` rule files. If new rules reach the pods
 but fail to compile, Coraza keeps the active rules and increments
-`plugin_coraza_rule_reloads_total{result="failed"}`.
+`plugin_waf_rule_reloads_total{result="failed"}`.
 
 ## Tune a WAF policy from detect to deny
 

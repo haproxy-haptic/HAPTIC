@@ -1149,9 +1149,9 @@ validationTests:
   # ============================================================================
   # WAF (Coraza via SPOA hub) — waf-policy / waf-mode
   # ============================================================================
-  test-haptic-waf-without-coraza-rejected:
+  test-haptic-waf-without-waf-rejected:
     description: >-
-      haproxy-haptic.org/waf-policy set while the spoaHub coraza plugin is NOT
+      haproxy-haptic.org/waf-policy set while the spoaHub waf plugin is NOT
       enabled fails the render with an explicit diagnostic.
     extraContext:
       spoaHub:
@@ -1190,16 +1190,16 @@ validationTests:
     assertions:
       - type: contains
         target: rendering_error
-        pattern: "default/orphan-waf sets HAPTIC WAF annotations but the spoaHub coraza plugin is not enabled"
+        pattern: "default/orphan-waf sets HAPTIC WAF annotations but the spoaHub waf plugin is not enabled"
 
-  test-haptic-waf-setup-fields-policy-with-coraza-disabled-renders:
+  test-haptic-waf-setup-fields-policy-with-waf-disabled-renders:
     _helm_skip_test: '{{ include "haptic.spoaHub.disabled" . }}'
     description: >-
       A policy carrying setup-position fields (allowedMethods) must not fail
-      config registration when coraza is disabled — the anchor requirement
-      only applies when coraza is on. Regression pin for the load-gate crash
+      config registration when waf is disabled — the anchor requirement
+      only applies when waf is on. Regression pin for the load-gate crash
       where a deployment-wide allowedMethods policy merged into any baked
-      test running without coraza and hard-failed the whole render.
+      test running without waf and hard-failed the whole render.
     extraContext:
       spoaHub:
         enabled: true

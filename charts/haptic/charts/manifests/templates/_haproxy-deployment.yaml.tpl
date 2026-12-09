@@ -402,7 +402,7 @@ spec:
               readOnly: true
             {{- end }}
             # The spoa-hub container runs with readOnlyRootFilesystem:true.
-            # Some plugins (e.g. coraza's filesystem-access verifier) need a
+            # Some plugins (e.g. waf's filesystem-access verifier) need a
             # writable scratch directory at startup; the hub also keeps a
             # short-lived audit-log spool there for some plugin
             # configurations. A small emptyDir mounted at /tmp gives them a
@@ -692,7 +692,7 @@ spec:
         {{- end }}
         {{- if $spoaHubEnabled }}
         # Memory-backed scratch directory for the spoa-hub container's
-        # /tmp. Some plugins (notably coraza) write probe files here to
+        # /tmp. Some plugins (notably waf) write probe files here to
         # verify filesystem access at plugin init; without this the
         # container's readOnlyRootFilesystem makes the writes EROFS
         # and the plugin fails to load. tmpfs keeps the I/O off-disk.

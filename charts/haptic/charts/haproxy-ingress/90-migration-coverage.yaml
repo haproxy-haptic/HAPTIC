@@ -338,7 +338,7 @@ _migrationCoverage:
       # --- WAF (Coraza / ModSecurity) ---
       haproxy-ingress.github.io/waf:
         status: different
-        note: Only "modsecurity" is supported (enforced by the bundled Coraza WAF via the SPOA hub); requires the coraza plugin (auto-enabled with this library) or the render fails.
+        note: Only "modsecurity" is supported (enforced by the bundled Coraza WAF via the SPOA hub); requires the waf plugin (auto-enabled with this library) or the render fails.
         doc: annotation-support
       haproxy-ingress.github.io/waf-mode:
         status: different

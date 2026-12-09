@@ -19,13 +19,13 @@ changes through the [catalog that defines it](waf-policies.md#configure-a-truste
 
 ## Read the per-rule hit metrics
 
-The hub serves Prometheus metrics on `spoaHub.hub.metricsAddr` (default `127.0.0.1:9095` inside the HAProxy pod). The coraza plugin (v0.7.0+) exports:
+The hub serves Prometheus metrics on `spoaHub.hub.metricsAddr` (default `127.0.0.1:9095` inside the HAProxy pod). The waf plugin (v0.7.0+) exports:
 
 | Metric | Labels | Meaning |
 | ------ | ------ | ------- |
-| `plugin_coraza_rule_hits_total` | `phase`, `rule_id`, `severity`, `app` | Every rule that matched, on every evaluation — including traffic that was allowed. This is the detect-mode signal. |
-| `plugin_coraza_denials_total` | `phase`, `rule_id`, `app` | Requests denied, labeled with the single interrupting rule. Stays flat in detect mode. |
-| `plugin_coraza_evaluations_total` | `phase`, `action`, `app` | All evaluations by outcome. |
+| `plugin_waf_rule_hits_total` | `phase`, `rule_id`, `severity`, `app` | Every rule that matched, on every evaluation — including traffic that was allowed. This is the detect-mode signal. |
+| `plugin_waf_denials_total` | `phase`, `rule_id`, `app` | Requests denied, labeled with the single interrupting rule. Stays flat in detect mode. |
+| `plugin_waf_evaluations_total` | `phase`, `action`, `app` | All evaluations by outcome. |
 
 The `app` label is the Coraza application: `policy:<name>` for a trusted-catalog policy, `policy:<namespace>/<name>` for a self-service policy, and `<namespace>/<name>` for route-local rules. Rules that declare no severity (the ruleset's administrative and reporting rules) carry `severity="none"`.
 
@@ -37,7 +37,7 @@ direct scraping. To inspect the default loopback endpoint from the pod:
 ```console
 kubectl exec -n haptic deployment/haptic-haproxy -c haproxy -- \
   sh -c 'command -v curl >/dev/null && curl -s 127.0.0.1:9095/metrics || wget -qO- 127.0.0.1:9095/metrics' \
-  | grep plugin_coraza_rule_hits_total
+  | grep plugin_waf_rule_hits_total
 ```
 
 ## Identify would-block rules
@@ -46,11 +46,11 @@ In detect mode, a request is "would block" when its accumulated anomaly score cr
 
 ```promql
 # How often would this policy have blocked?
-sum by (app) (increase(plugin_coraza_rule_hits_total{rule_id=~"94911[01]"}[7d]))
+sum by (app) (increase(plugin_waf_rule_hits_total{rule_id=~"94911[01]"}[7d]))
 
 # Which rules fired at all, worst first?
 sort_desc(sum by (rule_id, severity) (
-  increase(plugin_coraza_rule_hits_total{app="policy:my-policy", severity!="none"}[7d])
+  increase(plugin_waf_rule_hits_total{app="policy:my-policy", severity!="none"}[7d])
 ))
 ```
 
@@ -68,7 +68,7 @@ Rule-hit metrics tell you *which* rules fire. To tie a rule hit to one request, 
 | `waf_score` | The request's anomaly score compared with the policy threshold |
 | `waf_rules_hit` | how many rules matched on this request — one noisy rule, or twenty |
 | `waf_rule_ids` | **which rules** put the request over the threshold, most severe first: `930130,920420`. In anomaly mode `waf_rule_id` is the scoring rule `949110` |
-| `waf_matched_var` | **which request fields** the rules matched on, as names: `ARGS_GET:id,REQUEST_LINE`. Never the values |
+| `waf_matched_var` | **which request fields** the rules matched on, as names: `ARGS_GET:id,REQUEST_LINE`, or `ARGS:id` with the Rust engine. Never the values |
 | `waf_action` | `allow` or `deny`, so detect-mode traffic is distinguishable |
 | `denied_by` | `waf` when the WAF blocked the request |
 
@@ -148,7 +148,7 @@ Keep your other plugin parameters: setting `params` replaces the whole block.
 ```yaml
 spoaHub:
   plugins:
-    coraza:
+    waf:
       params: |
         detect_only = false
         transaction_ttl_ms = 10000
@@ -165,12 +165,12 @@ The line carries `sha256:<hex>` in place of the value, plus the rule id and the 
     Prefer field names or hashes. If you need literal values, restrict access
     and retention for the destination before enabling collection.
 
-When you need the literal value, return it through SPOE rather than logging it in the hub. Set `expose_matched_data = true` (the value is capped by `matched_data_max_bytes`, default 128 bytes) and the plugin hands the matched data back to HAProxy in `txn.hub.coraza.data`:
+When you need the literal value, return it through SPOE rather than logging it in the hub. Set `expose_matched_data = true` (the value is capped by `matched_data_max_bytes`, default 128 bytes) and the plugin hands the matched data back to HAProxy in `txn.hub.waf.data`:
 
 ```yaml
 spoaHub:
   plugins:
-    coraza:
+    waf:
       params: |
         detect_only = false
         transaction_ttl_ms = 10000
@@ -188,7 +188,7 @@ controller:
     templateSnippets:
       log-fields-900-waf-matched-data:
         template: |-
-          %(waf_data)[var(txn.hub.coraza.data)]
+          %(waf_data)[var(txn.hub.waf.data)]
 ```
 
 Route this access log to a restricted destination through `accessLog.targets`.
@@ -229,7 +229,7 @@ Turn it off once the policy is tuned.
 
 After checking the policy against representative legitimate traffic, set
 `enforcement: deny` in its catalog and apply the change. Watch
-`plugin_coraza_denials_total` and investigate unexpected blocks through the
+`plugin_waf_denials_total` and investigate unexpected blocks through the
 access log's `waf_rule_id` and `denied_by` fields. Disable any temporary
 matched-value or audit logging after the investigation.
 

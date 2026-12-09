@@ -7,12 +7,12 @@ templateSnippets:
           var diagnostics = []any{}
           var dependencies = []any{}
           var plugins = context | dig("spoaHub", "plugins") | fallback([]any{}) | toSlice()
-          var corazaEnabled = false
-          var corazaBaseDirectives = ""
+          var wafEnabled = false
+          var wafBaseDirectives = ""
           for _, p := range plugins {
-            if p.(map[string]any)["name"].(string) == "coraza" {
-              corazaEnabled = true
-              corazaBaseDirectives = p | dig_string("", "directives")
+            if p.(map[string]any)["name"].(string) == "waf" {
+              wafEnabled = true
+              wafBaseDirectives = p | dig_string("", "directives")
             }
           }
           var wafAny = context | dig("waf")
@@ -862,8 +862,8 @@ templateSnippets:
           }
 
 
-          result["corazaEnabled"] = corazaEnabled
-          result["corazaBaseDirectives"] = corazaBaseDirectives
+          result["wafEnabled"] = wafEnabled
+          result["wafBaseDirectives"] = wafBaseDirectives
           result["governanceEnabled"] = governanceEnabled
           result["allowPolicySelection"] = allowPolicySelection
           result["allowEnforcementOverride"] = allowEnforcementOverride

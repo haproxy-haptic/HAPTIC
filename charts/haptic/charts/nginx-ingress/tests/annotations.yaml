@@ -1813,8 +1813,8 @@ validationTests:
     assertions:
       - {type: contains, target: rendering_error, pattern: "break the rate-limit ACL"}
 
-  test-nginx-ingress-modsecurity-without-coraza-fails:
-    description: enable-modsecurity "true" without the coraza plugin fails the render, also when the spoa-hub library isn't loaded.
+  test-nginx-ingress-modsecurity-without-waf-fails:
+    description: enable-modsecurity "true" without the waf plugin fails the render, also when the spoa-hub library isn't loaded.
     extraContext:
       spoaHub: {plugins: []}
     fixtures:
@@ -1832,4 +1832,4 @@ validationTests:
               - host: orphan-modsec.example.com
                 http: *httpRoot
     assertions:
-      - {type: contains, target: rendering_error, pattern: "default/orphan-modsec sets annotation 'nginx\\.ingress\\.kubernetes\\.io/enable-modsecurity' but the spoaHub coraza plugin is not enabled"}
+      - {type: contains, target: rendering_error, pattern: "default/orphan-modsec sets annotation 'nginx\\.ingress\\.kubernetes\\.io/enable-modsecurity' but the spoaHub waf plugin is not enabled"}

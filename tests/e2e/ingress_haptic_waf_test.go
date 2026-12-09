@@ -32,11 +32,11 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/tests/testutil"
 )
 
-func expectedCorazaLibrarySetting() string {
+func expectedWafLibrarySetting() string {
 	if os.Getenv("HAPTIC_E2E_PROFILE") == "api-gateway" {
-		return `library = "libcoraza_rust_plugin.so"`
+		return `library = "libwaf_rust_plugin.so"`
 	}
-	return `library = "libcoraza_plugin.so"`
+	return `library = "libwaf_plugin.so"`
 }
 
 // TestHapticWAFPolicies covers the low-maintenance policy path an application
@@ -112,7 +112,7 @@ func TestHapticWAFPolicies(t *testing.T) {
 				ns + "/extends deny",
 			})
 			waitForSnippetOnPod(ctx, t, []string{
-				expectedCorazaLibrarySetting(),
+				expectedWafLibrarySetting(),
 				`[plugins.params.applications."policy:streaming-search"]`,
 				`[plugins.params.applications."policy:form-body-inspection"]`,
 				`[plugins.params.applications."policy:` + ns + `/search-extended"]`,

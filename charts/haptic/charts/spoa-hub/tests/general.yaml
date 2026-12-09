@@ -2,7 +2,7 @@
 #
 # Covers default rendering, mode-tcp fallback on HAProxy 3.0, disabled-library
 # behaviour, and multi-plugin rendering. Coraza-specific tests live in
-# tests/coraza.yaml; external-auth-specific tests live in their owning vendor
+# tests/waf.yaml; external-auth-specific tests live in their owning vendor
 # libraries (haproxytech / haproxy-ingress / nginx-ingress).
 
 _fx:
@@ -82,7 +82,7 @@ validationTests:
       - type: haproxy_valid
       - {type: contains, target: haproxy.cfg, pattern: "filter spoe engine spoa-hub-check-request config"}
       - {type: contains, target: haproxy.cfg, pattern: "filter spoe engine spoa-hub-check-auth config"}
-      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.coraza_app\)'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_app\)'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'send-spoe-group spoa-hub-check-request'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.auth_url\)'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'send-spoe-group spoa-hub-check-auth'}
@@ -378,7 +378,7 @@ validationTests:
     # Skip on HAProxy <3.1: fixture pins haproxyVersion=3.2 so the
     # spoa-hub backend renders `mode spop`, which 3.0 can't parse.
     _helm_skip_test: '{{ if semverCompare "<3.1" .Values.haproxyVersion }}true{{ else }}false{{ end }}'
-    description: "With coraza enabled and no per-Ingress modsecurity-snippet annotations, the rendered spoa-hub-config.toml contains the top-level hub keys, the [[listeners]] block, and one [[plugins]] block for coraza with the base directives wrapped in `directives = \"\"\"...\"\"\"`. No snippet comment markers appear."
+    description: "With waf enabled and no per-Ingress modsecurity-snippet annotations, the rendered spoa-hub-config.toml contains the top-level hub keys, the [[listeners]] block, and one [[plugins]] block for waf with the base directives wrapped in `directives = \"\"\"...\"\"\"`. No snippet comment markers appear."
     extraContext:
       haproxyVersion: "3.2"
       spoaHub:
@@ -394,8 +394,8 @@ validationTests:
           poolPurgeDelay: 30s
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
-          - name: coraza
-            library: libcoraza_plugin.so
+          - name: waf
+            library: libwaf_plugin.so
             messages: ["check-request"]
             timeoutMs: 15
             dependsOn: []
@@ -420,8 +420,8 @@ validationTests:
       - {type: contains, target: file:spoa-hub-config.toml, pattern: '\[\[listeners\]\]'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'address = "/run/spoa/hub.sock"'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: '\[\[plugins\]\]'}
-      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'name = "coraza"'}
-      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'library = "libcoraza_plugin.so"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'name = "waf"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'library = "libwaf_plugin.so"'}
       - {type: contains, target: file:spoa-hub-config.toml, pattern: 'timeout_ms = 15'}
       - type: contains
         target: file:spoa-hub-config.toml

@@ -187,9 +187,9 @@
 {{- if and $wafRequired (eq (toString .Values.spoaHub.enabled) "false") }}
   {{- fail "The configured WAF dispatch/policy behavior requires the spoaHub sidecar. Remove spoaHub.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog." }}
 {{- end }}
-{{- $corazaPlugin := (index (.Values.spoaHub.plugins | default dict) "coraza") | default dict }}
-{{- if and $wafRequired (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" $corazaPlugin "root" . "name" "coraza"))) }}
-  {{- fail "The configured WAF dispatch/policy behavior requires spoaHub.plugins.coraza. Remove spoaHub.plugins.coraza.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog." }}
+{{- $wafPlugin := (index (.Values.spoaHub.plugins | default dict) "waf") | default dict }}
+{{- if and $wafRequired (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" $wafPlugin "root" . "name" "waf"))) }}
+  {{- fail "The configured WAF dispatch/policy behavior requires spoaHub.plugins.waf. Remove spoaHub.plugins.waf.enabled=false, set waf.dispatch.mode=opt-in, or remove the WAF policy catalog." }}
 {{- end }}
 {{- if and $wafPoliciesConfigured (not $controller.templateLibraries.hapticAnnotations.enabled) }}
   {{- fail "controller.config.templatingSettings.extraContext.waf.policies requires controller.templateLibraries.hapticAnnotations.enabled=true because WAF policies are a HAPTIC Ingress annotation feature." }}
@@ -937,7 +937,7 @@
                the runtime render snippet can append per-Ingress
                `nginx.ingress.kubernetes.io/modsecurity-snippet` values
                into it. Other plugins splice `params` verbatim. */}}
-        {{- if eq $name "coraza" }}
+        {{- if eq $name "waf" }}
           {{- $_ := set $entry "directives" ($plugin.directives | default "") }}
         {{- end }}
         {{- $pluginEntries = append $pluginEntries $entry }}

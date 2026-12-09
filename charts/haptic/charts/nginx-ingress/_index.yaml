@@ -81,7 +81,7 @@
 # mTLS:
 #   - auth-tls-pass-certificate-to-upstream, auth-tls-error-page, auth-tls-match-cn
 #
-# WAF (Coraza, requires spoaHub.plugins.coraza):
+# WAF (Coraza, requires spoaHub.plugins.waf):
 #   - modsecurity-snippet, enable-modsecurity
 
 # Chart-time loading rules (consumed by haptic.prepareLibraries; stripped from output).

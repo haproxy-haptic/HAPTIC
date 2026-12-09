@@ -238,12 +238,12 @@ if ! helm template "$CHART_DIR" \
     exit 1
 fi
 
-# Guard the CHART-DEFAULT coraza directive ordering. This must live HERE
+# Guard the CHART-DEFAULT waf directive ordering. This must live HERE
 # (not in the chart's validationTests): validationTests ship inside the CR
 # and run at config load under WHATEVER values the deployment uses — an
 # assertion about values.yaml defaults would reject perfectly valid configs
 # whose values override the directives (dev-values does). This script always
-# renders chart defaults for the coraza directives, so the check is exact:
+# renders chart defaults for the waf directives, so the check is exact:
 # SecRuleEngine On must come AFTER the includes, because
 # @coraza.conf-recommended itself sets DetectionOnly and a reorder would
 # silently ship a detection-only WAF.
@@ -255,7 +255,7 @@ if "@coraza.conf-recommended" in s:
         sys.exit(1)
 sys.exit(0)
 ' "$TEMP_CONFIG"; then
-    echo -e "${RED}Error: chart-default coraza directives are mis-ordered:${NC}" >&2
+    echo -e "${RED}Error: chart-default waf directives are mis-ordered:${NC}" >&2
     echo "  'SecRuleEngine On' must come AFTER 'Include @coraza.conf-recommended'" >&2
     echo "  (the include sets SecRuleEngine DetectionOnly; a later On is required" >&2
     echo "  or the default WAF silently becomes detection-only)." >&2
@@ -483,7 +483,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --set cache.varnish.enabled=true \
         --set rateLimit.shared.enabled=true \
         --set rateLimit.shared.managedStore.enabled=true \
-        --set spoaHub.plugins.coraza.enabled=true \
+        --set spoaHub.plugins.waf.enabled=true \
         | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' > "$POLICY_CONFIG"
     "$CONTROLLER_BIN" validate --file "$POLICY_CONFIG" "${SCHEMA_DIR_ARGS[@]}" \
         --test test-gateway-policy-authentication --test test-gateway-policy-shared-rate-limit \
@@ -522,7 +522,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --set cache.varnish.enabled=true \
         --set rateLimit.shared.enabled=true \
         --set rateLimit.shared.managedStore.enabled=true \
-        --set spoaHub.plugins.coraza.enabled=true \
+        --set spoaHub.plugins.waf.enabled=true \
         | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' \
         > "$RATE_LIMIT_CONFIG"; then
         echo -e "${RED}Error: Failed to render shared rate-limit Helm profile${NC}" >&2
@@ -792,7 +792,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     # Matched WAF request data must not be in the DEFAULT rendered log-format — it
     # echoes request payload fragments. Deliberately a repo-side check, not a
     # validationTest: operators are documented to opt in by contributing a
-    # log-fields-* snippet for txn.hub.coraza.data, and validationTests are also
+    # log-fields-* snippet for txn.hub.waf.data, and validationTests are also
     # the controller's fatal load gate against the operator's own config — so as
     # a test this would block the controller of anyone who followed the
     # documentation. Reuses the coverage render above, which is ours.
@@ -815,8 +815,8 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         rm -f "$WAFDATA_CONFIG" "$WAFDATA_DUMP"
         exit 1
     fi
-    if grep 'log-format "%{+json}o' "$WAFDATA_DUMP" | grep -q 'txn\.hub\.coraza\.data'; then
-        echo -e "${RED}WAF-data guard: the default log-format logs txn.hub.coraza.data (matched request payload)${NC}" >&2
+    if grep 'log-format "%{+json}o' "$WAFDATA_DUMP" | grep -q 'txn\.hub\.waf\.data'; then
+        echo -e "${RED}WAF-data guard: the default log-format logs txn.hub.waf.data (matched request payload)${NC}" >&2
         rm -f "$WAFDATA_CONFIG" "$WAFDATA_DUMP"
         exit 1
     fi
@@ -1079,7 +1079,7 @@ fi
 
 # WAF default-policy profile: the policy applies to every test's fixture
 # Ingresses in the deployment render, so each test's spoaHub context must keep
-# the coraza plugin it brings (#554).
+# the waf plugin it brings (#554).
 # waf.clientPenalty rides along as the opt-in that applies to those same routes,
 # and clientConnections as the other opt-in on the shared rate-limit store.
 if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
@@ -1334,7 +1334,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     OPT_OUT_CONFIG=$(mktemp /tmp/haptic-opt-out-config-XXXXXX.yaml)
     for OPT_OUT in \
         "vector.enabled=false,spoaHub.enabled=false" \
-        "vector.requestMetrics.enabled=false,spoaHub.plugins.mirror.enabled=false,spoaHub.plugins.coraza.enabled=true"; do
+        "vector.requestMetrics.enabled=false,spoaHub.plugins.mirror.enabled=false,spoaHub.plugins.waf.enabled=true"; do
         echo -e "${YELLOW}Opt-out profile ${OPT_OUT}: full validation pass...${NC}" >&2
         if ! helm template "$CHART_DIR" \
             --namespace default \

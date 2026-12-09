@@ -28,7 +28,7 @@ GITLAB_ISSUER="https://gitlab.com"
 # plugin shortname -> upstream version variable
 declare -A PLUGINS=(
     [api-gateway]="${SPOA_PLUGIN_API_GATEWAY_VERSION}"
-    [coraza]="${SPOA_PLUGIN_CORAZA_VERSION}"
+    [waf]="${SPOA_PLUGIN_WAF_VERSION}"
     [external-auth]="${SPOA_PLUGIN_EXTERNAL_AUTH_VERSION}"
     [fingerprinting]="${SPOA_PLUGIN_FINGERPRINTING_VERSION}"
     [maxmind]="${SPOA_PLUGIN_MAXMIND_VERSION}"
@@ -43,7 +43,7 @@ declare -A PLUGINS=(
 # produces `libhaproxy_spoa_hub_plugin_sso_auth.so` instead.
 declare -A LIB_NAMES=(
     [api-gateway]="libapi_gateway_plugin"
-    [coraza]="libcoraza_plugin libcoraza_rust_plugin"
+    [waf]="libwaf_plugin libwaf_rust_plugin"
     [external-auth]="libexternal_auth_plugin"
     [fingerprinting]="libfingerprinting_plugin"
     [maxmind]="libmaxmind_plugin"

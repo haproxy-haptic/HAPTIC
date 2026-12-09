@@ -212,7 +212,7 @@ files:
             codec: bytes
       {%- if toint(hubPort) > 0 %}
 
-        {# Re-export the spoa-hub sidecar's metrics (spoa_*, plugin_coraza_*):
+        {# Re-export the spoa-hub sidecar's metrics (spoa_*, plugin_waf_*):
            per plugin, not per backend, so unlike HAProxy's exporter this does not
            grow with the fleet. honor_labels keeps the hub's own label set intact.
            NO instance_tag on purpose: it stamps the scraped target onto every

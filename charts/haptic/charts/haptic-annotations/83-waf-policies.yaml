@@ -51,22 +51,22 @@ templateSnippets:
       {%- end -%}
 
   # Central scan/validation pass. Its name sorts after the nginx-ingress vendor
-  # scan in spoa-hub's util-*-coraza-scan glob, so it preserves vendor apps and
+  # scan in spoa-hub's util-*-waf-scan glob, so it preserves vendor apps and
   # appends HAPTIC apps instead of clobbering them.
-  util-waf-haptic-coraza-scan:
+  util-waf-haptic-waf-scan:
     template: |-
       {{- render "util-policy-waf-catalog-scan" -}}
       {%- var _, _ = shared.ComputeIfAbsent("hapticWafIngressPublications", func() any {
         return render "haptic-waf-ingress-publications"
       }) -%}
       {%%
-        var _, _ = shared.ComputeIfAbsent("sphCorazaScanHaptic", func() any {
+        var _, _ = shared.ComputeIfAbsent("sphWafScanHaptic", func() any {
           var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} })
           var gf = shared.Get("globalFeatures").(map[string]any)
 
           var catalog = shared.Get("wafCatalog").(map[string]any)
-          var corazaEnabled = catalog["corazaEnabled"].(bool)
-          var corazaBaseDirectives = catalog["corazaBaseDirectives"].(string)
+          var wafEnabled = catalog["wafEnabled"].(bool)
+          var wafBaseDirectives = catalog["wafBaseDirectives"].(string)
           var governanceEnabled = catalog["governanceEnabled"].(bool)
           var allowPolicySelection = catalog["allowPolicySelection"].(bool)
           var allowEnforcementOverride = catalog["allowEnforcementOverride"].(bool)
@@ -92,7 +92,7 @@ templateSnippets:
           // Preserve apps produced by vendor compatibility libraries. New app
           // entries use appName directly; legacy entries derive ns/name.
           var appsByName = map[string]any{}
-          for _, existing := range (gf | dig("sphCorazaApps") | fallback([]any{}) | toSlice()) {
+          for _, existing := range (gf | dig("sphWafApps") | fallback([]any{}) | toSlice()) {
             var e = existing.(map[string]any)
             var appName = ""
             if e["appName"] != nil {
@@ -186,8 +186,8 @@ templateSnippets:
             if mode != "" && !active {
               rejectRoute("WafAnnotationInvalid", "Ingress " + resourceID + " sets 'haproxy-haptic.org/waf-mode' without 'haproxy-haptic.org/waf-policy'. Select a WAF policy or remove waf-mode.")
             }
-            if active && !corazaEnabled {
-              fail("Ingress " + resourceID + " sets HAPTIC WAF annotations but the spoaHub coraza plugin is not enabled, so its traffic can't be inspected. Enable spoaHub.plugins.coraza and leave spoaHub.enabled unset or true, or remove the annotations.")
+            if active && !wafEnabled {
+              fail("Ingress " + resourceID + " sets HAPTIC WAF annotations but the spoaHub waf plugin is not enabled, so its traffic can't be inspected. Enable spoaHub.plugins.waf and leave spoaHub.enabled unset or true, or remove the annotations.")
             }
             if !allowEnforcementOverride && mode != "" {
               rejectRoute("WafPermissionDenied", "Ingress " + resourceID + " sets waf-mode, but the HAPTIC administrator disabled Ingress enforcement overrides with extraContext.waf.ingressPermissions.allowEnforcementOverride=false.")
@@ -213,15 +213,15 @@ templateSnippets:
 
             // A route selecting a policy with setup-position fields
             // (allowedMethods/paranoiaLevel/anomalyThreshold) needs the CRS
-            // include in the coraza directives to splice the SecActions
+            // include in the waf directives to splice the SecActions
             // before — without it the tuning silently wouldn't apply. Checked
             // per-route (not at registration) so a catalog policy that no
             // route selects never trips it, and route-scoped so one such
             // route fails closed rather than aborting the whole render.
-            // corazaEnabled is implied: an active route with coraza off is
-            // already rejected by the coraza-not-enabled guard above.
-            if routeBrokenReason == "" && policy != "" && policySetupDirectives[policy] != "" && !strings_contains(corazaBaseDirectives, "Include @owasp_crs") {
-              rejectRoute("WafPolicyUnavailable", "Ingress " + resourceID + " selects WAF policy '" + requestedPolicy + "' which sets allowedMethods/paranoiaLevel/anomalyThreshold/crsSettings or path-scoped ruleExclusions, but spoaHub.plugins.coraza.directives has no 'Include @owasp_crs' line to insert them before. Keep the CRS include in the coraza directives or remove the setup-position fields from the policy.")
+            // wafEnabled is implied: an active route with waf off is
+            // already rejected by the waf-not-enabled guard above.
+            if routeBrokenReason == "" && policy != "" && policySetupDirectives[policy] != "" && !strings_contains(wafBaseDirectives, "Include @owasp_crs") {
+              rejectRoute("WafPolicyUnavailable", "Ingress " + resourceID + " selects WAF policy '" + requestedPolicy + "' which sets allowedMethods/paranoiaLevel/anomalyThreshold/crsSettings or path-scoped ruleExclusions, but spoaHub.plugins.waf.directives has no 'Include @owasp_crs' line to insert them before. Keep the CRS include in the waf directives or remove the setup-position fields from the policy.")
             }
 
             // A broken route always fails closed — even when active is
@@ -295,47 +295,47 @@ templateSnippets:
           for _, appName := range appNames {
             apps = append(apps, appsByName[appName])
           }
-          gf["sphCorazaApps"] = apps
-          gf["corazaPolicyRoutes"] = rules
-          gf["corazaBrokenRoutes"] = brokenRoutes
+          gf["sphWafApps"] = apps
+          gf["wafPolicyRoutes"] = rules
+          gf["wafBrokenRoutes"] = brokenRoutes
           return true
         })
       %%}
 
   map-haproxy-ingress-waf-820-haptic:
     template: |-
-      {{- render "util-waf-haptic-coraza-scan" -}}
+      {{- render "util-waf-haptic-waf-scan" -}}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- for _, rule := range (gf["corazaPolicyRoutes"].([]any)) -%}
+      {%- for _, rule := range (gf["wafPolicyRoutes"].([]any)) -%}
         {%- var r = rule.(map[string]any) -%}
       {{ "\n" }}{{ r["resourceID"].(string) }} {{ r["mode"].(string) }}
       {%- end -%}
 
-  map-coraza-app-820-haptic:
+  map-waf-app-820-haptic:
     template: |-
-      {{- render "util-waf-haptic-coraza-scan" -}}
+      {{- render "util-waf-haptic-waf-scan" -}}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- for _, rule := range (gf["corazaPolicyRoutes"].([]any)) -%}
+      {%- for _, rule := range (gf["wafPolicyRoutes"].([]any)) -%}
         {%- var r = rule.(map[string]any) -%}
         {%- if r["appName"].(string) != "" -%}
       {{ "\n" }}{{ r["resourceID"].(string) }} {{ r["appName"].(string) }}
         {%- end -%}
       {%- end -%}
 
-  map-coraza-body-820-haptic:
+  map-waf-body-820-haptic:
     template: |-
-      {{- render "util-waf-haptic-coraza-scan" -}}
+      {{- render "util-waf-haptic-waf-scan" -}}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- for _, rule := range (gf["corazaPolicyRoutes"].([]any)) -%}
+      {%- for _, rule := range (gf["wafPolicyRoutes"].([]any)) -%}
         {%- var r = rule.(map[string]any) -%}
       {{ "\n" }}{{ r["resourceID"].(string) }} {{ r["bodyMode"].(string) }} {{ r["contentMode"].(string) }} {{ r["maxBodyBytes"].(string) }}
       {%- end -%}
 
   frontend-filters-113-haptic-waf-fail-closed:
     template: |-
-      {{- render "util-waf-haptic-coraza-scan" -}}
+      {{- render "util-waf-haptic-waf-scan" -}}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
-      {%- for _, entry := range (gf | dig("corazaBrokenRoutes") | fallback([]any{}) | toSlice()) -%}
+      {%- for _, entry := range (gf | dig("wafBrokenRoutes") | fallback([]any{}) | toSlice()) -%}
         {%- var e = entry.(map[string]any) -%}
       # WARNING haproxy-haptic.org/waf-policy on Ingress {{ e["resourceID"].(string) }}: {{ replace(e["reason"].(string), "\n", " ") }} Failing closed (503) for this route until it is fixed.
       http-request set-var(txn.denied_by) str(waf_policy_unavailable) if { var(txn.resource_key) -m str {{ e["resourceID"].(string) }} }

@@ -958,7 +958,7 @@ func e2eProfileHelmArgs(profile string) []string {
 		fmt.Fprintln(os.Stderr, "e2e: api-gateway shard — enabling request validation and the Rust WAF")
 		return []string{
 			"--set", "controller.config.templatingSettings.extraContext.apiGateway.requestSchemaValidation.enabled=true",
-			"--set", "spoaHub.plugins.coraza.engine=rust",
+			"--set", "spoaHub.plugins.waf.engine=rust",
 		}
 	default:
 		return nil

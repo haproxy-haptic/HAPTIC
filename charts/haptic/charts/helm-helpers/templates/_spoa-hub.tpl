@@ -201,6 +201,9 @@ objects such as resources/securityContext; the apiserver owns those schemas.
   {{- if eq $name "otel" -}}
     {{- fail "spoaHub.plugins.otel was removed: the bundled hub image no longer ships the otel plugin, and a leftover block would be written into config.toml for a plugin that cannot be loaded. Remove the block. Distributed tracing no longer needs it — HAProxy mints and propagates W3C trace context itself and the Vector sidecar derives OTLP spans from the access log (controller.config.templatingSettings.extraContext.tracing)." -}}
   {{- end -}}
+  {{- if eq $name "coraza" -}}
+    {{- fail "spoaHub.plugins.coraza was renamed to spoaHub.plugins.waf, so its settings no longer apply. Move them to spoaHub.plugins.waf." -}}
+  {{- end -}}
   {{- $normalizedName := regexReplaceAll "-" $name "_" -}}
   {{- if hasKey $normalizedNames $normalizedName -}}{{- fail (printf "spoaHub plugin names %q and %q both normalize to %q; choose distinct names." (index $normalizedNames $normalizedName) $name $normalizedName) -}}{{- end -}}
   {{- $_ := set $normalizedNames $normalizedName $name -}}
@@ -440,7 +443,7 @@ depends_on = {{ . | toJson }}
        The bootstrap placeholder rendered here is just enough to let
        the hub start; the controller pushes the real config through
        the agent and the hub reloads on file-watch. */}}
-{{- if and (eq $name "coraza") $plugin.directives }}
+{{- if and (eq $name "waf") $plugin.directives }}
 directives = """
 {{- $plugin.directives | nindent 0 }}
 """
@@ -573,7 +576,7 @@ unreliable in a container (see haproxy-spoa-hub ADR-0002). The controller then
 finds the live operating point under this ceiling from request latency, so the
 ceiling is a backstop, not the operating point.
 
-Formula: reserve ~128MB for the coraza ruleset + Go runtime, budget ~8MB per
+Formula: reserve ~128MB for the waf ruleset + Go runtime, budget ~8MB per
 concurrent call (thread stack + per-transaction buffers), clamp to [8, 256].
 Reads the sidecar memory limit (the hard OOM boundary), falling back to the
 request. Argument: the root context (`.`).
@@ -587,7 +590,7 @@ request. Argument: the root context (`.`).
 {{- end -}}
 
 {{/*
-Go-runtime environment for a hub sidecar. The coraza plugin embeds a Go runtime,
+Go-runtime environment for a hub sidecar. The waf plugin embeds a Go runtime,
 and under sustained request load Go's default GOGC=100 triggers GC often; each
 cycle steals CPU from the request path (GC assist) and drains the plugin's
 transaction sync.Pool, so raising GOGC trims the p99 tail (measured ~15-20% at
@@ -672,12 +675,12 @@ is a sentinel rather than a plain default because `""` is already taken to mean
   {{- $managedLines = append $managedLines (printf "default_fail_open = %s" ($validation.defaultFailOpen | toString)) -}}
   {{- $managedLines = append $managedLines (printf "max_body_bytes = %d" (int $validation.requestBody.defaultMaxBytes)) -}}
 {{- end -}}
-{{- if eq $name "coraza" -}}
+{{- if eq $name "waf" -}}
   {{- if regexMatch "(?m)^\\s*directives\\s*=" $params -}}
-    {{- fail "spoaHub.plugins.coraza.params must not define directives; spoaHub.plugins.coraza.directives is its single owner." -}}
+    {{- fail "spoaHub.plugins.waf.params must not define directives; spoaHub.plugins.waf.directives is its single owner." -}}
   {{- end -}}
   {{- if regexMatch "(?m)^\\s*(request_body_limit|request_body_in_memory_limit|response_body_limit|response_check)\\s*=" $params -}}
-    {{- fail "spoaHub.plugins.coraza.params must not define request_body_limit, request_body_in_memory_limit, response_body_limit, or response_check. The chart derives request limits from controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer and disables unsupported response-body inspection." -}}
+    {{- fail "spoaHub.plugins.waf.params must not define request_body_limit, request_body_in_memory_limit, response_body_limit, or response_check. The chart derives request limits from controller.config.templatingSettings.extraContext.requestBodyInspection.haproxyBuffer and disables unsupported response-body inspection." -}}
   {{- end -}}
   {{- $bodyCapacity := int (include "haptic.requestBodyInspection.capacity" $root) -}}
   {{- $managedLines = append $managedLines (printf "request_body_limit = %d" $bodyCapacity) -}}
@@ -734,8 +737,8 @@ Coraza ships both a Go and a Rust library under one plugin name.
 Argument: dict with `name` and `plugin` keys.
 */}}
 {{- define "haptic.spoaHub.libName" -}}
-{{- if and (eq .name "coraza") (eq .plugin.engine "rust") -}}
-libcoraza_rust_plugin.so
+{{- if and (eq .name "waf") (eq .plugin.engine "rust") -}}
+libwaf_rust_plugin.so
 {{- else if eq .name "sso-auth" -}}
 libhaproxy_spoa_hub_plugin_sso_auth.so
 {{- else -}}

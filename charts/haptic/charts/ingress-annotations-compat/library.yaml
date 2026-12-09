@@ -2227,8 +2227,8 @@ validationTests:
       - type: haproxy_valid
 
   test-annotation-family-conflict-waf-rejected:
-    # Needs the coraza plugin so neither family's own WAF processing fails first.
-    _helm_skip_test: '{{ if or (not .Values.controller.templateLibraries.ingressAnnotationsCompat.enabled) (not .Values.controller.templateLibraries.haproxyIngress.enabled) (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.coraza "root" . "name" "coraza"))) }}true{{ end }}'
+    # Needs the waf plugin so neither family's own WAF processing fails first.
+    _helm_skip_test: '{{ if or (not .Values.controller.templateLibraries.ingressAnnotationsCompat.enabled) (not .Values.controller.templateLibraries.haproxyIngress.enabled) (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
     description: Under the admission webhook, an Ingress with both haproxy-haptic.org/waf-policy and haproxy-ingress.github.io/waf is rejected — the deny-vs-detect downgrade this guard prevents.
     extraContext:
       renderMode: admission
