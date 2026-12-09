@@ -58,7 +58,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 | --------------- | --------------------------------------- |
 | Hub               | `v0.13.1`                     |
 | `api-gateway`    | `v0.1.2`      |
-| `coraza`          | `v0.12.0`           |
+| `coraza`          | `v0.12.1`           |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.2`   |
 | `maxmind`         | `v0.5.2`          |

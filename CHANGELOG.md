@@ -66,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The bundled Coraza plugin is the v0.12.0 release instead of a release candidate. Its Rust engine builds on zentinel-modsec 0.18.0 and names matched fields in `waf_matched_var` as ModSecurity v3 does (`ARGS:id` instead of `ARGS_GET:id`).
+- The bundled Coraza plugin is the v0.12.1 release instead of a release candidate. Its Rust engine builds on zentinel-modsec 0.18.0 and names matched fields in `waf_matched_var` as ModSecurity v3 does (`ARGS:id` instead of `ARGS_GET:id`).
 - The bundled SPOA hub is the v0.13.1 release instead of a release candidate, and the bundled plugins other than Coraza are new patch releases built with Rust 1.100: api-gateway v0.1.2, external-auth v0.6.2, fingerprinting v0.3.2, maxmind v0.5.2, mirror v0.6.2, rate-limit v0.6.2 and sso-auth v0.4.3. The mirror plugin's HTTPS client uses the aws-lc-rs crypto provider instead of ring.
 - Admission, HTTP-store promotion and input selection run `haproxy -c` and the rendered-output validators at the same time, so validation takes the longer of the two instead of their sum. A configuration both refuse still reports HAProxy's error ([#822](https://github.com/haproxy-haptic/HAPTIC/issues/822)).
 - Templates compile each `regexp()` pattern and each `regex_search` pattern with a counted repeat such as `{0,62}` once per engine instead of on every call. The `regex_search` cache bounds the total size of the programs it keeps rather than each one ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
