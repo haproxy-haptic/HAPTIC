@@ -117,26 +117,34 @@ annotations:
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
     - kind: added
-      description: Gateway route policies support IPv4 and IPv6 source-address allow and deny lists
+      description: Site health makes HAPTIC a health source for health-checked DNS and global load balancing
     - kind: added
-      description: Additional controller-namespace TLS certificates can be served by SNI
+      description: HAProxy 3.5 support, including managed HTTP hardening profiles
     - kind: added
-      description: Generic redirect annotations preserve request components when building redirect targets
+      description: The bundled Rust WAF engine is selectable with spoaHub.plugins.waf.engine
     - kind: added
-      description: Ingress upstreams can be verified against HAProxy's system CA store
+      description: WAF client penalties, fleet-wide client connection limits, and public IP blocklists
     - kind: added
-      description: Request and response headers can be removed by exact name or prefix family
+      description: GeoIP databases are downloaded, refreshed, and delivered to the maxmind plugin
+    - kind: added
+      description: WAF policies can extend a trusted policy
+    - kind: added
+      description: HTTPRoute, GRPCRoute, and Ingress rules can replace the upstream Authorization header from a Secret
     - kind: changed
-      description: Generic redirect annotations replace the legacy HTTPS, permanent, and temporary redirect annotations
+      description: The SPOA hub WAF plugin is renamed from coraza to waf (spoaHub.plugins.waf)
+    - kind: changed
+      description: Native annotation Secrets are read only from the Ingress namespace
+    - kind: changed
+      description: Backends without an explicit algorithm use balance random
+    - kind: changed
+      description: HAProxy access logs reach Vector over loopback UDP; vector.socketPath is removed
     - kind: fixed
-      description: Header annotations reject unsafe framing and request Host modifications
+      description: A terminating HAProxy pod no longer clears Ingress load balancer status
     - kind: fixed
-      description: Invalid JWT metadata affects only its Ingress instead of blocking unrelated configuration
-    - kind: fixed
-      description: ExternalName Service backends resolve through HAProxy runtime DNS
-    - kind: fixed
-      description: Disabling the SPOA hub no longer leaves invalid dispatch directives in HTTPS frontends
-  artifacthub.io/containsSecurityUpdates: "false"
+      description: Managed Valkey rolling updates keep a writable primary
+    - kind: security
+      description: Key material, API keys, and session-ticket keys are published in Secrets instead of plaintext output objects
+  artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
   artifacthub.io/links: |
