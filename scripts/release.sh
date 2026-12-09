@@ -131,7 +131,7 @@ sed -i \
     charts/haptic/README.md \
     charts/haptic/values.yaml \
     charts/haptic/Chart.yaml \
-    charts/haptic/templates/NOTES.txt
+    charts/haptic/charts/manifests/templates/_NOTES.txt.tpl
 # Landing page fallback (replaced client-side by the published-versions JS)
 sed -i -E "s|(<span id=\"helm-version\" class=\"t-num\">)[^<]*|\1$VERSION|" docs/landing/overrides/home.html
 
@@ -141,7 +141,7 @@ sed -i -E "s|(<span id=\"helm-version\" class=\"t-num\">)[^<]*|\1$VERSION|" docs
 # --- commit --------------------------------------------------------------------
 git add CHANGELOG.md VERSION charts/haptic/Chart.yaml \
     charts/haptic/README.md charts/haptic/values.yaml \
-    charts/haptic/templates/NOTES.txt \
+    charts/haptic/charts/manifests/templates/_NOTES.txt.tpl \
     docs/landing/overrides/home.html $VERSION_DOC_FILES
 
 if git diff --cached --quiet; then
