@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-09
+
 ### Added
 
 - The bundled SPOA hub reports `spoa_frame_receive_delay_seconds` and `spoa_frame_reply_delay_seconds` by `message`: how long a frame took from HAProxy starting to process its message until the hub read it and until the hub answered it. The chart's SPOE messages send HAProxy's start as `hub.started_us`, which plugins never see. These show WAF verdicts lost to time spent before the hub, such as SPOP connection setup or CPU contention, which the hub's own latency metrics do not include.
