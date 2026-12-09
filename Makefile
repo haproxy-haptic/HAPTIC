@@ -279,7 +279,8 @@ chart-schema-check: ## Fail when charts/haptic/values.schema.json is out of date
 	$(HELM_VALUES_SCHEMA_JSON) $(CHART_SCHEMA_FLAGS) --output "$$tmp/values.schema.json" >/dev/null || exit 1; \
 	if ! jq -c . "$$tmp/values.schema.json" | cmp -s - charts/haptic/values.schema.json; then \
 		jq . charts/haptic/values.schema.json > "$$tmp/current.json"; \
-		diff -u "$$tmp/current.json" "$$tmp/values.schema.json"; \
+		jq . "$$tmp/values.schema.json" > "$$tmp/expected.json"; \
+		diff -u "$$tmp/current.json" "$$tmp/expected.json"; \
 		echo "charts/haptic/values.schema.json is stale. Run: make chart-schema"; exit 1; \
 	fi
 
