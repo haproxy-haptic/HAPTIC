@@ -753,16 +753,18 @@ controller:
           # Listener for the replicas' votes and /.well-known/haptic/sites/<name>.
           # The chart's NetworkPolicy lets only HAProxy pods reach it.
           port: 8405
-          # Withdraw nothing when the majority verdict would withdraw more than
-          # this share of the sites.
+          # Withdraw nothing from a group when the majority verdict would withdraw
+          # more than this share of the group's sites.
           maxWithdrawnPercent: 50
           # Hosts on which the HTTP frontends answer /.well-known/haptic/sites/<name>.
           statusHosts: []  # @schema item: string
           # Keyed by site name. Each site: probe {address, port, host, path,
           # status, text, tls}, and optional address (the address DNS publishes;
-          # without it the site has no in-band check), interval (1s), timeout
-          # (800ms), fall (2) and rise (120).
+          # without it the site has no in-band check), group (default), interval
+          # (1s), timeout (800ms), fall (2) and rise (120).
           sites: {}  # @schema skipProperties; additionalProperties: true
+          # Keyed by group name: optional maxWithdrawnPercent for that group.
+          groups: {}  # @schema skipProperties; additionalProperties: true
           # DNS name that resolves to the ready HAProxy pods. Empty uses the
           # headless Service the chart renders for its HAProxy pods while sites
           # are declared; set it when you deploy HAProxy yourself.

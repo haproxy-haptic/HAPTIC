@@ -67,7 +67,7 @@ validationTests:
       - type: match_count
         target: haproxy.cfg
         expected: "3"
-        pattern: '# site-health-check \(edge/vpn\)\n(?:\s*http-request .*\n)*?\s*http-request set-var\(txn\.sh_withdrawn\) var\(txn\.sh_withdrawn\),add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ nbsrv\(site-health_votes_zone-c\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \}\n(?:\s*http-request .*\n)*?\s*http-request set-var\(txn\.sh_withdraw\) bool\(true\) if .* \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 150 \}\n'
+        pattern: '# site-health-check \(edge/vpn\)\n(?:\s*http-request .*\n)*?\s*http-request set-var\(txn\.sh_withdrawn\) var\(txn\.sh_withdrawn\),add\(1\) if \{ var\(txn\.sh_voters\) -m found \} \{ var\(txn\.sh_group\) -m int 0 \} \{ nbsrv\(site-health_votes_zone-c\),mul\(2\),sub\(txn\.sh_voters\) -m int lt 0 \}\n(?:\s*http-request .*\n)*?\s*http-request set-var\(txn\.sh_withdraw\) bool\(true\) if .* \{ var\(txn\.sh_withdrawn\),mul\(100\) -m int le 150 \}\n'
         description: Each HTTP frontend's check counts zone-c among the withdrawn sites.
 
   test-site-health-check-all-out-of-band-rejected:
