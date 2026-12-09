@@ -77,7 +77,7 @@ application, so it fails when any part of that path fails.
 | Setting | Default | Meaning |
 |---------|---------|---------|
 | `port` | `8405` | Listener for the replicas' votes and the status endpoint |
-| `maxWithdrawnPercent` | `50` | The largest share of all sites, with or without an address, that may be withdrawn, from 0 to 100; when the majority verdict would withdraw more, none is withdrawn |
+| `maxWithdrawnPercent` | `50` | The largest percentage of sites that may be withdrawn, from 0 to 100, counting sites without an address too; when the majority verdict would withdraw more, none is withdrawn |
 | `statusHosts` | none | Hosts on which the HTTP frontends answer the status endpoint |
 | `peers` | the chart's headless Service | DNS name that resolves to the ready HAProxy pods; HAProxy resolves it at runtime and checks up to 64 of them |
 | `sites.<name>.address` | none | The IPv4 or IPv6 address DNS publishes for the site; leave it out for a [site without an address](#sites-without-an-address) |
