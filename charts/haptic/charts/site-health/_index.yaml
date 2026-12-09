@@ -1,0 +1,7 @@
+# Site health (split library, ADR-0008): 10-site-health holds the probes, votes,
+# listener and status endpoint; 20-ingress-check the in-band check for the
+# haproxy-haptic.org/site-health-check annotation. Loaded only while sites are
+# declared, so an installation without sites carries none of it.
+# docs/site/docs/operations/site-health.md
+_helm_load:
+  enable: '{{ $sh := dig "config" "templatingSettings" "extraContext" "siteHealth" dict .Values.controller }}{{ if and (kindIs "map" $sh) (not (empty (dig "sites" dict $sh))) }}true{{ else }}false{{ end }}'

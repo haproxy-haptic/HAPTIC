@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/helm-unittest/helm-unittest/main/schema/helm-testsuite.json
+suite: site-health port
+templates:
+  - haproxytemplateconfig.yaml
+tests:
+  - it: rejects a site-health port that collides with a static HAProxy port
+    set:
+      controller.config.templatingSettings.extraContext.siteHealth.port: 5555
+    asserts:
+      - failedTemplate:
+          errorMessage: "controller.config.templatingSettings.extraContext.siteHealth.port (5555) collides with haproxy.ports.dataplane. Give the site-health listener a free port."
+
+  - it: rejects an out-of-range site-health port
+    set:
+      controller.config.templatingSettings.extraContext.siteHealth.port: 70000
+    asserts:
+      - failedTemplate:
+          errorMessage: "controller.config.templatingSettings.extraContext.siteHealth.port must be a port between 1 and 65535, got 70000."

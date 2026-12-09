@@ -30,7 +30,7 @@ health signal it can trust.
 - HAProxy pods can reach each other on the site-health port, `8405` by default.
   The chart's HAProxy NetworkPolicy allows this between HAProxy pods only.
 - Each replica finds the others through a DNS name that resolves to the ready
-  HAProxy pods. While sites are declared, the chart renders a headless Service
+  HAProxy pods. While sites are declared, HAPTIC creates a headless Service
   for its HAProxy pods and uses its name. If you deploy HAProxy yourself, set
   `siteHealth.peers` to such a name.
 - At least two HAProxy replicas run; three or more give a majority that survives

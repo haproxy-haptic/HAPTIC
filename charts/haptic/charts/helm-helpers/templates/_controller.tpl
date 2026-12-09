@@ -332,19 +332,6 @@ Usage: {{- $siteHealthPort := include "haptic.siteHealthPort" . | int }}
 {{- if not (kindIs "map" $configured) -}}{{- $configured = dict -}}{{- end -}}
 {{- dig "port" 8405 $configured -}}
 {{- end -}}
-
-{{/*
-The headless Service that resolves to the ready HAProxy pods, for the
-site-health votes, and its DNS name.
-*/}}
-{{- define "haptic.siteHealthServiceName" -}}
-{{- printf "%s-site-health" (include "haptic.haproxyFullname" .) | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
-
-{{- define "haptic.siteHealthPeers" -}}
-{{- printf "%s.%s.svc.cluster.local" (include "haptic.siteHealthServiceName" .) .Release.Namespace -}}
-{{- end -}}
-
 {{/*
 Normalized HTTP/3 settings as YAML: {enabled, altSvc: {port, maxAge}}. One
 source for the QUIC switch so the Service port, container port and

@@ -256,6 +256,7 @@ the cost of its source being stored in the release Secret.
     "subchart:ingress-annotations-compat"
     "subchart:governance"
     "subchart:haptic-annotations"
+    "subchart:site-health"
     "subchart:haproxytech"
     "subchart:haproxy-ingress"
     "subchart:nginx-ingress"

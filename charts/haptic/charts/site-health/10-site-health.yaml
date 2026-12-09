@@ -5,7 +5,7 @@
 #   - out of band, as /.well-known/haptic/sites/<name> (200 serving, 503 withdrawn)
 #     on the site-health listener and on extraContext.siteHealth.statusHosts;
 #   - in band, through the haproxy-haptic.org/site-health-check annotation
-#     (haptic-annotations), which answers a checker's own request through a
+#     (20-ingress-check), which answers a checker's own request through a
 #     withdrawn site with 503.
 # Design, defaults and failure modes: docs/site/docs/operations/site-health.md.
 #
@@ -56,6 +56,12 @@ templateSnippets:
           var peers = strings_lower(str(cfg, "peers", ""))
           if peers != "" && !regex_search(peers, `^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`) {
             return root + ".peers must be a DNS name, got '" + peers + "'."
+          }
+          var peersService = ""
+          var namespace = dig_string(extraContext, "", "controllerNamespace")
+          if haproxyService := dig_string(extraContext, "", "haproxyServiceName"); peers == "" && haproxyService != "" && namespace != "" {
+            peersService = haproxyService + "-site-health"
+            peers = peersService + "." + namespace + ".svc.cluster.local"
           }
           var maxWithdrawn = str(cfg, "maxWithdrawnPercent", "50")
           if !regex_search(maxWithdrawn, `^(100|[1-9]?[0-9])$`) {
@@ -179,11 +185,13 @@ templateSnippets:
             return root + ".sites declares one site; site health needs at least 2, one to withdraw and one to serve."
           }
           if len(sites) > 0 && peers == "" {
-            return root + ".peers must be the DNS name that resolves to the ready HAProxy pods; the chart sets it for the HAProxy pods it deploys."
+            return root + ".peers must be the DNS name that resolves to the ready HAProxy pods; set it when the chart does not deploy HAProxy."
           }
           return map[string]any{
             "port": port,
             "peers": peers,
+            "peersService": peersService,
+            "namespace": namespace,
             "withdrawnLimit": len(sites) * toint(maxWithdrawn),
             "statusHosts": statusHosts,
             "sites": sites,
@@ -372,6 +380,25 @@ templateSnippets:
       {%- end %}
       {%- end -%}
 
+# The headless Service `peers` defaults to: it resolves to the ready HAProxy pods.
+k8sResources:
+  site-health-peers:
+    template: |
+      {%- import "util-site-health" for SiteHealth -%}
+      {%- var cfg = SiteHealth() -%}
+      {%- var selector = extraContext | dig("haproxyService", "selector") -%}
+      {%- if len(toSlice(cfg["sites"])) > 0 && tostring(cfg["peersService"]) != "" && selector != nil -%}
+      {%- var rendered, _ = marshalYAML(map[string]any{
+        "apiVersion": "v1", "kind": "Service",
+        "metadata": map[string]any{"name": cfg["peersService"], "namespace": cfg["namespace"], "labels": selector},
+        "spec": map[string]any{
+          "clusterIP": "None", "publishNotReadyAddresses": false, "selector": selector,
+          "ports": []any{map[string]any{"name": "site-health", "port": toint(cfg["port"]), "protocol": "TCP"}},
+        },
+      }) -%}
+      {{ rendered }}
+      {%- end -%}
+
 _fx:
   twoSites: &twoSites
     zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com, path: /healthz}}
@@ -388,6 +415,11 @@ validationTests:
       siteHealth: {statusHosts: [status.example.com], sites: *twoSites}
     assertions:
       - type: haproxy_valid
+      - {type: contains, target: "k8s:site-health-peers", pattern: 'kind: Service'}
+      - {type: contains, target: "k8s:site-health-peers", pattern: 'clusterIP: None'}
+      - {type: contains, target: "k8s:site-health-peers", pattern: 'publishNotReadyAddresses: false'}
+      - {type: contains, target: "k8s:site-health-peers", pattern: 'name: site-health\n\s+port: 8405'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server-template peer 64 (\S+)-site-health\.(\S+)\.svc\.cluster\.local:8405 '}
       - type: contains
         target: haproxy.cfg
         pattern: '(?m)^  default-server check inter 1s fall 2 rise 120 check-ssl check-sni vpn\.example\.com verify required ca-file @system-ca verifyhost vpn\.example\.com\n  option httpchk\n  http-check send meth GET uri /healthz ver HTTP/1\.1 hdr Host vpn\.example\.com\n  http-check expect status 200\n  timeout connect 800ms\n  timeout check 800ms$'
@@ -444,9 +476,10 @@ validationTests:
       - {type: not_contains, target: haproxy.cfg, pattern: 'txn\.sh_'}
 
   test-site-health-without-peers-rejected:
-    description: Without a DNS name for the HAProxy pods no replica could count votes.
+    description: Without a DNS name for the HAProxy pods, here no chart-deployed HAProxy Service, no replica could count votes.
     extraContext:
-      siteHealth: {peers: "", sites: *twoSites}
+      haproxyServiceName: ""
+      siteHealth: {sites: *twoSites}
     assertions:
       - {type: contains, target: rendering_error, pattern: "siteHealth.peers must be the DNS name that resolves to the ready HAProxy pods"}
 

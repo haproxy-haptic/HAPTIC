@@ -1,0 +1,21 @@
+# haproxy-haptic.org/site-health-check is handled by the site-health library,
+# which loads only while extraContext.siteHealth.sites declares a site. Without
+# sites the annotation would do nothing, so it is refused here.
+templateSnippets:
+  features-094-haptic-site-health-check-without-sites:
+    requires: [ingresses]
+    incremental:
+      whenAnyPathExists: ["metadata.annotations['haproxy-haptic.org/site-health-check']"]
+      bindingsTemplate: |-
+        {%- var sites, _ = (extraContext | dig("siteHealth", "sites") | fallback(map[string]any{})).(map[string]any) -%}
+        {%- if len(sites) == 0 -%}{{- `{"ingresses": {}}` -}}{%- else -%}{}{%- end -%}
+      effects: [recordEvent]
+    template: |-
+      {%- import "util-webhook-reject-or-warn" for WebhookOutcomeMessage, WebhookRejectOrWarn -%}
+      {%- var ns = dig_string(item, "", "metadata", "namespace") -%}
+      {%- var name = dig_string(item, "", "metadata", "name") -%}
+      {%- if dig_string(item, "", "metadata", "annotations", "haproxy-haptic.org/site-health-check") != "" -%}
+      {{- WebhookRejectOrWarn(resources.ingresses.GetSingle(ns, name), "InvalidAnnotationValue", WebhookOutcomeMessage(
+        "Ingress " + ns + "/" + name + " sets 'haproxy-haptic.org/site-health-check', but controller.config.templatingSettings.extraContext.siteHealth.sites declares no site",
+        "the Ingress is rejected", "it has no effect", "")) -}}
+      {%- end -%}

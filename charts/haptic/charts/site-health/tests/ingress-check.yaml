@@ -1,4 +1,4 @@
-# haptic-annotations library — in-band site-health check validation tests.
+# site-health library — in-band check validation tests.
 _fx:
   siteHealthRoot: &siteHealthRoot
     paths:
@@ -10,7 +10,7 @@ _fx:
     zone-b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com, path: /healthz}}
 
 validationTests:
-  test-haptic-site-health-check:
+  test-site-health-check:
     description: >-
       The checker's request on the Ingress's non-wildcard hosts, through a site's
       address, gets 503 in every HTTP frontend while the fleet withdraws that site.
@@ -40,19 +40,7 @@ validationTests:
       - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_healthy\) nbsrv\(site-health_votes_zone-b\) if \{ var\(txn\.sh_voters\) -m found \} \{ dst 203\.0\.113\.20 \}\n'}
       - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.denied_by\) str\(site_withdrawn\) if \{ var\(txn\.sh_withdraw\) -m bool \}\n  http-request return status 503 content-type text/plain string "site withdrawn" if \{ var\(txn\.sh_withdraw\) -m bool \}'}
 
-  test-haptic-site-health-check-without-sites-rejected:
-    description: Without configured sites the annotation would do nothing, so admission rejects it.
-    extraContext: {renderMode: admission}
-    fixtures:
-      ingresses:
-        - apiVersion: networking.k8s.io/v1
-          kind: Ingress
-          metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: path=/healthz}}
-          spec: {ingressClassName: haptic, rules: [{host: vpn.example.com, http: *siteHealthRoot}]}
-    assertions:
-      - {type: contains, target: rendering_error, pattern: "Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check', but controller.config.templatingSettings.extraContext.siteHealth.sites declares no site; the Ingress is rejected."}
-
-  test-haptic-site-health-check-malformed-rejected:
+  test-site-health-check-malformed-rejected:
     description: An unknown key in the annotation is rejected at admission.
     extraContext:
       renderMode: admission
@@ -66,7 +54,7 @@ validationTests:
     assertions:
       - {type: contains, target: rendering_error, pattern: "Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check' to 'path=/healthz; agent=x', which isn't 'path=<path>' with an optional '; user-agent=<text>'; the Ingress is rejected."}
 
-  test-haptic-site-health-check-user-agent-injection-rejected:
+  test-site-health-check-user-agent-injection-rejected:
     description: A quote in the user agent would end the ACL string.
     extraContext:
       renderMode: admission
@@ -80,7 +68,7 @@ validationTests:
     assertions:
       - {type: contains, target: rendering_error, pattern: "which isn't a user-agent of up to 256"}
 
-  test-haptic-site-health-check-invalid-reconcile-skips:
+  test-site-health-check-invalid-reconcile-skips:
     description: On reconcile an invalid annotation gets a Warning Event and its requests take their normal route.
     extraContext:
       renderMode: reconcile

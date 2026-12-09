@@ -784,11 +784,6 @@
          rationale. */ -}}
   {{- $_ := set $extraContext "httpPort" (.Values.haproxy.ports.http | int) }}
   {{- $_ := set $extraContext "httpsPort" (.Values.haproxy.ports.https | int) }}
-  {{- $siteHealth := dig "siteHealth" dict $extraContext }}
-  {{- if and (kindIs "map" $siteHealth) .Values.haproxy.enabled (not (dig "peers" "" $siteHealth)) }}
-    {{- $_ := set $siteHealth "peers" (include "haptic.siteHealthPeers" .) }}
-    {{- $_ := set $extraContext "siteHealth" $siteHealth }}
-  {{- end }}
 
   {{- /* Plumb the chart's haproxy.service.* values through extraContext so
          the k8sResources.haproxy-service template (in libraries/base.yaml)

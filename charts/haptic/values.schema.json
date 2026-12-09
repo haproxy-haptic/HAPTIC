@@ -3390,6 +3390,16 @@
         {}
       ]
     },
+    "site-health": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    },
     "spoa-hub": {
       "type": "object",
       "properties": {

@@ -1,12 +1,12 @@
-# HAPTIC-native annotation library — in-band site-health checks.
+# Site health — the in-band check of an Ingress (haproxy-haptic.org/site-health-check).
 #
 # haproxy-haptic.org/site-health-check marks a health checker's own requests on
 # an Ingress's hosts: a request whose destination address is a site from
-# extraContext.siteHealth.sites (http-policies/90-site-health.yaml) is answered
+# extraContext.siteHealth.sites (10-site-health.yaml) is answered
 # with 503 while the fleet calls that site withdrawn. Everything else on the
 # hosts is untouched. docs/site/docs/operations/site-health.md
 templateSnippets:
-  util-haptic-site-health-check:
+  util-site-health-check:
     template: |-
       {#- ParseSiteHealthCheck(ingress) returns the Ingress's checker match and
           "", or nil and the problem to report. -#}
@@ -50,24 +50,19 @@ templateSnippets:
         }, ""
       } -%}
 
-  features-094-haptic-site-health-check:
+  features-094-site-health-check:
     requires: [ingresses]
     incremental:
+      source: ingresses
       whenAnyPathExists: ["metadata.annotations['haproxy-haptic.org/site-health-check']"]
-      bindingsTemplate: |-
-        {%- var sites, _ = (extraContext | dig("siteHealth", "sites") | fallback(map[string]any{})).(map[string]any) -%}
-        {{- toJSON(map[string]any{"ingresses": map[string]any{"sites": len(sites)}}) -}}
-      group: haptic-site-health-check
+      group: site-health-check
       effects: [publishValue, recordEvent]
     template: |-
-      {%- import "util-haptic-site-health-check" for ParseSiteHealthCheck -%}
+      {%- import "util-site-health-check" for ParseSiteHealthCheck -%}
       {%- import "util-webhook-reject-or-warn" for WebhookOutcomeMessage, WebhookRejectOrWarn -%}
       {%- var ns = dig_string(item, "", "metadata", "namespace") -%}
       {%- var name = dig_string(item, "", "metadata", "name") -%}
       {%- var check, problem = ParseSiteHealthCheck(item) -%}
-      {%- if problem == "" && toint(props["sites"]) == 0 -%}
-        {%- problem = "sets 'haproxy-haptic.org/site-health-check', but controller.config.templatingSettings.extraContext.siteHealth.sites declares no site" -%}
-      {%- end -%}
       {%- if problem != "" -%}
         {{- WebhookRejectOrWarn(resources.ingresses.GetSingle(ns, name), "InvalidAnnotationValue", WebhookOutcomeMessage(
           "Ingress " + ns + "/" + name + " " + problem, "the Ingress is rejected", "its checker requests take their normal route", "")) -}}
@@ -77,13 +72,13 @@ templateSnippets:
 
   # The checker's request through a withdrawn site gets 503; its destination
   # address names the site.
-  frontend-filters-094-haptic-site-health-check:
+  frontend-filters-094-site-health-check:
     requires: [ingresses]
     template: |-
       {%- import "util-site-health" for SiteHealth, SiteHealthDecision -%}
-      {%- if incremental_value_count("haptic-site-health-check", "checks") > 0 -%}
+      {%- if incremental_value_count("site-health-check", "checks") > 0 -%}
       {%- var cfg = SiteHealth() -%}
-      {%- var block, _ = shared.ComputeIfAbsent("hapticSiteHealthCheck", func() any {
+      {%- var block, _ = shared.ComputeIfAbsent("siteHealthCheck", func() any {
         var addresses = []any{}
         var selectors = map[string]string{}
         for _, sAny := range toSlice(cfg["sites"]) {
@@ -92,13 +87,13 @@ templateSnippets:
           selectors[tostring(s["name"])] = "{ dst " + tostring(s["address"]) + " }"
         }
         var lines = []any{}
-        for _, cAny := range incremental_values("haptic-site-health-check", "checks") {
+        for _, cAny := range incremental_values("site-health-check", "checks") {
           var c = cAny.(map[string]any)
           var match = "{ dst " + join(addresses, " ") + " } { path " + tostring(c["path"]) + " } { req.hdr(host),field(1,:) -i " + join(toSlice(c["hosts"]), " ") + " }"
           if ua := tostring(c["userAgent"]); ua != "" {
             match = match + ` { req.hdr(user-agent) -m sub "` + ua + `" }`
           }
-          lines = append(lines, "# haptic/site-health-check (" + tostring(c["key"]) + ")")
+          lines = append(lines, "# site-health-check (" + tostring(c["key"]) + ")")
           lines = append(lines, SiteHealthDecision(cfg, match, selectors)...)
           lines = append(lines,
             "http-request set-var(txn.denied_by) str(site_withdrawn) if { var(txn.sh_withdraw) -m bool }",

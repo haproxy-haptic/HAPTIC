@@ -1026,6 +1026,28 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     fi
 fi
 
+# Site-health profile: the site-health library and its tests load only while
+# sites are declared, and every test's fixtures must still render with them.
+if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
+    SITE_HEALTH_CONFIG=$(mktemp /tmp/haptic-site-health-config-XXXXXX.yaml)
+    trap 'rm -f "$TEMP_CONFIG" "$RATE_LIMIT_CONFIG" "$PROXY_PROTOCOL_CONFIG" "$SITE_HEALTH_CONFIG"' EXIT
+    echo -e "${YELLOW}Rendering site-health profile...${NC}" >&2
+    if ! helm template "$CHART_DIR" \
+        --namespace default \
+        $HAPROXY_VERSION_ARG \
+        --set-json 'controller.config.templatingSettings.extraContext.siteHealth.sites={"a":{"address":"192.0.2.1","probe":{"address":"198.51.100.1","host":"example.com"}},"b":{"address":"192.0.2.2","probe":{"address":"198.51.100.2","host":"example.com"}}}' \
+        | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' \
+        > "$SITE_HEALTH_CONFIG"; then
+        echo -e "${RED}Error: Failed to render site-health Helm profile${NC}" >&2
+        exit 1
+    fi
+    echo -e "${YELLOW}Site-health profile: full validation pass...${NC}" >&2
+    if ! "$CONTROLLER_BIN" validate --file "$SITE_HEALTH_CONFIG" "${SCHEMA_DIR_ARGS[@]}" "$@"; then
+        echo -e "${RED}Site-health profile: tests that pass without sites must also pass with them — the load gate keeps the controller from starting otherwise${NC}" >&2
+        FULL_RC=1
+    fi
+fi
+
 # Trusted-proxy and IP-blocklist opt-in profile: every test's fixtures must
 # render and pass haproxy -c with extraContext.forwardedHeaders.trustedProxies
 # set and extraContext.ipBlocklists enabled.
