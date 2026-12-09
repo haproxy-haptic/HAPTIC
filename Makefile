@@ -267,13 +267,19 @@ WORST_CASE_LIBS := \
 	--set controller.templateLibraries.customCrdExample.enabled=true \
 	--set controller.templateLibraries.spoaHub.enabled=true
 
+# The schema is stored compact: Helm keeps it base64-encoded in the release
+# Secret, where indentation costs ~6 KB of the 1 MiB limit. Read it with `jq .`.
 chart-schema: ## Regenerate charts/haptic/values.schema.json from values.yaml and values.schema.extras.yaml
-	@$(HELM_VALUES_SCHEMA_JSON) $(CHART_SCHEMA_FLAGS) --output charts/haptic/values.schema.json
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	$(HELM_VALUES_SCHEMA_JSON) $(CHART_SCHEMA_FLAGS) --output "$$tmp/values.schema.json" >/dev/null || exit 1; \
+	jq -c . "$$tmp/values.schema.json" > charts/haptic/values.schema.json
 
 chart-schema-check: ## Fail when charts/haptic/values.schema.json is out of date with its inputs
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	$(HELM_VALUES_SCHEMA_JSON) $(CHART_SCHEMA_FLAGS) --output "$$tmp/values.schema.json" >/dev/null || exit 1; \
-	if ! diff -u charts/haptic/values.schema.json "$$tmp/values.schema.json"; then \
+	if ! jq -c . "$$tmp/values.schema.json" | cmp -s - charts/haptic/values.schema.json; then \
+		jq . charts/haptic/values.schema.json > "$$tmp/current.json"; \
+		diff -u "$$tmp/current.json" "$$tmp/values.schema.json"; \
 		echo "charts/haptic/values.schema.json is stale. Run: make chart-schema"; exit 1; \
 	fi
 
