@@ -105,6 +105,8 @@ spoaHub:
 Both engines use the chart's WAF policy catalog and embedded OWASP Core Rule
 Set. The Rust engine follows ModSecurity v3 rather than Go Coraza, so the
 fields `waf_matched_var` names can differ (`ARGS:id` instead of `ARGS_GET:id`).
+It doesn't support `@validateSchema` or `SecRequestBodyInMemoryLimit`, so
+admission rejects a policy that uses them; remove them or keep `engine: go`.
 The HAProxy sidecar inspects requests and the controller validates policy
 changes with the selected engine. Changing it rolls the affected pods.
 Set `engine: go` to switch back. Both engines support the
