@@ -5,6 +5,7 @@
 {{- $proxyProtocol := include "haptic.proxyProtocol" . | fromYaml }}
 {{- $http3 := include "haptic.http3" . | fromYaml }}
 {{- $name := include "haptic.name" . }}
+{{- $siteHealthPort := include "haptic.siteHealthPort" . | int }}
 {{- if and (not $np.allowExternal) (not $np.allowedSources) }}
   {{- fail "haproxy.networkPolicy.allowExternal is false but haproxy.networkPolicy.allowedSources is empty. This would create a deny-all policy. Either set allowExternal: true or provide allowedSources." }}
 {{- end }}
@@ -37,7 +38,7 @@ spec:
     # rule covers the static http/https/stats ports plus any
     # gw-<port>-<proto> entries the gateway library writes onto
     # haptic-haproxy.
-    {{- $fenced := list (printf "%05d" (int $ports.dataplane)) }}
+    {{- $fenced := list (printf "%05d" (int $ports.dataplane)) (printf "%05d" $siteHealthPort) }}
     {{- if .Values.cache.varnish.enabled }}
     {{- $fenced = append $fenced (printf "%05d" (int (.Values.cache.varnish.loopbackPort | default 8090))) }}
     {{- end }}
@@ -138,6 +139,17 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/component: controller
+              app.kubernetes.io/instance: {{ .Release.Name }}
+              app.kubernetes.io/name: {{ $name }}
+
+    # HAProxy replicas read each other's site-health votes.
+    - ports:
+        - port: {{ $siteHealthPort }}
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: loadbalancer
               app.kubernetes.io/instance: {{ .Release.Name }}
               app.kubernetes.io/name: {{ $name }}
 

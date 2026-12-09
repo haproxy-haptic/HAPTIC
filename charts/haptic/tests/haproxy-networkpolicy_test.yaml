@@ -20,6 +20,9 @@ tests:
               endPort: 8089
             - protocol: TCP
               port: 8091
+              endPort: 8404
+            - protocol: TCP
+              port: 8406
               endPort: 65535
             - protocol: UDP
       - notContains:
@@ -36,6 +39,9 @@ tests:
               endPort: 5554
             - protocol: TCP
               port: 5556
+              endPort: 8404
+            - protocol: TCP
+              port: 8406
               endPort: 65535
             - protocol: UDP
       - notContains:
@@ -60,6 +66,9 @@ tests:
               endPort: 5554
             - protocol: TCP
               port: 5556
+              endPort: 8404
+            - protocol: TCP
+              port: 8406
               endPort: 65535
             - protocol: UDP
 
@@ -88,6 +97,48 @@ tests:
               - podSelector:
                   matchLabels:
                     app.kubernetes.io/component: controller
+                    app.kubernetes.io/instance: RELEASE-NAME
+                    app.kubernetes.io/name: haptic
+
+  - it: fences the site-health port to the HAProxy pods in both modes
+    set:
+      controller.config.templatingSettings.extraContext.siteHealth.port: 9405
+    asserts:
+      - equal:
+          path: spec.ingress[0].ports[1]
+          value:
+            protocol: TCP
+            port: 5556
+            endPort: 9404
+      - contains:
+          path: spec.ingress
+          content:
+            ports:
+              - port: 9405
+                protocol: TCP
+            from:
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: loadbalancer
+                    app.kubernetes.io/instance: RELEASE-NAME
+                    app.kubernetes.io/name: haptic
+
+  - it: opens the site-health port between HAProxy pods in restrictive mode
+    set:
+      haproxy.networkPolicy.allowExternal: false
+      haproxy.networkPolicy.allowedSources:
+        - podSelector: {}
+    asserts:
+      - contains:
+          path: spec.ingress
+          content:
+            ports:
+              - port: 8405
+                protocol: TCP
+            from:
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/component: loadbalancer
                     app.kubernetes.io/instance: RELEASE-NAME
                     app.kubernetes.io/name: haptic
 
@@ -130,5 +181,8 @@ tests:
               endPort: 5554
             - protocol: TCP
               port: 5556
+              endPort: 8404
+            - protocol: TCP
+              port: 8406
               endPort: 65535
             - protocol: UDP

@@ -328,6 +328,17 @@ Header/cookie/weight-based canary routing and request mirroring via the SPOA hub
 | `haproxy-haptic.org/canary-weight` | Sends a percentage of traffic (an integer 0-100) to the canary backend via a weighted random split. |
 | `haproxy-haptic.org/mirror-target` | Mirrors requests fire-and-forget to a `scheme://host[:port]` target through the SPOA hub's mirror plugin, buffering the request body via `option http-buffer-request`; requires the mirror plugin and a host on the rule. |
 
+### Site health checks
+
+Mark a health checker's requests on the Ingress's hosts, so the checker gets
+`503` through a site that the HAProxy fleet withdraws. You declare the sites once
+in `extraContext.siteHealth`; see [Site health for DNS and global
+load balancing](../operations/site-health.md).
+
+| Annotation | Behavior |
+|------------|----------|
+| `haproxy-haptic.org/site-health-check` | `path=<path>`, optionally followed by `; user-agent=<text>`. A request with that path, a `User-Agent` containing the text, a rule host of the Ingress (wildcard hosts excluded), and a site's address as its destination is answered with `503` while that site is withdrawn. Other requests take their normal route. Admission rejects a malformed value and an Ingress that sets it while no site is configured. |
+
 ### Redirects, HSTS, passthrough, and config injection
 
 Redirects (reload-free maps), HSTS, SSL passthrough, a default backend, and raw section injection.

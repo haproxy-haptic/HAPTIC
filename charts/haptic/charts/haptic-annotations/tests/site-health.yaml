@@ -1,0 +1,97 @@
+# haptic-annotations library — in-band site-health check validation tests.
+_fx:
+  siteHealthRoot: &siteHealthRoot
+    paths:
+      - path: /
+        pathType: Prefix
+        backend: {service: {name: echo, port: {number: 80}}}
+  siteHealthSites: &siteHealthSites
+    zone-a: {address: 203.0.113.10, probe: {address: 198.51.100.5, host: vpn.example.com, path: /healthz}}
+    zone-b: {address: 203.0.113.20, probe: {address: 198.51.100.6, host: vpn.example.com, path: /healthz}}
+
+validationTests:
+  test-haptic-site-health-check:
+    description: >-
+      The checker's request on the Ingress's non-wildcard hosts, through a site's
+      address, gets 503 in every HTTP frontend while the fleet withdraws that site.
+    extraContext:
+      siteHealth: {sites: *siteHealthSites}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: edge
+            name: vpn
+            annotations:
+              haproxy-haptic.org/site-health-check: "path=/healthz; user-agent=ExampleDNS Monitor/2.0"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - {host: "*.example.com", http: *siteHealthRoot}
+              - {host: VPN.example.com, http: *siteHealthRoot}
+              - {host: vpn2.example.com, http: *siteHealthRoot}
+    assertions:
+      - type: haproxy_valid
+      - type: match_count
+        target: haproxy.cfg
+        expected: "3"
+        pattern: 'http-request set-var\(txn\.sh_voters\) nbsrv\(site-health_voters\) if \{ dst 203\.0\.113\.10 203\.0\.113\.20 \} \{ path /healthz \} \{ req\.hdr\(host\),field\(1,:\) -i vpn\.example\.com vpn2\.example\.com \} \{ req\.hdr\(user-agent\) -m sub "ExampleDNS Monitor/2\.0" \}\n'
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.sh_healthy\) nbsrv\(site-health_votes_zone-b\) if \{ var\(txn\.sh_voters\) -m found \} \{ dst 203\.0\.113\.20 \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.denied_by\) str\(site_withdrawn\) if \{ var\(txn\.sh_withdraw\) -m bool \}\n  http-request return status 503 content-type text/plain string "site withdrawn" if \{ var\(txn\.sh_withdraw\) -m bool \}'}
+
+  test-haptic-site-health-check-without-sites-rejected:
+    description: Without configured sites the annotation would do nothing, so admission rejects it.
+    extraContext: {renderMode: admission}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: path=/healthz}}
+          spec: {ingressClassName: haptic, rules: [{host: vpn.example.com, http: *siteHealthRoot}]}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check', but controller.config.templatingSettings.extraContext.siteHealth.sites declares no site; the Ingress is rejected."}
+
+  test-haptic-site-health-check-malformed-rejected:
+    description: An unknown key in the annotation is rejected at admission.
+    extraContext:
+      renderMode: admission
+      siteHealth: {sites: *siteHealthSites}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: "path=/healthz; agent=x"}}
+          spec: {ingressClassName: haptic, rules: [{host: vpn.example.com, http: *siteHealthRoot}]}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check' to 'path=/healthz; agent=x', which isn't 'path=<path>' with an optional '; user-agent=<text>'; the Ingress is rejected."}
+
+  test-haptic-site-health-check-user-agent-injection-rejected:
+    description: A quote in the user agent would end the ACL string.
+    extraContext:
+      renderMode: admission
+      siteHealth: {sites: *siteHealthSites}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: 'path=/healthz; user-agent=x" } { always_true'}}
+          spec: {ingressClassName: haptic, rules: [{host: vpn.example.com, http: *siteHealthRoot}]}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "which isn't a user-agent of up to 256"}
+
+  test-haptic-site-health-check-invalid-reconcile-skips:
+    description: On reconcile an invalid annotation gets a Warning Event and its requests take their normal route.
+    extraContext:
+      renderMode: reconcile
+      siteHealth: {sites: *siteHealthSites}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: healthz}}
+          spec: {ingressClassName: haptic, rules: [{host: vpn.example.com, http: *siteHealthRoot}]}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: events, pattern: "InvalidAnnotationValue[^\\n]*Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check' to 'healthz'[^\\n]*; its checker requests take their normal route\\."}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'site_withdrawn'}

@@ -745,6 +745,27 @@ controller:
           enabled: false
           httpPort: 8081
           httpsPort: 8444
+        # Site health: every HAProxy replica probes each site (a load balancer
+        # that DNS publishes an address of), and the fleet withdraws a site a
+        # majority calls sick from health-checked DNS or a global load balancer. See
+        # https://haproxy-haptic.org/docs/latest/operations/site-health/
+        siteHealth:
+          # Listener for the replicas' votes and /.well-known/haptic/sites/<name>.
+          # The chart's NetworkPolicy lets only HAProxy pods reach it.
+          port: 8405
+          # Withdraw nothing when the majority verdict would withdraw more than
+          # this share of the sites.
+          maxWithdrawnPercent: 50
+          # Hosts on which the HTTP frontends answer /.well-known/haptic/sites/<name>.
+          statusHosts: []  # @schema item: string
+          # Keyed by site name. Each site: address (the address DNS publishes),
+          # probe {address, port, host, path, status, text, tls}, and optional
+          # interval (1s), timeout (800ms), fall (2) and rise (120).
+          sites: {}  # @schema skipProperties; additionalProperties: true
+          # DNS name that resolves to the ready HAProxy pods. Empty uses the
+          # headless Service the chart renders for its HAProxy pods while sites
+          # are declared; set it when you deploy HAProxy yourself.
+          peers: ""
         # Keep forwarding metadata from these L7 proxy source addresses (CIDRs).
         # Other sources have their client-address, scheme and authority headers
         # sanitized. See the complete header list and route exceptions:
@@ -2930,7 +2951,7 @@ vector:
       enabled: true
       field: denied_by
       kind: enum  # @schema enum: [enum, numeric]
-      values: ["api_key", "api_key_unavailable", "backend_tls_unavailable", "basic_auth", "basic_auth_unavailable", "body_too_large", "cache_origin_internal_backend", "client_connections", "client_connections_unavailable", "consumer_groups", "consumer_groups_unavailable", "content_type", "external_auth", "external_auth_unavailable", "gw_sni_host_mismatch", "hmac", "hmac_body_incomplete", "hmac_no_content_length", "hmac_unavailable", "ip_blocklist", "jwt_algorithm", "jwt_audience", "jwt_expired", "jwt_groups", "jwt_issuer", "jwt_key_unavailable", "jwt_missing", "jwt_not_yet_valid", "jwt_required_claim", "jwt_signature", "jwt_unavailable", "method_not_allowed", "mtls_sni_host_mismatch", "mtls_unavailable", "policy_consumer_missing", "rate_limit_connections", "rate_limit_local", "rate_limit_shared", "rate_limit_shared_invalid", "rate_limit_shared_unavailable", "request_schema_unavailable", "required_header", "route_policy_unavailable", "schema_body_incomplete", "schema_body_too_large", "schema_duplicate_content_length", "schema_invalid", "schema_no_content_length", "schema_unavailable", "schema_unsupported_media_type", "sni_host_mismatch", "source_address", "sso_auth", "sso_auth_unavailable", "upstream_auth_trace", "upstream_auth_unavailable", "waf", "waf_body_chunked", "waf_body_content_type", "waf_body_duplicate_content_length", "waf_body_incomplete", "waf_body_too_large", "waf_client_penalty", "waf_policy_unavailable", "waf_status_400", "waf_status_413", "waf_unavailable"]
+      values: ["api_key", "api_key_unavailable", "backend_tls_unavailable", "basic_auth", "basic_auth_unavailable", "body_too_large", "cache_origin_internal_backend", "client_connections", "client_connections_unavailable", "consumer_groups", "consumer_groups_unavailable", "content_type", "external_auth", "external_auth_unavailable", "gw_sni_host_mismatch", "hmac", "hmac_body_incomplete", "hmac_no_content_length", "hmac_unavailable", "ip_blocklist", "jwt_algorithm", "jwt_audience", "jwt_expired", "jwt_groups", "jwt_issuer", "jwt_key_unavailable", "jwt_missing", "jwt_not_yet_valid", "jwt_required_claim", "jwt_signature", "jwt_unavailable", "method_not_allowed", "mtls_sni_host_mismatch", "mtls_unavailable", "policy_consumer_missing", "rate_limit_connections", "rate_limit_local", "rate_limit_shared", "rate_limit_shared_invalid", "rate_limit_shared_unavailable", "request_schema_unavailable", "required_header", "route_policy_unavailable", "schema_body_incomplete", "schema_body_too_large", "schema_duplicate_content_length", "schema_invalid", "schema_no_content_length", "schema_unavailable", "schema_unsupported_media_type", "site_withdrawn", "sni_host_mismatch", "source_address", "sso_auth", "sso_auth_unavailable", "upstream_auth_trace", "upstream_auth_unavailable", "waf", "waf_body_chunked", "waf_body_content_type", "waf_body_duplicate_content_length", "waf_body_incomplete", "waf_body_too_large", "waf_client_penalty", "waf_policy_unavailable", "waf_status_400", "waf_status_413", "waf_unavailable"]
       metric: denied_total
       tag: reason
 

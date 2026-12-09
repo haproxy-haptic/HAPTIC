@@ -1,0 +1,25 @@
+{{- $siteHealth := dig "config" "templatingSettings" "extraContext" "siteHealth" dict .Values.controller }}
+{{- if and .Values.haproxy.enabled (kindIs "map" $siteHealth) (not (empty (dig "sites" dict $siteHealth))) }}
+{{- /* Resolves to the ready HAProxy pods only, so each replica's site-health
+       votes and voters backends follow the fleet through DNS. */ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "haptic.siteHealthServiceName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "haptic.labels" . | nindent 4 }}
+    app.kubernetes.io/component: loadbalancer
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector:
+    app.kubernetes.io/component: loadbalancer
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/name: {{ include "haptic.name" . }}
+  ports:
+    - name: site-health
+      port: {{ include "haptic.siteHealthPort" . | int }}
+      targetPort: {{ include "haptic.siteHealthPort" . | int }}
+      protocol: TCP
+{{- end }}

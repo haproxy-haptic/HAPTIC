@@ -86,6 +86,27 @@
     {{- end }}
   {{- end }}
 {{- end }}
+{{- /* The site-health port drives the NetworkPolicy too, so a bad value fails the install. */ -}}
+{{- $siteHealthPort := include "haptic.siteHealthPort" . }}
+{{- if or (not (regexMatch "^[0-9]+$" $siteHealthPort)) (lt (atoi $siteHealthPort) 1) (gt (atoi $siteHealthPort) 65535) }}
+  {{- fail (printf "controller.config.templatingSettings.extraContext.siteHealth.port must be a port between 1 and 65535, got %s." $siteHealthPort) }}
+{{- end }}
+{{- $siteHealthTaken := dict
+    (toString (int .Values.haproxy.ports.http)) "haproxy.ports.http"
+    (toString (int .Values.haproxy.ports.https)) "haproxy.ports.https"
+    (toString (int .Values.haproxy.ports.stats)) "haproxy.ports.stats"
+    (toString (int .Values.haproxy.ports.dataplane)) "haproxy.ports.dataplane"
+    (toString (int .Values.haproxy.ports.agentMetrics)) "haproxy.ports.agentMetrics" }}
+{{- if $proxyProtocol.enabled }}
+  {{- $_ := set $siteHealthTaken (toString (int $proxyProtocol.httpPort)) "extraContext.proxyProtocol.httpPort" }}
+  {{- $_ := set $siteHealthTaken (toString (int $proxyProtocol.httpsPort)) "extraContext.proxyProtocol.httpsPort" }}
+{{- end }}
+{{- if .Values.cache.varnish.enabled }}
+  {{- $_ := set $siteHealthTaken (toString (int (.Values.cache.varnish.loopbackPort | default 8090))) "cache.varnish.loopbackPort" }}
+{{- end }}
+{{- if hasKey $siteHealthTaken (toString (atoi $siteHealthPort)) }}
+  {{- fail (printf "controller.config.templatingSettings.extraContext.siteHealth.port (%s) collides with %s. Give the site-health listener a free port." $siteHealthPort (index $siteHealthTaken (toString (atoi $siteHealthPort)))) }}
+{{- end }}
 {{- $apiGatewaySettings := dict }}
 {{- if hasKey $configuredExtraContext "apiGateway" }}
   {{- $apiGatewaySettings = $configuredExtraContext.apiGateway }}
@@ -763,6 +784,11 @@
          rationale. */ -}}
   {{- $_ := set $extraContext "httpPort" (.Values.haproxy.ports.http | int) }}
   {{- $_ := set $extraContext "httpsPort" (.Values.haproxy.ports.https | int) }}
+  {{- $siteHealth := dig "siteHealth" dict $extraContext }}
+  {{- if and (kindIs "map" $siteHealth) .Values.haproxy.enabled (not (dig "peers" "" $siteHealth)) }}
+    {{- $_ := set $siteHealth "peers" (include "haptic.siteHealthPeers" .) }}
+    {{- $_ := set $extraContext "siteHealth" $siteHealth }}
+  {{- end }}
 
   {{- /* Plumb the chart's haproxy.service.* values through extraContext so
          the k8sResources.haproxy-service template (in libraries/base.yaml)
