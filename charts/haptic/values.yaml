@@ -758,9 +758,10 @@ controller:
           maxWithdrawnPercent: 50
           # Hosts on which the HTTP frontends answer /.well-known/haptic/sites/<name>.
           statusHosts: []  # @schema item: string
-          # Keyed by site name. Each site: address (the address DNS publishes),
-          # probe {address, port, host, path, status, text, tls}, and optional
-          # interval (1s), timeout (800ms), fall (2) and rise (120).
+          # Keyed by site name. Each site: probe {address, port, host, path,
+          # status, text, tls}, and optional address (the address DNS publishes;
+          # without it the site has no in-band check), interval (1s), timeout
+          # (800ms), fall (2) and rise (120).
           sites: {}  # @schema skipProperties; additionalProperties: true
           # DNS name that resolves to the ready HAProxy pods. Empty uses the
           # headless Service the chart renders for its HAProxy pods while sites

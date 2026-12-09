@@ -1027,7 +1027,8 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
 fi
 
 # Site-health profile: the site-health library and its tests load only while
-# sites are declared, and every test's fixtures must still render with them.
+# sites are declared, and every test's fixtures must still render with them,
+# including a site without an address.
 if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     SITE_HEALTH_CONFIG=$(mktemp /tmp/haptic-site-health-config-XXXXXX.yaml)
     trap 'rm -f "$TEMP_CONFIG" "$RATE_LIMIT_CONFIG" "$PROXY_PROTOCOL_CONFIG" "$SITE_HEALTH_CONFIG"' EXIT
@@ -1035,7 +1036,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     if ! helm template "$CHART_DIR" \
         --namespace default \
         $HAPROXY_VERSION_ARG \
-        --set-json 'controller.config.templatingSettings.extraContext.siteHealth.sites={"a":{"address":"192.0.2.1","probe":{"address":"198.51.100.1","host":"example.com"}},"b":{"address":"192.0.2.2","probe":{"address":"198.51.100.2","host":"example.com"}}}' \
+        --set-json 'controller.config.templatingSettings.extraContext.siteHealth.sites={"a":{"address":"192.0.2.1","probe":{"address":"198.51.100.1","host":"example.com"}},"b":{"address":"192.0.2.2","probe":{"address":"198.51.100.2","host":"example.com"}},"c":{"probe":{"address":"198.51.100.3","host":"example.com"}}}' \
         | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' \
         > "$SITE_HEALTH_CONFIG"; then
         echo -e "${RED}Error: Failed to render site-health Helm profile${NC}" >&2

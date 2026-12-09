@@ -77,10 +77,10 @@ application, so it fails when any part of that path fails.
 | Setting | Default | Meaning |
 |---------|---------|---------|
 | `port` | `8405` | Listener for the replicas' votes and the status endpoint |
-| `maxWithdrawnPercent` | `50` | The largest share of sites that may be withdrawn, from 0 to 100; when the majority verdict would withdraw more, none is withdrawn |
+| `maxWithdrawnPercent` | `50` | The largest share of all sites, with or without an address, that may be withdrawn, from 0 to 100; when the majority verdict would withdraw more, none is withdrawn |
 | `statusHosts` | none | Hosts on which the HTTP frontends answer the status endpoint |
 | `peers` | the chart's headless Service | DNS name that resolves to the ready HAProxy pods; HAProxy resolves it at runtime and checks up to 64 of them |
-| `sites.<name>.address` | required | The IPv4 or IPv6 address DNS publishes for the site |
+| `sites.<name>.address` | none | The IPv4 or IPv6 address DNS publishes for the site; leave it out for a [site without an address](#sites-without-an-address) |
 | `sites.<name>.probe.address` | required | The address each replica probes the site through |
 | `sites.<name>.probe.port` | `443`, or `80` without TLS | The probe's port |
 | `sites.<name>.probe.host` | required | The probe's `Host` header and TLS server name |
@@ -132,7 +132,8 @@ A request for `/healthz` on `vpn.example.com`, with a `User-Agent` containing
 `ExampleDNS` and a site's address as its destination, gets `503` while that site
 is withdrawn, and the access-log field `denied_by` is `site_withdrawn`.
 Otherwise the request takes its normal route, so the checker still sees your
-application's answer. Leave out `user-agent` to match any checker.
+application's answer. Leave out `user-agent` to match any checker. Admission
+rejects the annotation while no site has an address.
 
 ### Out of band: one status URL per site
 
@@ -146,6 +147,55 @@ sessions at its site. Each replica answers
 - on every `statusHosts` host in the HTTP and HTTPS frontends.
 
 It returns `200 serving` or `503 withdrawn`, and `404` for an unknown site.
+
+### Sites without an address
+
+Leave out a site's `address` when nothing checks it in band, for example when
+the service at each site reads its own site's verdict. Such a site is probed, voted on, and answered on
+`/.well-known/haptic/sites/<name>` and in the [metrics](#monitor-it) like any
+other site. No request's destination matches it, so the `site-health-check`
+annotation never answers `503` for it.
+
+It still takes part in the decision. A replica that calls every site sick, this
+one included, abstains, and `maxWithdrawnPercent` is one limit over all sites,
+with and without an address. With two sites that have an address and one that
+doesn't, the default limit of 50 % allows one withdrawn site among the three.
+
+This example adds a UDP service that runs at two sites. While its site is
+withdrawn, the service stops accepting new sessions and asks its clients to
+reconnect to another site. Each replica probes an HTTP health endpoint that the
+service serves on a stable address at each site:
+
+```yaml
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        siteHealth:
+          sites:
+            relay-a:
+              probe:
+                address: 198.51.100.15  # the service's health endpoint at site A
+                port: 8080
+                host: relay.example.com
+                path: /healthz
+                tls: false
+            relay-b:
+              probe:
+                address: 198.51.100.16
+                port: 8080
+                host: relay.example.com
+                path: /healthz
+                tls: false
+```
+
+The service at site A asks `/.well-known/haptic/sites/relay-a` on the
+site-health port or a status host and treats `503` as withdrawn.
+
+A probe covers only the path that its HTTP request takes to the health
+endpoint. It doesn't cover a path the service's own traffic takes without
+HTTP, such as a UDP port forward in front of the service: if that forward
+fails while the health endpoint still answers, the site stays serving.
 
 ### Checker examples
 

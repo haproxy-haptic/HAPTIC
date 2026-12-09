@@ -337,7 +337,7 @@ load balancing](../operations/site-health.md).
 
 | Annotation | Behavior |
 |------------|----------|
-| `haproxy-haptic.org/site-health-check` | `path=<path>`, optionally followed by `; user-agent=<text>`. A request with that path, a `User-Agent` containing the text, a rule host of the Ingress (wildcard hosts excluded), and a site's address as its destination is answered with `503` while that site is withdrawn. Other requests take their normal route. Admission rejects a malformed value and an Ingress that sets it while no site is configured. |
+| `haproxy-haptic.org/site-health-check` | `path=<path>`, optionally followed by `; user-agent=<text>`. A request with that path, a `User-Agent` containing the text, a rule host of the Ingress (wildcard hosts excluded), and a site's address as its destination is answered with `503` while that site is withdrawn. Other requests take their normal route. Admission rejects a malformed value and an Ingress that sets it while no site is configured or no site has an address. |
 
 ### Redirects, HSTS, passthrough, and config injection
 

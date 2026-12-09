@@ -1,10 +1,10 @@
 # Site health — the in-band check of an Ingress (haproxy-haptic.org/site-health-check).
 #
 # haproxy-haptic.org/site-health-check marks a health checker's own requests on
-# an Ingress's hosts: a request whose destination address is a site from
-# extraContext.siteHealth.sites (10-site-health.yaml) is answered
-# with 503 while the fleet calls that site withdrawn. Everything else on the
-# hosts is untouched. docs/site/docs/operations/site-health.md
+# an Ingress's hosts: a request whose destination is the address of a site from
+# extraContext.siteHealth.sites (10-site-health.yaml) is answered with 503 while
+# the fleet calls that site withdrawn. Sites without an address never match.
+# Everything else on the hosts is untouched. docs/site/docs/operations/site-health.md
 templateSnippets:
   util-site-health-check:
     template: |-
@@ -50,10 +50,19 @@ templateSnippets:
         }, ""
       } -%}
 
+  # inBand: whether any site has an address the checker's request can reach.
   features-094-site-health-check:
     requires: [ingresses]
     incremental:
-      source: ingresses
+      bindingsTemplate: |-
+        {%- var inBand = false -%}
+        {%- var sites, _ = (extraContext | dig("siteHealth", "sites") | fallback(map[string]any{})).(map[string]any) -%}
+        {%- for _, site := range sites -%}
+          {%- if m, isMap := site.(map[string]any); isMap -%}
+            {%- if _, declared := m["address"]; declared -%}{%- inBand = true -%}{%- end -%}
+          {%- end -%}
+        {%- end -%}
+        {{- toJSON(map[string]any{"ingresses": map[string]any{"inBand": inBand}}) -}}
       whenAnyPathExists: ["metadata.annotations['haproxy-haptic.org/site-health-check']"]
       group: site-health-check
       effects: [publishValue, recordEvent]
@@ -63,6 +72,9 @@ templateSnippets:
       {%- var ns = dig_string(item, "", "metadata", "namespace") -%}
       {%- var name = dig_string(item, "", "metadata", "name") -%}
       {%- var check, problem = ParseSiteHealthCheck(item) -%}
+      {%- if problem == "" && dig(props, "inBand") != true -%}
+        {%- problem = "sets 'haproxy-haptic.org/site-health-check', but no site in controller.config.templatingSettings.extraContext.siteHealth.sites has an address" -%}
+      {%- end -%}
       {%- if problem != "" -%}
         {{- WebhookRejectOrWarn(resources.ingresses.GetSingle(ns, name), "InvalidAnnotationValue", WebhookOutcomeMessage(
           "Ingress " + ns + "/" + name + " " + problem, "the Ingress is rejected", "its checker requests take their normal route", "")) -}}
@@ -83,8 +95,13 @@ templateSnippets:
         var selectors = map[string]string{}
         for _, sAny := range toSlice(cfg["sites"]) {
           var s = sAny.(map[string]any)
-          addresses = append(addresses, s["address"])
-          selectors[tostring(s["name"])] = "{ dst " + tostring(s["address"]) + " }"
+          if tostring(s["address"]) != "" {
+            addresses = append(addresses, s["address"])
+            selectors[tostring(s["name"])] = "{ dst " + tostring(s["address"]) + " }"
+          }
+        }
+        if len(addresses) == 0 {
+          return ""
         }
         var lines = []any{}
         for _, cAny := range incremental_values("site-health-check", "checks") {
@@ -101,7 +118,7 @@ templateSnippets:
         }
         return join(lines, "\n")
       }) -%}
-      {%- if len(toSlice(cfg["sites"])) > 0 -%}
+      {%- if block != "" -%}
       {{ "\n" }}{{ block }}
       {%- end -%}
       {%- end -%}
