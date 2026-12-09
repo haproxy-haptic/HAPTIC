@@ -1,0 +1,4 @@
+apiVersion: v2
+name: site-health
+description: Site health for health-checked DNS and global load balancing — HAProxy replicas probe each site and withdraw a sick one by majority. Carries only library YAML; it loads while controller.config.templatingSettings.extraContext.siteHealth.sites declares a site.
+version: 0.1.0

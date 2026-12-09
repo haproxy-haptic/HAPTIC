@@ -1,0 +1,107 @@
+# Site health — the in-band check of an Ingress (haproxy-haptic.org/site-health-check).
+#
+# haproxy-haptic.org/site-health-check marks a health checker's own requests on
+# an Ingress's hosts: a request whose destination address is a site from
+# extraContext.siteHealth.sites (10-site-health.yaml) is answered
+# with 503 while the fleet calls that site withdrawn. Everything else on the
+# hosts is untouched. docs/site/docs/operations/site-health.md
+templateSnippets:
+  util-site-health-check:
+    template: |-
+      {#- ParseSiteHealthCheck(ingress) returns the Ingress's checker match and
+          "", or nil and the problem to report. -#}
+      {%- var ParseSiteHealthCheck = func(ingress any) (map[string]any, string) {
+        var value = dig_string(ingress, "", "metadata", "annotations", "haproxy-haptic.org/site-health-check")
+        var invalid = "sets 'haproxy-haptic.org/site-health-check' to '" + value + "', which isn't "
+        var fields = map[string]string{}
+        for _, part := range split(value, ";") {
+          var p = strip(part)
+          if p == "" {
+            continue
+          }
+          var kv = strings_splitn(p, "=", 2)
+          var key = strip(kv[0])
+          if len(kv) != 2 || (key != "path" && key != "user-agent") || fields[key] != "" {
+            return nil, invalid + "'path=<path>' with an optional '; user-agent=<text>'"
+          }
+          fields[key] = strip(kv[1])
+        }
+        if !regex_search(fields["path"], `^/[A-Za-z0-9._~!&()*+,;=:@%/-]*$`) {
+          return nil, invalid + "'path=<path>' with a path of URL characters"
+        }
+        if fields["user-agent"] != "" && !regex_search(fields["user-agent"], `^[A-Za-z0-9 ._~/();:+,=@!*-]{1,256}$`) {
+          return nil, invalid + "a user-agent of up to 256 letters, digits, spaces and ._~/():+,=@!*-"
+        }
+        var hosts = []any{}
+        var seen = map[string]bool{}
+        for _, rule := range toSlice(ingress | dig("spec", "rules") | fallback([]any{})) {
+          var h = strings_lower(dig_string(rule, "", "host"))
+          if h != "" && !hasPrefix(h, "*") && !seen[h] {
+            seen[h] = true
+            hosts = append(hosts, h)
+          }
+        }
+        if len(hosts) == 0 {
+          return nil, "sets 'haproxy-haptic.org/site-health-check' but has no rule host without a wildcard to match the checker's requests on"
+        }
+        return map[string]any{
+          "key": dig_string(ingress, "", "metadata", "namespace") + "/" + dig_string(ingress, "", "metadata", "name"),
+          "hosts": hosts, "path": fields["path"], "userAgent": fields["user-agent"],
+        }, ""
+      } -%}
+
+  features-094-site-health-check:
+    requires: [ingresses]
+    incremental:
+      source: ingresses
+      whenAnyPathExists: ["metadata.annotations['haproxy-haptic.org/site-health-check']"]
+      group: site-health-check
+      effects: [publishValue, recordEvent]
+    template: |-
+      {%- import "util-site-health-check" for ParseSiteHealthCheck -%}
+      {%- import "util-webhook-reject-or-warn" for WebhookOutcomeMessage, WebhookRejectOrWarn -%}
+      {%- var ns = dig_string(item, "", "metadata", "namespace") -%}
+      {%- var name = dig_string(item, "", "metadata", "name") -%}
+      {%- var check, problem = ParseSiteHealthCheck(item) -%}
+      {%- if problem != "" -%}
+        {{- WebhookRejectOrWarn(resources.ingresses.GetSingle(ns, name), "InvalidAnnotationValue", WebhookOutcomeMessage(
+          "Ingress " + ns + "/" + name + " " + problem, "the Ingress is rejected", "its checker requests take their normal route", "")) -}}
+      {%- else -%}
+        {{- shared.Publish("checks", tostring(check["key"]), check) -}}
+      {%- end -%}
+
+  # The checker's request through a withdrawn site gets 503; its destination
+  # address names the site.
+  frontend-filters-094-site-health-check:
+    requires: [ingresses]
+    template: |-
+      {%- import "util-site-health" for SiteHealth, SiteHealthDecision -%}
+      {%- if incremental_value_count("site-health-check", "checks") > 0 -%}
+      {%- var cfg = SiteHealth() -%}
+      {%- var block, _ = shared.ComputeIfAbsent("siteHealthCheck", func() any {
+        var addresses = []any{}
+        var selectors = map[string]string{}
+        for _, sAny := range toSlice(cfg["sites"]) {
+          var s = sAny.(map[string]any)
+          addresses = append(addresses, s["address"])
+          selectors[tostring(s["name"])] = "{ dst " + tostring(s["address"]) + " }"
+        }
+        var lines = []any{}
+        for _, cAny := range incremental_values("site-health-check", "checks") {
+          var c = cAny.(map[string]any)
+          var match = "{ dst " + join(addresses, " ") + " } { path " + tostring(c["path"]) + " } { req.hdr(host),field(1,:) -i " + join(toSlice(c["hosts"]), " ") + " }"
+          if ua := tostring(c["userAgent"]); ua != "" {
+            match = match + ` { req.hdr(user-agent) -m sub "` + ua + `" }`
+          }
+          lines = append(lines, "# site-health-check (" + tostring(c["key"]) + ")")
+          lines = append(lines, SiteHealthDecision(cfg, match, selectors)...)
+          lines = append(lines,
+            "http-request set-var(txn.denied_by) str(site_withdrawn) if { var(txn.sh_withdraw) -m bool }",
+            `http-request return status 503 content-type text/plain string "site withdrawn" if { var(txn.sh_withdraw) -m bool }`)
+        }
+        return join(lines, "\n")
+      }) -%}
+      {%- if len(toSlice(cfg["sites"])) > 0 -%}
+      {{ "\n" }}{{ block }}
+      {%- end -%}
+      {%- end -%}

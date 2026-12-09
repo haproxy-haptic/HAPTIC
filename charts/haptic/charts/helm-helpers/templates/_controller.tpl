@@ -322,6 +322,17 @@ Usage: {{- $pp := include "haptic.proxyProtocol" . | fromYaml }}
 {{- end -}}
 
 {{/*
+The port each HAProxy replica serves its site-health votes on, for the bind
+rendered from extraContext and the NetworkPolicy.
+
+Usage: {{- $siteHealthPort := include "haptic.siteHealthPort" . | int }}
+*/}}
+{{- define "haptic.siteHealthPort" -}}
+{{- $configured := dig "config" "templatingSettings" "extraContext" "siteHealth" dict .Values.controller -}}
+{{- if not (kindIs "map" $configured) -}}{{- $configured = dict -}}{{- end -}}
+{{- dig "port" 8405 $configured -}}
+{{- end -}}
+{{/*
 Normalized HTTP/3 settings as YAML: {enabled, altSvc: {port, maxAge}}. One
 source for the QUIC switch so the Service port, container port and
 NetworkPolicy cannot drift apart.

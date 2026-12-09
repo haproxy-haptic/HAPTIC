@@ -78,12 +78,13 @@ Merge Order (lowest to highest priority):
  8. ingress-annotations-compat - Shared scaffold for Ingress vendor annotation libraries
  9. governance              - Declarative constraints over any watched resource
  10. haptic-annotations      - haproxy-haptic.org/* native vocabulary
-11. haproxytech             - haproxy.org/* annotation compatibility
-12. haproxy-ingress         - haproxy-ingress.github.io/* annotation compatibility
-13. nginx-ingress           - nginx.ingress.kubernetes.io/* compat (disabled by default)
-14. spoa-hub                - SPOA hub sidecar wiring (auto-enabled when sidecar is on)
-15. vector                  - Vector sidecar config (reads earlier libraries' decisions)
-16. controller.config.*     - User overrides from values.yaml (highest priority)
+11. site-health             - Site health for DNS/GSLB (loads only while extraContext.siteHealth.sites is set)
+12. haproxytech             - haproxy.org/* annotation compatibility
+13. haproxy-ingress         - haproxy-ingress.github.io/* annotation compatibility
+14. nginx-ingress           - nginx.ingress.kubernetes.io/* compat (disabled by default)
+15. spoa-hub                - SPOA hub sidecar wiring (auto-enabled when sidecar is on)
+16. vector                  - Vector sidecar config (reads earlier libraries' decisions)
+17. controller.config.*     - User overrides from values.yaml (highest priority)
 ```
 
 Each entry is a subchart under `charts/haptic/charts/<name>/`, holding either a

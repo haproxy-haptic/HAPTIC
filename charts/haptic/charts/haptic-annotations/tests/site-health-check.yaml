@@ -1,0 +1,17 @@
+# haptic-annotations library — site-health-check without sites.
+validationTests:
+  test-haptic-site-health-check-without-sites-rejected:
+    description: Without configured sites the annotation would do nothing, so admission rejects it.
+    extraContext: {renderMode: admission}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata: {namespace: edge, name: vpn, annotations: {haproxy-haptic.org/site-health-check: path=/healthz}}
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: vpn.example.com
+                http: {paths: [{path: /, pathType: Prefix, backend: {service: {name: echo, port: {number: 80}}}}]}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "Ingress edge/vpn sets 'haproxy-haptic.org/site-health-check', but controller.config.templatingSettings.extraContext.siteHealth.sites declares no site; the Ingress is rejected."}

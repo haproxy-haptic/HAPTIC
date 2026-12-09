@@ -962,6 +962,31 @@
                       },
                       "additionalProperties": false
                     },
+                    "siteHealth": {
+                      "type": "object",
+                      "properties": {
+                        "maxWithdrawnPercent": {
+                          "type": "integer"
+                        },
+                        "peers": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "integer"
+                        },
+                        "sites": {
+                          "type": "object",
+                          "additionalProperties": true
+                        },
+                        "statusHosts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    },
                     "ssoAuth": {
                       "type": "object",
                       "properties": {
@@ -3364,6 +3389,16 @@
       "anyOf": [
         {}
       ]
+    },
+    "site-health": {
+      "type": "object",
+      "properties": {
+        "global": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
     },
     "spoa-hub": {
       "type": "object",

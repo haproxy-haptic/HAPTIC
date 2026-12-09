@@ -56,6 +56,8 @@ dependencies:
   - name: haptic-annotations
     version: 0.1.0
     condition: controller.templateLibraries.hapticAnnotations.enabled
+  - name: site-health
+    version: 0.1.0
   - name: haproxytech
     version: 0.1.0
     condition: controller.templateLibraries.haproxytech.enabled
