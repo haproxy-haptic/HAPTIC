@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SPOA hub keeps serial WAF calls on one worker under sustained single-CPU load and reuses metric keys. The Rust WAF reduces buffer growth while evaluating rules.
 - The bundled SPOA hub uses jemalloc and starts blocking workers on demand. The Rust WAF also does less work per request when evaluating CRS rules.
 - The access log field `waf_rules_hit` now excludes CRS bookkeeping matches by default, matching the per-rule WAF metric on both engines.
-- The bundled Rust WAF reuses compiled expressions across policy validations and matches Go Coraza on word boundaries, XML namespace attributes, and malformed XML and multipart bodies.
+- The bundled Rust WAF reuses compiled expressions across policy validations.
 - The hosted playground resumes stalled engine downloads using byte ranges and verifies the reconstructed engine before rendering ([#713](https://github.com/haproxy-haptic/HAPTIC/issues/713)).
 - The agent no longer echoes a rejected map key or value in its error message.
 - Shared rate limiting no longer stays on per-pod budgets for an extra cooldown after a Valkey failover (rate-limit plugin v0.4.3, [#668](https://github.com/haproxy-haptic/HAPTIC/issues/668)).
@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The bundled Coraza plugin is the v0.12.0 release instead of a release candidate. Its Rust engine builds on zentinel-modsec 0.18.0 and names matched fields in `waf_matched_var` as ModSecurity v3 does (`ARGS:id` instead of `ARGS_GET:id`).
 - The bundled SPOA hub is the v0.13.1 release instead of a release candidate, and the bundled plugins other than Coraza are new patch releases built with Rust 1.100: api-gateway v0.1.2, external-auth v0.6.2, fingerprinting v0.3.2, maxmind v0.5.2, mirror v0.6.2, rate-limit v0.6.2 and sso-auth v0.4.3. The mirror plugin's HTTPS client uses the aws-lc-rs crypto provider instead of ring.
 - Admission, HTTP-store promotion and input selection run `haproxy -c` and the rendered-output validators at the same time, so validation takes the longer of the two instead of their sum. A configuration both refuse still reports HAProxy's error ([#822](https://github.com/haproxy-haptic/HAPTIC/issues/822)).
 - Templates compile each `regexp()` pattern and each `regex_search` pattern with a counted repeat such as `{0,62}` once per engine instead of on every call. The `regex_search` cache bounds the total size of the programs it keeps rather than each one ([#824](https://github.com/haproxy-haptic/HAPTIC/issues/824)).
@@ -105,7 +106,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `extraContext.ipBlocklists` refuses clients whose address is on a public blocklist. It's off by default; when enabled, the Spamhaus DROP lists apply, and further bundled or custom lists are opt-in.
 - `extraContext.maxmind.databases` and `extraContext.maxmind.lookups` deliver GeoIP databases to the bundled maxmind plugin: the controller downloads and refreshes each database, and every request gets each lookup's result as `txn.hub.maxmind.<outputVar>`. Declaring a database enables the plugin ([#743](https://github.com/haproxy-haptic/HAPTIC/issues/743)).
 - `blobs.enabled` gives the controller and each HAProxy pod a disk-backed `blobs` volume of `blobs.sizeLimit` at `/var/lib/haptic/blobs`, read-only in the validator and the spoa-hub, and starts the controller and the agent with `--blob-dir`; `blobs.maxSize` caps one blob. It's on whenever `extraContext.maxmind.databases` is set ([#743](https://github.com/haproxy-haptic/HAPTIC/issues/743)).
-- Set `spoaHub.plugins.coraza.engine: rust` to inspect requests and validate WAF policies with the bundled Rust engine. Go Coraza remains the default.
+- Set `spoaHub.plugins.coraza.engine: rust` to inspect requests and validate WAF policies with the bundled Rust engine, which follows ModSecurity v3 rather than Go Coraza. Go Coraza remains the default.
 - `haproxy-haptic.org/upstream-authorization-secret` replaces the request's `Authorization` header with a value from a Secret in the Ingress's namespace, after every client check ([#672](https://github.com/haproxy-haptic/HAPTIC/issues/672)).
 - `HAProxyRoutePolicy` `spec.upstreamAuthorization.secretRef` does the same for HTTPRoute and GRPCRoute rules, from an immutable Secret in the policy's namespace ([#676](https://github.com/haproxy-haptic/HAPTIC/issues/676)).
 - WAF policies accept `extends: <policy>` to build on a trusted policy, so a per-route exclusion no longer copies the whole baseline; self-service policies can extend trusted ones ([#694](https://github.com/haproxy-haptic/HAPTIC/issues/694)).

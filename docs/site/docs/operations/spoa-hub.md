@@ -58,7 +58,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 | --------------- | --------------------------------------- |
 | Hub               | `v0.13.1`                     |
 | `api-gateway`    | `v0.1.2`      |
-| `coraza`          | `v0.12.0-rc.9`           |
+| `coraza`          | `v0.12.0`           |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.2`   |
 | `maxmind`         | `v0.5.2`          |
@@ -103,7 +103,9 @@ spoaHub:
 ```
 
 Both engines use the chart's WAF policy catalog and embedded OWASP Core Rule
-Set. The HAProxy sidecar inspects requests and the controller validates policy
+Set. The Rust engine follows ModSecurity v3 rather than Go Coraza, so the
+fields `waf_matched_var` names can differ (`ARGS:id` instead of `ARGS_GET:id`).
+The HAProxy sidecar inspects requests and the controller validates policy
 changes with the selected engine. Changing it rolls the affected pods.
 Set `engine: go` to switch back. Both engines support the
 [JSON audit log configuration](waf-tuning.md#last-resort-the-coraza-audit-log).

@@ -115,8 +115,8 @@ templateSnippets:
         into a numeric JSON slot — a string where the schema promises a number.
 
         waf_matched_var names the request FIELDS the rules matched on — e.g.
-        `ARGS_GET:id,REQUEST_LINE` — and never their values (coraza plugin
-        >= v0.8.0). That is the "on what did it fire" half of triage, which
+        `ARGS_GET:id,REQUEST_LINE`, or `ARGS:id` with the Rust engine — and
+        never their values (coraza plugin >= v0.8.0). That is the "on what did it fire" half of triage, which
         otherwise requires Coraza's audit log, and that log writes the client IP,
         every request header and the matched bytes to the sidecar's stdout. Names
         are safe to log where values are not, so this needs no opt-in.
