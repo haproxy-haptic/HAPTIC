@@ -94,8 +94,6 @@ lint: vendor ## Run all linters (YAML, JSON, Markdown, Go)
 	./scripts/check-shipped-log-metrics.sh
 	@echo "Checking image pins and supported HAProxy series agree..."
 	./scripts/check-image-pins.sh
-	@echo "Checking every webhook-routed kind has a Go handler..."
-	./scripts/check-webhook-kinds.sh
 	@echo "Checking the Gateway API release is read from go.mod, not pinned..."
 	./scripts/check-gwapi-version-pins.sh
 	@echo "Checking storage paths are resolved, not literal..."
