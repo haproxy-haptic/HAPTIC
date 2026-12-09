@@ -15,7 +15,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VWC="$REPO/charts/haptic/templates/validatingwebhookconfiguration.yaml"
+VWC="$REPO/charts/haptic/charts/manifests/templates/_validatingwebhookconfiguration.yaml.tpl"
 REGISTRY="$REPO/pkg/controller/webhook/component.go"
 
 [ -f "$VWC" ] || { echo "not found: $VWC" >&2; exit 1; }

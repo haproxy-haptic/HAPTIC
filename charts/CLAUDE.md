@@ -55,7 +55,10 @@ their upgrade path was dropped two releases ago.
 
 Helm helper definitions live in the unconditional `helm-helpers` library
 dependency. Helm packages this source but does not duplicate dependency source
-in its release Secret. Resource templates remain in the parent chart.
+in its release Secret. For the same reason each file under `templates/` is a
+one-line `include` of `haptic.manifest.<file stem>`; the body lives in the
+`manifests` library dependency at `charts/manifests/templates/_<file>.tpl`.
+Edit it there and keep the stub, which fixes the object's `# Source:` path.
 
 The chart uses a library-based architecture where multiple YAML files become one
 effective configuration. **The chart no longer merges them.** It renders one

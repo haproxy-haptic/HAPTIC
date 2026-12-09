@@ -65,7 +65,7 @@ class ReleaseTests(unittest.TestCase):
                     "# https://github.com/haproxy-haptic/HAPTIC/blob/main/README.md\n"
                     "# https://github.com/haproxy-haptic/HAPTIC/blob/v0.1.0/README.md\n"
                 ),
-                "charts/haptic/templates/NOTES.txt": "https://haproxy-haptic.org/docs/dev/\n",
+                "charts/haptic/charts/manifests/templates/_NOTES.txt.tpl": "https://haproxy-haptic.org/docs/dev/\n",
                 "README.md": (
                     "helm install haptic --version 0.1.0\n"
                     "https://haproxy-haptic.org/docs/0.1.0/getting-started/\n"
@@ -109,7 +109,7 @@ class ReleaseTests(unittest.TestCase):
             run("bash", "scripts/release.sh", "0.2.0-alpha.2")
             self.assertEqual(run("git", "status", "--porcelain"), "")
             self.assertEqual(run("git", "show", "HEAD:VERSION").strip(), "0.2.0-alpha.2")
-            for path in ("charts/haptic/README.md", "charts/haptic/values.yaml", "charts/haptic/templates/NOTES.txt"):
+            for path in ("charts/haptic/README.md", "charts/haptic/values.yaml", "charts/haptic/charts/manifests/templates/_NOTES.txt.tpl"):
                 with self.subTest(path=path):
                     committed = run("git", "show", "HEAD:" + path)
                     self.assertIn("0.2.0-alpha.2", committed)
