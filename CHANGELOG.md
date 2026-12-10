@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-10
+
 ### Fixed
 
 - Pre-rollout preparation keeps the existing validators sidecar until the templates are applied. A newer sidecar no longer starts on the previous release's configuration, which could crash it and stall the upgrade ([#848](https://github.com/haproxy-haptic/HAPTIC/issues/848)).
