@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The access log records why the SPOA hub gave no verdict: `waf_error` and `rate_limit_error` carry HAProxy's SPOE error code (`option set-on-error`) for the WAF and the shared rate limit, and `client_connections_error` and `waf_client_penalty_error` for those controls when enabled. Before, a `503` with `denied_by=waf_unavailable` had no cause in any log or metric when the request never reached the hub ([#856](https://github.com/haproxy-haptic/HAPTIC/issues/856)).
+
 ## [0.13.1] - 2026-12-10
 
 ### Fixed
