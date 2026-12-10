@@ -239,8 +239,8 @@ type PodSelector struct {
 
 	// BootstrapAnnotations are annotations a pod must carry before it receives
 	// its first configuration. A pod that already runs one keeps receiving updates.
-	// Stamp a value that changes with the pod's images on both the pod template
-	// and here, so a release's fresh pods never load another release's render.
+	// Stamp the same value on the pod template and here, changing it whenever the
+	// pod's sidecars may stop loading the previous render.
 	// +optional
 	BootstrapAnnotations map[string]string `json:"bootstrapAnnotations,omitempty"`
 }
