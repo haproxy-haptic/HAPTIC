@@ -6,6 +6,7 @@ package scenarios
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/haproxy-haptic/HAPTIC/tests/fixtures"
 	"github.com/haproxy-haptic/HAPTIC/tests/kubeexec"
 	"github.com/haproxy-haptic/HAPTIC/tests/process"
 )
@@ -56,6 +58,19 @@ func TestBrokenReleaseCorruptsTheMainTemplateAndLeavesSourceUntouched(t *testing
 	require.Contains(t, string(broken), "haproxyConfig:\n  template: |\n    {%- var x = %}\n    global")
 	_, err = corruptMainTemplate([]byte("templateSnippets:\n  unused:\n    template: |\n      valid\n"))
 	require.Error(t, err)
+}
+
+func TestPluginRenameBaselineRunsTheRenamedPlugin(t *testing.T) {
+	work := t.TempDir()
+	require.NoError(t, fixtures.WriteChartUpgrade(work))
+	u := &upgrade{baseline: pluginRenameBaseline, fixtures: work, values: filepath.Join(work, "values.yaml")}
+	files := u.baselineValues()
+	require.Equal(t, u.values, files[0])
+	overlay, err := os.ReadFile(files[len(files)-1])
+	require.NoError(t, err)
+	require.Contains(t, string(overlay), "coraza:\n      enabled: true")
+	u.baseline = "0.11.0"
+	require.Equal(t, []string{u.values}, u.baselineValues())
 }
 
 func TestUpgradeTrafficUsesActualNamedContainerPorts(t *testing.T) {

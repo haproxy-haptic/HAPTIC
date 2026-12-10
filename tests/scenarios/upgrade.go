@@ -24,6 +24,9 @@ import (
 const chartOCI = "oci://ghcr.io/haproxy-haptic/haptic/charts/haptic"
 const brokenTemplate = "{%- var x = %}"
 const handoverBaseline = "0.6.0"
+
+// pluginRenameBaseline runs a validators sidecar config that the target sidecar image can't load (#848).
+const pluginRenameBaseline = "0.12.0"
 const controllerComponent = "controller"
 
 type upgrade struct {
@@ -88,11 +91,11 @@ func (u *upgrade) baselineInstall(ctx context.Context) error {
 	if err := s.requireCertManagerHTTP2(ctx); err != nil {
 		return err
 	}
-	values := u.values
-	if u.baseline == "0.1.0" {
-		values = filepath.Join(u.fixtures, "values-0.1.0.yaml")
+	args := []string{helmInstall, s.Release, chartOCI, "--version", u.baseline, "--create-namespace", "--timeout", "15m"}
+	for _, values := range u.baselineValues() {
+		args = append(args, "-f", values)
 	}
-	if _, err := s.Helm(ctx, helmInstall, s.Release, chartOCI, "--version", u.baseline, "--create-namespace", "-f", values, "--timeout", "15m"); err != nil {
+	if _, err := s.Helm(ctx, args...); err != nil {
 		return err
 	}
 	if err := s.WaitControllerReady(ctx, 420*time.Second); err != nil {
@@ -121,6 +124,16 @@ func (u *upgrade) baselineInstall(ctx context.Context) error {
 		return err
 	}
 	return s.UpgradeTraffic(ctx, "baseline")
+}
+
+func (u *upgrade) baselineValues() []string {
+	switch u.baseline {
+	case "0.1.0":
+		return []string{filepath.Join(u.fixtures, "values-0.1.0.yaml")}
+	case pluginRenameBaseline:
+		return []string{u.values, filepath.Join(u.fixtures, "values-0.12.0.yaml")}
+	}
+	return []string{u.values}
 }
 
 func (u *upgrade) targetArgs(chart string) []string {

@@ -27,7 +27,7 @@ func WriteChartUpgrade(directory string) error {
 		return err
 	}
 	defer root.Close()
-	for _, name := range []string{"values.yaml", "values-0.1.0.yaml", "routes.yaml"} {
+	for _, name := range []string{"values.yaml", "values-0.1.0.yaml", "values-0.12.0.yaml", "routes.yaml"} {
 		content, err := ChartUpgrade(name)
 		if err != nil {
 			return err
