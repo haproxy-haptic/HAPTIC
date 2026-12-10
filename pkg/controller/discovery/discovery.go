@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
 	"github.com/haproxy-haptic/HAPTIC/pkg/core/logging"
@@ -56,6 +57,10 @@ const (
 const (
 	RejectionAgentNotRunning  = "agent_container_not_running"
 	RejectionAgentUnreachable = "agent_unreachable"
+	// RejectionBootstrapAnnotations: the pod runs no configuration yet and lacks
+	// the config's podSelector.bootstrapAnnotations, so it waits for a config
+	// rendered for it.
+	RejectionBootstrapAnnotations = "bootstrap_annotations_mismatch"
 )
 
 // Discovery discovers HAProxy pod endpoints from Kubernetes resources.
@@ -64,8 +69,9 @@ const (
 // the pods worth probing. It has no knowledge of events or the event bus -
 // that coordination is handled by the event adapter.
 type Discovery struct {
-	dataplanePort int
-	useTLS        bool
+	dataplanePort        int
+	useTLS               bool
+	bootstrapAnnotations map[string]string
 }
 
 // traceIf logs msg at the trace level with the supplied attributes when
@@ -184,6 +190,9 @@ func resourceToPod(resource any) *unstructured.Unstructured {
 type Candidate struct {
 	Endpoint dataplane.Endpoint
 	Reason   string // empty when the pod is a candidate
+	// Bootstrappable is false when the pod lacks the bootstrap annotations; such a
+	// pod is admitted only once it runs a configuration.
+	Bootstrappable bool
 }
 
 // DiscoverEndpoints returns the candidate endpoints from pod resources.
@@ -290,7 +299,7 @@ func (d *Discovery) evaluatePod(
 		PodNamespace: pod.GetNamespace(),
 		PodUID:       string(pod.GetUID()),
 		PodRuntimeID: podRuntimeID,
-	}}
+	}, Bootstrappable: labels.SelectorFromSet(d.bootstrapAnnotations).Matches(labels.Set(pod.GetAnnotations()))}
 
 	if !agentContainerRunning(pod, logger) {
 		candidate.Reason = RejectionAgentNotRunning

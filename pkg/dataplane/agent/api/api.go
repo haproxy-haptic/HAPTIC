@@ -286,6 +286,14 @@ func (s *State) HoldsAppliedPlan() bool {
 	return s.AppliedPlanStored || len(s.AppliedPlan) > 0
 }
 
+// Bootstrap reports whether the pod has never loaded a configuration from a
+// controller: it still runs the image's bootstrap config.
+func (s *State) Bootstrap() bool {
+	return s != nil && s.AppliedPlanID == "" && s.RunningPlanID == "" &&
+		s.WorkerOpsPlanID == "" && s.LKGPlanID == "" && !s.HoldsAppliedPlan() &&
+		s.AppliedToken == (Token{}) && s.InvariantViolation == ""
+}
+
 // HAProxyInfo is what the agent learned from the worker (`show info`).
 type HAProxyInfo struct {
 	Version                   string `json:"version"`

@@ -158,6 +158,9 @@ type Component struct {
 
 	discovery *Discovery
 	tls       *transportsecurity.Source
+	// bootstrapAnnotations come from the iteration's own config, never a later
+	// validated one: the iteration keeps deploying its own render until it exits.
+	bootstrapAnnotations map[string]string
 	// discoveryMu orders endpoint-authority updates with complete discovery
 	// publications. SetPodStore runs outside Base's serial event loop, so a
 	// store swap must not land mid-pass.
@@ -233,6 +236,12 @@ type Option func(*Component)
 // WithTLS makes discovery use authenticated HTTPS without a plaintext fallback.
 func WithTLS(source *transportsecurity.Source) Option {
 	return func(c *Component) { c.tls = source }
+}
+
+// WithBootstrapAnnotations admits a pod that runs no configuration yet only if
+// it carries these annotations.
+func WithBootstrapAnnotations(annotations map[string]string) Option {
+	return func(c *Component) { c.bootstrapAnnotations = annotations }
 }
 
 // Start runs the embedded component.Base event loop until the context is

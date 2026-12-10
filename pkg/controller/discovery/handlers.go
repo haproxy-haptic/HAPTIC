@@ -86,7 +86,8 @@ func (c *Component) handleConfigValidated(event *events.ConfigValidatedEvent) {
 	initialDiscoveryDone := c.initialDiscoveryDone
 
 	// Recreate discovery instance with the new port
-	c.discovery = &Discovery{dataplanePort: c.dataplanePort, useTLS: c.tls != nil}
+	c.discovery = &Discovery{dataplanePort: c.dataplanePort, useTLS: c.tls != nil,
+		bootstrapAnnotations: c.bootstrapAnnotations}
 
 	c.mu.Unlock()
 	c.discoveryMu.Unlock()

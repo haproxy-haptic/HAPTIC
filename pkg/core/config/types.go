@@ -232,6 +232,10 @@ type PodSelector struct {
 	//   app: haproxy
 	//   component: loadbalancer
 	MatchLabels map[string]string `yaml:"match_labels"`
+
+	// BootstrapAnnotations are annotations a pod must carry before it receives
+	// its first configuration; empty admits every pod.
+	BootstrapAnnotations map[string]string `yaml:"bootstrap_annotations,omitempty"`
 }
 
 // ControllerConfig contains controller-level configuration.

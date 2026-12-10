@@ -51,7 +51,8 @@ import (
 func ConvertSpec(spec *v1alpha1.HAProxyTemplateConfigSpec) (*config.Config, error) {
 	// Convert pod selector
 	podSelector := config.PodSelector{
-		MatchLabels: spec.PodSelector.MatchLabels,
+		MatchLabels:          spec.PodSelector.MatchLabels,
+		BootstrapAnnotations: spec.PodSelector.BootstrapAnnotations,
 	}
 
 	// Convert controller config
