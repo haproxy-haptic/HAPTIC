@@ -363,8 +363,9 @@ tests:
       - equal:
           path: spec.template.spec.initContainers[?(@.name=="spoa-hub")].command
           value: ["/bin/sh", "-c"]
-      - isNull:
-          path: spec.template.spec.initContainers[?(@.name=="spoa-hub")].readinessProbe
+      - equal:
+          path: spec.template.spec.initContainers[?(@.name=="spoa-hub")].readinessProbe.exec.command[-3]
+          value: "9095"
       - isNull:
           path: spec.template.spec.initContainers[?(@.name=="spoa-hub")].livenessProbe
       - matchRegex:

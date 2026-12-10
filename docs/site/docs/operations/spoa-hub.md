@@ -56,7 +56,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 
 | Component       | Pinned version                          |
 | --------------- | --------------------------------------- |
-| Hub               | `v0.13.1`                     |
+| Hub               | `v0.14.0`                     |
 | `api-gateway`    | `v0.1.2`      |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.2`   |
@@ -478,7 +478,7 @@ HAProxy communicates with the hub through a shared Unix socket using the
 [Stream Processing Offload Protocol](https://docs.haproxy.org/spoe.html) (SPOP).
 HAProxy's side of that connection is the Stream Processing Offload Engine (SPOE).
 
-An unhealthy hub is removed from service without affecting HAProxy readiness.
+An unhealthy hub is removed from service without affecting HAProxy readiness, once the pod has run a configuration from the controller.
 Use these settings to adjust the connection and processing deadlines:
 
 | Values key | Default | When to change |

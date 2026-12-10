@@ -163,11 +163,12 @@ tests:
             mountPath: /etc/haproxy/general
             readOnly: true
           any: true
-      - notContains:
+      - contains:
           path: spec.template.spec.initContainers[?(@.name=="spoa-hub")].volumeMounts
           content:
             name: spoa-hub-bootstrap
-          any: true
+            mountPath: /etc/spoa-hub-bootstrap
+            readOnly: true
       # The spoa-hub container MUST NOT mount haproxy-runtime — that
       # volume carries SSL private keys, ingress maps, and other
       # high-value content the hub has no business reading. The narrow

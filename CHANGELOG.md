@@ -10,9 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Helm chart
+
+#### Added
 
 - The access log records why the SPOA hub gave no verdict: `waf_error` and `rate_limit_error` carry HAProxy's SPOE error code (`option set-on-error`) for the WAF and the shared rate limit, and `client_connections_error` and `waf_client_penalty_error` for those controls when enabled. Before, a `503` with `denied_by=waf_unavailable` had no cause in any log or metric when the request never reached the hub ([#856](https://github.com/haproxy-haptic/HAPTIC/issues/856)).
+
+#### Fixed
+
+- A new HAProxy pod turns Ready only once its SPOA hub runs a configuration from the controller. During an upgrade, the new pods received the previous release's render while the new templates validated. Their hub rejected it and kept its bootstrap WAF, which has no applications, so fail-closed routes answered `503` ([#852](https://github.com/haproxy-haptic/HAPTIC/issues/852)). A later rejection keeps a running pod Ready, as before. The gate reads `/ready` from the bundled SPOA hub, now v0.14.0, and needs `spoaHub.hub.metricsAddr` set, which it is by default.
 
 ## [0.13.1] - 2026-12-10
 

@@ -798,3 +798,41 @@ database exists, and a refused plugin leaves every pod without GeoIP data.
   {{- $_ := set $outputs $output true -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Readiness of the SPOA hub sidecar: ready once the hub runs a config pushed after
+its bootstrap one, then latched, so a fresh pod whose hub rejects its first
+config stays out of rotation while a fleet-wide later failure can't empty the
+Service (#852). Empty when the hub serves no metrics listener.
+*/}}
+{{- define "haptic.spoaHub.readinessProbe" -}}
+{{- $port := include "haptic.spoaHub.metricsPort" . -}}
+{{- if $port -}}
+{{- $host := regexReplaceAll ":[0-9]+$" (include "haptic.spoaHub.metricsAddrEffective" .) "" | trimPrefix "[" | trimSuffix "]" -}}
+{{- if has $host (list "" "0.0.0.0" "::") }}{{ $host = "127.0.0.1" }}{{ end -}}
+exec:
+  command:
+    - perl
+    - -MIO::Socket::IP
+    - -e
+    - |
+      my ($host, $port, $marker, $bootstrap) = @ARGV;
+      exit 0 if -e $marker;
+      my $s = IO::Socket::IP->new(PeerHost => $host, PeerPort => $port, Timeout => 2) or exit 1;
+      print $s "GET /ready HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+      my $response = do { local $/; <$s> } // "";
+      my ($running) = $response =~ m{\AHTTP/\S+ 200 .*?ready: sha256:([0-9a-f]{64})}s or exit 1;
+      open(my $sum, "-|", "sha256sum", $bootstrap) or exit 1;
+      my ($bootstrap_digest) = split " ", <$sum> // "";
+      exit 1 if !$bootstrap_digest || $running eq $bootstrap_digest;
+      open(my $m, ">", $marker) or exit 1;
+      exit 0;
+    - {{ $host | quote }}
+    - {{ $port | quote }}
+    - /tmp/haptic-pushed-config-loaded
+    - /etc/spoa-hub-bootstrap/config.toml
+periodSeconds: 2
+timeoutSeconds: 5
+failureThreshold: 1
+{{- end -}}
+{{- end -}}

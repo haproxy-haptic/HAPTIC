@@ -314,6 +314,10 @@ spec:
               containerPort: {{ $metricsPort }}
               protocol: TCP
           {{- end }}
+          {{- with include "haptic.spoaHub.readinessProbe" $ }}
+          readinessProbe:
+            {{- . | nindent 12 }}
+          {{- end }}
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -411,6 +415,9 @@ spec:
             # ephemeral and tiny — no need for disk-backed storage.
             - name: spoa-hub-tmp
               mountPath: /tmp
+            - name: spoa-hub-bootstrap
+              mountPath: /etc/spoa-hub-bootstrap
+              readOnly: true
             {{- with $spoaHub.extraVolumeMounts }}
             {{- tpl (toYaml .) $ | nindent 12 }}
             {{- end }}

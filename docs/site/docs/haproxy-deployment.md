@@ -361,6 +361,9 @@ that child, with a backoff capped at 30 seconds.
 
 HAProxy's `/ready` endpoint controls pod readiness. It returns `503` while the
 bootstrap configuration is active and `200` once a rendered configuration runs.
+A new pod also waits for its SPOA hub to run a configuration from the
+controller, so a pod whose hub rejects its first configuration doesn't receive
+traffic. Once the hub has run one, a later rejected update leaves the pod Ready.
 The agent, SPOA hub, and Vector run as native sidecars: Kubernetes starts them
 before HAProxy and stops them after HAProxy exits, preserving dependencies during
 connection draining.
