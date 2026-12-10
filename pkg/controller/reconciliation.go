@@ -287,7 +287,8 @@ func createReconciliationComponents(
 	allReplica := blobComponents(setup, httpStoreComponent, deployStack, logger)
 
 	// Create Discovery component and set pod store
-	discoveryComponent := discovery.New(setup.Bus, logger, discovery.WithTLS(setup.AgentTLS))
+	discoveryComponent := discovery.New(setup.Bus, logger, discovery.WithTLS(setup.AgentTLS),
+		discovery.WithBootstrapAnnotations(cfg.PodSelector.BootstrapAnnotations))
 	podStore := resourceWatcher.GetStore(names.HAProxyPodsResourceType)
 	if podStore == nil {
 		return nil, fmt.Errorf("%s store not found (should be auto-injected)", names.HAProxyPodsResourceType)

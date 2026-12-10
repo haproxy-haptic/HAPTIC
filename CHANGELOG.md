@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A controller gives a HAProxy pod its first configuration only if the pod carries the config's new `podSelector.bootstrapAnnotations`. The chart sets them to the pod's `checksum/config`. During an upgrade, the new release's pods no longer receive the previous release's render while the new templates validate. That render could leave their SPOA hub without a WAF configuration, so fail-closed routes answered `503` ([#852](https://github.com/haproxy-haptic/HAPTIC/issues/852)).
+
 ## [0.13.1] - 2026-12-10
 
 ### Fixed

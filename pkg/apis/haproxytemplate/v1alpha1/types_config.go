@@ -236,6 +236,13 @@ type PodSelector struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinProperties=1
 	MatchLabels map[string]string `json:"matchLabels"`
+
+	// BootstrapAnnotations are annotations a pod must carry before it receives
+	// its first configuration. A pod that already runs one keeps receiving updates.
+	// Stamp a value that changes with the pod's images on both the pod template
+	// and here, so a release's fresh pods never load another release's render.
+	// +optional
+	BootstrapAnnotations map[string]string `json:"bootstrapAnnotations,omitempty"`
 }
 
 // ControllerConfig contains controller-level configuration.

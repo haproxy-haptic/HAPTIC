@@ -346,19 +346,13 @@ func (r *retainedRecovery) readFleet(ctx context.Context, endpoints []dataplane.
 			unreachable++
 			continue
 		}
-		if bootstrapState(state) {
+		if state.Bootstrap() {
 			bootstrap++
 		} else {
 			states = append(states, state)
 		}
 	}
 	return states, bootstrap, unreachable
-}
-
-func bootstrapState(state *api.State) bool {
-	return state != nil && state.AppliedPlanID == "" && state.RunningPlanID == "" &&
-		state.WorkerOpsPlanID == "" && state.LKGPlanID == "" && !state.HoldsAppliedPlan() &&
-		state.AppliedToken == (api.Token{}) && state.InvariantViolation == ""
 }
 
 func selectRetained(configs []configpublisher.RetainedConfig, states []*api.State, unreachable int) (*configpublisher.RetainedConfig, error) {
@@ -423,7 +417,7 @@ func retainedOccurrence(config *configpublisher.RetainedConfig) (*rendercycle.Oc
 }
 
 func (attempt *podApply) checkRetainedDispatch(ctx context.Context) error {
-	if attempt.req.bootstrapOnly && !bootstrapState(attempt.state) {
+	if attempt.req.bootstrapOnly && !attempt.state.Bootstrap() {
 		return errRetainedPodConfigured
 	}
 	if attempt.req.retainedGuard != nil {

@@ -102,6 +102,11 @@ spec:
   {{- end }}
   {{- $_ := set $config "dataplane" ($config.dataplane | default dict) }}
   {{- $_ := set $config.dataplane "port" (.Values.haproxy.ports.dataplane | int) }}
+  {{- if .Values.haproxy.enabled }}
+    {{- $_ := set $config "podSelector" ($config.podSelector | default dict) }}
+    {{- /* Fresh pods load only a render from templates matching their sidecars' bootstrap config (#852). */ -}}
+    {{- $_ := set $config.podSelector "bootstrapAnnotations" (dict "checksum/config" (include "haptic.haproxy.bootstrapConfigChecksum" .)) }}
+  {{- end }}
   {{- $_ := set $config "templatingSettings" ($config.templatingSettings | default dict) }}
   {{- $_ := set $config.templatingSettings "extraContext" (include "haptic.extraContext" . | fromYaml) }}
   {{- $extraContext := $config.templatingSettings.extraContext }}

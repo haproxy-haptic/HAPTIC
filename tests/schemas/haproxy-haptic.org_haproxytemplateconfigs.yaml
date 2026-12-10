@@ -657,6 +657,15 @@ spec:
                   Required in the merged config (config.ValidateStructure rejects an empty
                   matchLabels); optional here only because the merged result is what is checked.
                 properties:
+                  bootstrapAnnotations:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      BootstrapAnnotations are annotations a pod must carry before it receives
+                      its first configuration. A pod that already runs one keeps receiving updates.
+                      Stamp a value that changes with the pod's images on both the pod template
+                      and here, so a release's fresh pods never load another release's render.
+                    type: object
                   matchLabels:
                     additionalProperties:
                       type: string

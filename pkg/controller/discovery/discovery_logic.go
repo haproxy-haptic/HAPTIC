@@ -174,7 +174,7 @@ func (c *Component) admitReachable(ctx context.Context, candidates []Candidate) 
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			reasons[index] = c.admitOne(ctx, &candidates[index].Endpoint)
+			reasons[index] = c.admitOne(ctx, &candidates[index])
 		}(i)
 	}
 	wg.Wait()
@@ -193,7 +193,8 @@ func (c *Component) admitReachable(ctx context.Context, candidates []Candidate) 
 
 // admitOne decides one pod and stamps the HAProxy version it reported onto its
 // endpoint. It returns the rejection reason, or "" when the pod is admitted.
-func (c *Component) admitOne(ctx context.Context, endpoint *dataplane.Endpoint) string {
+func (c *Component) admitOne(ctx context.Context, candidate *Candidate) string {
+	endpoint := &candidate.Endpoint
 	if ctx.Err() != nil {
 		return RejectionAgentUnreachable
 	}
@@ -210,6 +211,10 @@ func (c *Component) admitOne(ctx context.Context, endpoint *dataplane.Endpoint) 
 		return RejectionAgentUnreachable
 	}
 
+	// Not recorded, so a later pass sees the pod once it is configured.
+	if !candidate.Bootstrappable && state.Bootstrap() {
+		return RejectionBootstrapAnnotations
+	}
 	report := reportOf(state)
 	c.recordAdmission(&identity, report)
 	applyAgentReport(endpoint, report)

@@ -96,6 +96,7 @@ Labels that identify which HAProxy pods the controller manages. **Required.**
 | Field | Type | Required | Default |
 |-------|------|----------|---------|
 | `matchLabels` | `map[string]string` | Yes (at least one label) | — |
+| `bootstrapAnnotations` | `map[string]string` | No | — |
 
 ```yaml
 podSelector:
@@ -104,6 +105,8 @@ podSelector:
 ```
 
 The Helm chart ships `app.kubernetes.io/component: loadbalancer` (plus dynamically set `app.kubernetes.io/name` / `app.kubernetes.io/instance`); use any labels your HAProxy pods actually carry. See [HAProxy Deployment — Pod Requirements](./haproxy-deployment.md#haproxy-pod-requirements) for what discovered pods must provide.
+
+`bootstrapAnnotations` holds back a pod's first configuration until the pod carries these annotations. A pod that already runs a configuration keeps receiving updates. Use it when your pods' sidecars only load configuration rendered for them: stamp the same value on the pod template and here, so during an upgrade the previous release's controller doesn't configure the new release's pods. Those pods stay NotReady until a matching configuration takes over. The Helm chart sets it to the HAProxy pod's `checksum/config` annotation.
 
 ### `watchedResources`
 
