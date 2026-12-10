@@ -22,7 +22,7 @@ gate enabled:
 
 ```bash
 helm upgrade haptic oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-  --version 0.13.1 --namespace haptic \
+  --version 0.14.0 --namespace haptic \
   -f haptic-values.yaml \
   --set controller.templateLibraries.kubernetesBackends.podReadinessGate.enabled=true
 ```

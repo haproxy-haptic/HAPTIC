@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-11
+
+### Security
+
+- The controller uses golang.org/x/net 0.64.0, which fixes GO-2026-7051: excessive CPU consumption in IDNA processing, reachable through its outbound HTTPS transport.
+
 ### Helm chart
 
 #### Added

@@ -127,7 +127,7 @@ matching chart:
 
 ```bash
 helm pull oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-  --version 0.13.1 --untar --untardir ./chart-download
+  --version 0.14.0 --untar --untardir ./chart-download
 mv ./chart-download/haptic ./chart
 ```
 
