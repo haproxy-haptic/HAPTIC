@@ -121,18 +121,7 @@ func preparationPlan(current, target *appsv1.Deployment, identity buildinfo.Iden
 	plan = &rollout.Plan{Deployment: current, Container: controllerContainer,
 		Image: nextContainer.Image, PullPolicy: nextContainer.ImagePullPolicy, Identity: identity,
 		ReadIdentity: rollout.ReadIdentity(controllerContainer)}
-	if validatorSidecar(current) != nil {
-		plan.Validator = validatorSidecar(target)
-	}
 	return plan, configName, nil
-}
-
-func validatorSidecar(deployment *appsv1.Deployment) *corev1.Container {
-	v := rollout.Container(deployment.Spec.Template.Spec.InitContainers, "validators")
-	if v == nil || v.RestartPolicy == nil || *v.RestartPolicy != corev1.ContainerRestartPolicyAlways {
-		return nil
-	}
-	return v
 }
 
 func controllerConfigName(container *corev1.Container) (string, error) {
