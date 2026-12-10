@@ -999,9 +999,17 @@ templateSnippets:
       {# Paired with denied_by: that names the control that REFUSED a request,
           these name controls that could not be consulted and were skipped. One
           per control, not one shared field — several can degrade in the same
-          request, and a shared variable would keep only the last. #}
+          request, and a shared variable would keep only the last. The *_error
+          fields carry HAProxy's SPOE error code behind a degraded control
+          (SPOE.txt "option set-on-error"): 1 timeout, 5 interrupted by
+          HAProxy, 256+N SPOP status N from the agent. rate_limit_error is the
+          shared rate limit's alone; the client-connection limit and the WAF
+          client penalty log their own (client_connections_error,
+          waf_client_penalty_error) with their other fields. #}
       %(rate_limit_degraded)[var(txn.rate_limit_degraded)]
+      %(rate_limit_error)[var(txn.rate_limit_error)]
       %(waf_degraded)[var(txn.waf_degraded)]
+      %(waf_error)[var(txn.waf_error)]
       %(denied_by)[var(txn.denied_by)]
 
   # ============================================================================

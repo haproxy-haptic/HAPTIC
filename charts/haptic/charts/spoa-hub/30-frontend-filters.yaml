@@ -35,6 +35,7 @@ templateSnippets:
       {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, `{ var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str ` + tostring(keySpec) + ` } { var(txn.rl_rule_invalid) -m bool }` + tostring(extraCond)) }}
       http-request send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.rl_rule_invalid) -m bool }{{ extraCond }}
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.hub.rate_limit.allowed) -m found }{{ extraCond }}
+      http-request set-var(txn.rate_limit_error) var(txn.hub.check_ratelimit_error) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.check_ratelimit_error) -m found }{{ extraCond }}
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.degraded) -m bool }{{ extraCond }}
       {%- if failClosed %}
       http-request set-var(txn.denied_by) str(rate_limit_shared_unavailable) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.hub.rate_limit.allowed) -m found }{{ extraCond }}
@@ -143,6 +144,7 @@ templateSnippets:
       %(waf_rule_ids)[var(txn.hub.waf.rule_ids)]
       {%- if WafClientPenaltyMode(extraContext) != "off" %}
       %(waf_client_penalty)[var(txn.waf_client_penalty)]
+      %(waf_client_penalty_error)[var(txn.waf_client_penalty_error)]
       {%- end %}
       {%- end %}
 
@@ -351,6 +353,7 @@ templateSnippets:
       http-request set-var-fmt(txn.waf_client_key) waf-penalty|%[src]|%[var(txn.waf_app)] if { var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }
       http-request send-spoe-group spoa-hub-waf-penalty-read waf-penalty-read-group if { var(txn.waf_client_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.waf_client_key) -m found } !{ var(txn.hubwpr.rate_limit.allowed) -m found }
+      http-request set-var(txn.waf_client_penalty_error) var(txn.hubwpr.error) if { var(txn.waf_client_key) -m found } { var(txn.hubwpr.error) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.waf_client_key) -m found } { var(txn.hubwpr.rate_limit.degraded) -m bool }
       http-request set-var(txn.waf_client_penalty) str(detect) if { var(txn.hubwpr.rate_limit.allowed) -m found } !{ var(txn.hubwpr.rate_limit.allowed) -m bool }
       {%- if penaltyMode == "deny" %}
@@ -435,6 +438,7 @@ templateSnippets:
       http-request set-var(txn.waf_degraded) str(1) if { var(txn.waf_active) -m bool } !{ var(txn.hub.waf.__status) -m found }
       http-request set-var(txn.waf_degraded) str(1) if { var(txn.waf_active) -m bool } !{ var(txn.hub.waf.__status) -m str ok }
       http-request set-var(txn.waf_degraded) str(1) if { var(txn.waf_active) -m bool } !{ var(txn.hub.waf.action) -m found }
+      http-request set-var(txn.waf_error) var(txn.hub.check_request_error) if { var(txn.waf_active) -m bool } { var(txn.hub.check_request_error) -m found }
       http-request set-var(txn.denied_by) str(waf_unavailable) if {{ wafUnavailable }}
       http-request return status 503 if {{ wafUnavailable }}
       http-request set-var(txn.denied_by) str(waf_status_400) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 400 }

@@ -274,9 +274,11 @@ func TestWarmerWarnsAboutAFailureAfterADiscardedRender(t *testing.T) {
 	p.mu.Unlock()
 	h.bus.Publish(events.NewReconciliationTriggeredEvent("resource_change", true))
 	h.waitForRender(t)
+	// The failure is counted before it is logged: wait for the log, not the metric.
 	require.Eventually(t, func() bool {
-		return promtestutil.ToFloat64(h.metrics.RenderErrors.WithLabelValues("warm")) == 1
+		return len(h.logs.Levels("Follower render failed")) > 0
 	}, testutil.EventTimeout, 5*time.Millisecond)
+	assert.Equal(t, 1.0, promtestutil.ToFloat64(h.metrics.RenderErrors.WithLabelValues("warm")))
 	assert.Equal(t, 1.0, promtestutil.ToFloat64(h.metrics.RenderDiscarded.WithLabelValues("warm", "inputs_changed")))
 	assert.Equal(t, []slog.Level{slog.LevelDebug}, h.logs.Levels("Follower render discarded"))
 	assert.Equal(t, []slog.Level{slog.LevelWarn}, h.logs.Levels("Follower render failed"))

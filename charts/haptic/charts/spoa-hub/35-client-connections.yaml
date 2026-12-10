@@ -92,6 +92,7 @@ templateSnippets:
       spoe-agent spoa-hub-client-connections-agent
           groups client-connections-group
           option var-prefix       hubcc
+          option set-on-error     error
           option pipelining
           option async
           timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
@@ -125,6 +126,7 @@ templateSnippets:
       http-request set-var(sess.cc_checked) bool(true) if { var(txn.cc_key) -m found }
       http-request send-spoe-group spoa-hub-client-connections client-connections-group if { var(txn.cc_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.cc_key) -m found } !{ var(txn.hubcc.rate_limit.allowed) -m found }
+      http-request set-var(txn.client_connections_error) var(txn.hubcc.error) if { var(txn.cc_key) -m found } { var(txn.hubcc.error) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.cc_key) -m found } { var(txn.hubcc.rate_limit.degraded) -m bool }
       http-request set-var(sess.cc_verdict) str(detect) if { var(txn.hubcc.rate_limit.allowed) -m found } !{ var(txn.hubcc.rate_limit.allowed) -m bool }
       {%- if state["mode"] == "deny" %}
@@ -184,5 +186,6 @@ templateSnippets:
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any) %}
       {%- if state["mode"] != "off" %}
       %(client_connections)[var(txn.client_connections)]
+      %(client_connections_error)[var(txn.client_connections_error)]
       {%- end %}
       {%- end %}
