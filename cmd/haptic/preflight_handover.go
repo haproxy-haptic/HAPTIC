@@ -66,28 +66,11 @@ func prepareControllerUpgrade(ctx context.Context, deadline time.Time, manifests
 }
 
 func prepareExistingController(ctx context.Context, current, target *appsv1.Deployment, schemas schemaSource, identity buildinfo.Identity, logger *slog.Logger) error {
-	oldContainer := rollout.Container(current.Spec.Template.Spec.Containers, controllerContainer)
-	nextContainer := rollout.Container(target.Spec.Template.Spec.Containers, controllerContainer)
-	if oldContainer == nil || nextContainer == nil {
-		return errors.New("controller Deployment has no controller container")
-	}
-	configName, err := controllerConfigName(oldContainer)
+	plan, configName, err := preparationPlan(current, target, identity)
 	if err != nil {
 		return err
 	}
-	targetConfigName, err := controllerConfigName(nextContainer)
-	if err != nil {
-		return err
-	}
-	if configName != targetConfigName {
-		return fmt.Errorf("controller config name changes from %s to %s; keep controller.configName unchanged during this upgrade", configName, targetConfigName)
-	}
-	plan := &rollout.Plan{Client: schemas.live.clientset, Deployment: current, Container: controllerContainer,
-		Image: nextContainer.Image, PullPolicy: nextContainer.ImagePullPolicy, Identity: identity,
-		ReadIdentity: rollout.ReadIdentity(controllerContainer)}
-	if validatorSidecar(current) != nil {
-		plan.Validator = validatorSidecar(target)
-	}
+	plan.Client = schemas.live.clientset
 	if err := plan.VerifyUnchangedImage(ctx); err != nil {
 		return err
 	}
@@ -116,6 +99,32 @@ func prepareExistingController(ctx context.Context, current, target *appsv1.Depl
 	}
 	fmt.Fprintln(os.Stderr, "✓ every existing controller runs the validated image; templates can now be applied")
 	return nil
+}
+
+func preparationPlan(current, target *appsv1.Deployment, identity buildinfo.Identity) (plan *rollout.Plan, configName string, err error) {
+	oldContainer := rollout.Container(current.Spec.Template.Spec.Containers, controllerContainer)
+	nextContainer := rollout.Container(target.Spec.Template.Spec.Containers, controllerContainer)
+	if oldContainer == nil || nextContainer == nil {
+		return nil, "", errors.New("controller Deployment has no controller container")
+	}
+	configName, err = controllerConfigName(oldContainer)
+	if err != nil {
+		return nil, "", err
+	}
+	targetConfigName, err := controllerConfigName(nextContainer)
+	if err != nil {
+		return nil, "", err
+	}
+	if configName != targetConfigName {
+		return nil, "", fmt.Errorf("controller config name changes from %s to %s; keep controller.configName unchanged during this upgrade", configName, targetConfigName)
+	}
+	plan = &rollout.Plan{Deployment: current, Container: controllerContainer,
+		Image: nextContainer.Image, PullPolicy: nextContainer.ImagePullPolicy, Identity: identity,
+		ReadIdentity: rollout.ReadIdentity(controllerContainer)}
+	if validatorSidecar(current) != nil {
+		plan.Validator = validatorSidecar(target)
+	}
+	return plan, configName, nil
 }
 
 func validatorSidecar(deployment *appsv1.Deployment) *corev1.Container {
