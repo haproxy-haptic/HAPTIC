@@ -120,6 +120,11 @@ templateSnippets:
           Helm values surface (spoaHub.hub rejects them, see _spoa-hub.tpl), so
           the dig() knobs only apply to a hand-authored standalone
           HAProxyTemplateConfig that sets extraContext.spoaHub.hub directly. #}
+      {#- The sidecar's readiness probe tells a pushed config from the
+          bootstrap ConfigMap only by its digest (haptic.spoaHub.readinessProbe).
+          This line, which the bootstrap never carries, keeps the two apart
+          whatever else the values make them share. #}
+      # pushed by the HAPTIC controller
       plugin_dir = "{{ hub | dig("pluginDir") | fallback("/etc/haproxy-spoa-hub/plugins") }}"
       default_timeout_ms = {{ hub | dig("defaultTimeoutMs") | fallback(500) }}
       log_level = "{{ hub | dig("logLevel") | fallback("info") }}"
