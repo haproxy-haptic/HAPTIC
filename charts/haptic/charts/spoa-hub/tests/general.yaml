@@ -332,12 +332,7 @@ validationTests:
         pattern: 'req_id=(req\.hdr|hdr|urlp|cook|req\.cook|url_param)'
 
   test-spoa-hub-pushed-config-never-equals-the-bootstrap:
-    description: >-
-      The sidecar's readiness probe passes only once the hub runs a config
-      whose digest differs from the bootstrap ConfigMap's (#852). The pushed
-      config starts with a line the bootstrap never carries, so a class
-      without routes still turns its pods Ready, whatever else the values make
-      the two configs share.
+    description: The pushed hub config starts with a line the bootstrap never carries (#852).
     extraContext:
       spoaHub:
         enabled: true
