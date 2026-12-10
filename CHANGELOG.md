@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Fixed
+
+- A new HAProxy pod turns Ready only once its SPOA hub runs a configuration from the controller. During an upgrade, the new pods received the previous release's render while the new templates validated. Their hub rejected it and kept its bootstrap WAF, which has no applications, so fail-closed routes answered `503` ([#852](https://github.com/haproxy-haptic/HAPTIC/issues/852)). A later rejection keeps a running pod Ready, as before. The gate reads `/ready` from the bundled SPOA hub, now v0.14.0, and needs `spoaHub.hub.metricsAddr` set, which it is by default.
+
 ## [0.13.1] - 2026-12-10
 
 ### Fixed

@@ -56,7 +56,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 
 | Component       | Pinned version                          |
 | --------------- | --------------------------------------- |
-| Hub               | `v0.13.1`                     |
+| Hub               | `v0.14.0`                     |
 | `api-gateway`    | `v0.1.2`      |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.2`   |

@@ -2417,7 +2417,8 @@ spoaHub:
     #   vector.enabled=false -> 0.0.0.0:9095, because Prometheus then scrapes the
     #                           pod IP directly and a loopback bind is a dead target.
     # Set an explicit "<ip>:<port>" to override, or "" to disable hub metrics
-    # entirely. A literal address always wins over the derivation.
+    # entirely. A literal address always wins over the derivation. "" also drops
+    # the sidecar's readiness gate, which needs this listener's /ready.
     metricsAddr: auto
     # Go garbage-collector target percentage (GOGC) for the sidecar's embedded
     # Go runtime (the Go Coraza engine). The default 100 collects often under load,
