@@ -389,6 +389,10 @@ templateSnippets:
       spoe-agent spoa-hub-{{ msg }}-agent
           groups {{ msg }}-group
           option var-prefix       hub
+          {#- HAProxy's error code when the message got no answer (SPOE.txt
+              "option set-on-error"): 1 timeout, 5 interrupted, 256+N a SPOP
+              error. Its own name per agent, since they share the prefix. #}
+          option set-on-error     {{ replace(msg, "-", "_") }}_error
           option pipelining
           option async
           timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
@@ -439,6 +443,7 @@ templateSnippets:
       spoe-agent spoa-hub-waf-penalty-{{ engine }}-agent
           groups waf-penalty-{{ engine }}-group
           option var-prefix       {% if engine == "read" %}hubwpr{% else %}hubwpc{% end %}
+          option set-on-error     error
           option pipelining
           option async
           timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}

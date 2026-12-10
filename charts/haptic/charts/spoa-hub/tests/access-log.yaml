@@ -124,6 +124,35 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         pattern: '%\(schema_degraded\)\[var\(txn\.schema_degraded\)\]'
+      - type: contains
+        target: file:spoe.conf
+        pattern: 'spoe-agent spoa-hub-check-request-agent(\n.*)*?\n    option set-on-error +check_request_error\n'
+        description: >-
+          Every agent keeps HAProxy's SPOE error code under its own name: the
+          agents share the hub prefix, and a shared name would keep only the
+          last agent's error.
+      - type: contains
+        target: haproxy.cfg
+        pattern: '%\(waf_error\)\[var\(txn\.waf_error\)\]'
+        description: >-
+          Why the WAF was not consulted (waf_degraded): a timeout (1), an
+          aborted frame (5) or an agent error (256 + SPOP status). Without it a
+          fail-closed 503 waf_unavailable carries no cause, and the hub never
+          saw the request.
+      - type: contains
+        target: haproxy.cfg
+        pattern: '%\(rate_limit_error\)\[var\(txn\.rate_limit_error\)\]'
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'http-request set-var\(txn\.waf_error\) var\(txn\.hub\.check_request_error\) if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.hub\.check_request_error\) -m found \}'
+          - 'http-request return status 503 if \{ var\(txn\.waf_degraded\) -m found \}'
+        description: >-
+          The cause is recorded before the fail-closed return, which ends rule
+          processing.
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(txn\.rate_limit_error\) var\(txn\.hub\.check_ratelimit_error\) if .*\{ var\(txn\.hub\.check_ratelimit_error\) -m found \}'
       - type: match_order
         target: haproxy.cfg
         patterns:
