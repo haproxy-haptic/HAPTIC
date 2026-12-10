@@ -53,20 +53,27 @@ def capture(pod):
     return log, ready
 
 
+def controller_pods():
+    # A poll that fails or times out finds no pods; the caller polls again within its budget. A busy apiserver
+    # answered later than the timeout once, which ended the capture although the tests passed.
+    try:
+        result = subprocess.run(KUBECTL + ["get", "pods", "-l", "app.kubernetes.io/component=controller", "-o", "json"],
+                                capture_output=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired:
+        return []
+    return json.loads(result.stdout)["items"] if result.returncode == 0 else []
+
+
 def main():
     ROOT.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     pending = {}
     with ThreadPoolExecutor(max_workers=2) as executor:
         while len(pending) < 2 and time.monotonic() - started < 600:
-            result = subprocess.run(KUBECTL + ["get", "pods", "-l",
-                                    "app.kubernetes.io/component=controller", "-o", "json"],
-                                    capture_output=True, timeout=15, check=False)
-            if result.returncode == 0:
-                for pod in json.loads(result.stdout)["items"]:
-                    name = pod["metadata"]["name"]
-                    if name not in pending:
-                        pending[name] = executor.submit(capture, pod)
+            for pod in controller_pods():
+                name = pod["metadata"]["name"]
+                if name not in pending:
+                    pending[name] = executor.submit(capture, pod)
             if Path(".pilot/test-finished").exists():
                 break
             if len(pending) < 2:
