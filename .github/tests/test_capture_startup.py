@@ -44,5 +44,22 @@ class LogFetchTests(unittest.TestCase):
             CAPTURE.kubectl_prefixed("a", "not a cri record\n")
 
 
+class PollTests(unittest.TestCase):
+    def test_a_poll_that_times_out_finds_no_pods_and_is_retried(self):
+        timeout = CAPTURE.subprocess.TimeoutExpired(["kubectl"], 15)
+        with mock.patch.object(CAPTURE.subprocess, "run", side_effect=timeout):
+            self.assertEqual(CAPTURE.controller_pods(), [])
+
+    def test_a_failed_poll_finds_no_pods(self):
+        failed = CAPTURE.subprocess.CompletedProcess(["kubectl"], 1, stdout=b"", stderr=b"refused")
+        with mock.patch.object(CAPTURE.subprocess, "run", return_value=failed):
+            self.assertEqual(CAPTURE.controller_pods(), [])
+
+    def test_a_poll_returns_the_controller_pods(self):
+        listed = CAPTURE.subprocess.CompletedProcess(["kubectl"], 0, stdout=b'{"items": [{"metadata": {"name": "a"}}]}')
+        with mock.patch.object(CAPTURE.subprocess, "run", return_value=listed):
+            self.assertEqual(CAPTURE.controller_pods(), [{"metadata": {"name": "a"}}])
+
+
 if __name__ == "__main__":
     unittest.main()
