@@ -5,8 +5,8 @@ type: application
 # The oldest Kubernetes release still maintained upstream. Never below 1.33: the
 # HAProxy pod's helpers are native sidecars, which outlive HAProxy while it drains.
 kubeVersion: ">=1.35.0-0"
-version: 0.13.0
-appVersion: "0.13.0"
+version: 0.13.1
+appVersion: "0.13.1"
 # Template libraries are packaged as conditional subcharts so a release only
 # carries the source of the libraries it enables — disabled subcharts are
 # pruned from the Helm release Secret, keeping it under the 1 MiB limit. The
@@ -90,7 +90,7 @@ annotations:
   # Document all component images (Artifact Hub standard)
   artifacthub.io/images: |
     - name: controller
-      image: ghcr.io/haproxy-haptic/haptic:0.13.0-haproxy3.4
+      image: ghcr.io/haproxy-haptic/haptic:0.13.1-haproxy3.4
       platforms:
         - linux/amd64
         - linux/arm64
@@ -101,12 +101,12 @@ annotations:
         - linux/amd64
         - linux/arm64
     - name: spoa-hub
-      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.13.0
+      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.13.1
       platforms:
         - linux/amd64
         - linux/arm64
     - name: varnish
-      image: ghcr.io/haproxy-haptic/haptic/varnish:0.13.0
+      image: ghcr.io/haproxy-haptic/haptic/varnish:0.13.1
       platforms:
         - linux/amd64
         - linux/arm64
@@ -116,40 +116,14 @@ annotations:
 
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
-    - kind: added
-      description: Site health makes HAPTIC a health source for health-checked DNS and global load balancing
-    - kind: added
-      description: HAProxy 3.5 support, including managed HTTP hardening profiles
-    - kind: added
-      description: The bundled Rust WAF engine is selectable with spoaHub.plugins.waf.engine
-    - kind: added
-      description: WAF client penalties, fleet-wide client connection limits, and public IP blocklists
-    - kind: added
-      description: GeoIP databases are downloaded, refreshed, and delivered to the maxmind plugin
-    - kind: added
-      description: WAF policies can extend a trusted policy
-    - kind: added
-      description: HTTPRoute, GRPCRoute, and Ingress rules can replace the upstream Authorization header from a Secret
-    - kind: changed
-      description: The SPOA hub WAF plugin is renamed from coraza to waf (spoaHub.plugins.waf)
-    - kind: changed
-      description: Native annotation Secrets are read only from the Ingress namespace
-    - kind: changed
-      description: Backends without an explicit algorithm use balance random
-    - kind: changed
-      description: HAProxy access logs reach Vector over loopback UDP; vector.socketPath is removed
     - kind: fixed
-      description: A terminating HAProxy pod no longer clears Ingress load balancer status
-    - kind: fixed
-      description: Managed Valkey rolling updates keep a writable primary
-    - kind: security
-      description: Key material, API keys, and session-ticket keys are published in Secrets instead of plaintext output objects
-  artifacthub.io/containsSecurityUpdates: "true"
+      description: Upgrades no longer stall when the new validators sidecar cannot read the previous release's configuration
+  artifacthub.io/containsSecurityUpdates: "false"
 
   # Links
   artifacthub.io/links: |
     - name: Documentation
-      url: https://haproxy-haptic.org/docs/0.13.0/
+      url: https://haproxy-haptic.org/docs/0.13.1/
     - name: Issue Tracker
       url: https://github.com/haproxy-haptic/HAPTIC/issues
 
