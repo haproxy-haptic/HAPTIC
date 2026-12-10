@@ -1032,6 +1032,14 @@ validationTests:
       - {type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_client_penalty\) str\(deny\) if \{ var\(txn\.waf_client_penalty\) -m found \} !\{ var\(txn\.waf_detect_only\) -m bool \}'}
       - {type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.rate_limit_degraded\) str\(1\) if \{ var\(txn\.waf_client_key\) -m found \} !\{ var\(txn\.hubwpr\.rate_limit\.allowed\) -m found \}'}
       - {type: contains, target: haproxy.cfg, pattern: '%\(waf_client_penalty\)\[var\(txn\.waf_client_penalty\)\]'}
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'set-var\(txn\.waf_client_penalty_error\) var\(txn\.hubwpr\.error\) if \{ var\(txn\.waf_client_key\) -m found \} \{ var\(txn\.hubwpr\.error\) -m found \}'
+        description: >-
+          The penalty read keeps its own error code: written into the shared
+          rate limit's rate_limit_error it would overwrite that control's cause.
+      - {type: contains, target: haproxy.cfg, pattern: '%\(waf_client_penalty_error\)\[var\(txn\.waf_client_penalty_error\)\]'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.rate_limit_error\) var\(txn\.hubwpr\.error\)'}
 
   test-waf-client-penalty-detect:
     _helm_skip_test: *wafAdaptiveSkip
