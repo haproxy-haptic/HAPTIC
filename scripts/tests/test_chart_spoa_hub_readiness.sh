@@ -16,6 +16,10 @@ render() {
 probe="$(render)"
 [[ "$(yq '.exec.command[0]' <<<"$probe")" == perl ]]
 [[ "$(render --set spoaHub.hub.metricsAddr=)" == null ]]
+dialed() { render --set "spoaHub.hub.metricsAddr=$1" | yq '.exec.command[-4]'; }
+[[ "$(dialed 10.0.0.5:9095)" == 10.0.0.5 ]]
+[[ "$(dialed 0.0.0.0:9095)" == 127.0.0.1 ]]
+[[ "$(dialed '[::]:9095')" == 127.0.0.1 ]]
 
 yq -o=json '.exec.command' <<<"$probe" >"$work/command.json"
 printf 'bootstrap config\n' >"$work/bootstrap.toml"

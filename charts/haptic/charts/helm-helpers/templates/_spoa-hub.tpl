@@ -808,23 +808,26 @@ Service (#852). Empty when the hub serves no metrics listener.
 {{- define "haptic.spoaHub.readinessProbe" -}}
 {{- $port := include "haptic.spoaHub.metricsPort" . -}}
 {{- if $port -}}
+{{- $host := regexReplaceAll ":[0-9]+$" (include "haptic.spoaHub.metricsAddrEffective" .) "" | trimPrefix "[" | trimSuffix "]" -}}
+{{- if has $host (list "" "0.0.0.0" "::") }}{{ $host = "127.0.0.1" }}{{ end -}}
 exec:
   command:
     - perl
-    - -MIO::Socket::INET
-    - -MDigest::SHA=sha256_hex
+    - -MIO::Socket::IP
     - -e
     - |
-      my ($port, $marker, $bootstrap) = @ARGV;
+      my ($host, $port, $marker, $bootstrap) = @ARGV;
       exit 0 if -e $marker;
-      my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $port, Timeout => 2) or exit 1;
+      my $s = IO::Socket::IP->new(PeerHost => $host, PeerPort => $port, Timeout => 2) or exit 1;
       print $s "GET /ready HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n";
       my $response = do { local $/; <$s> } // "";
       my ($running) = $response =~ m{\AHTTP/\S+ 200 .*?ready: sha256:([0-9a-f]{64})}s or exit 1;
-      open(my $f, "<:raw", $bootstrap) or exit 1;
-      exit 1 if $running eq sha256_hex(do { local $/; <$f> });
+      open(my $sum, "-|", "sha256sum", $bootstrap) or exit 1;
+      my ($bootstrap_digest) = split " ", <$sum> // "";
+      exit 1 if !$bootstrap_digest || $running eq $bootstrap_digest;
       open(my $m, ">", $marker) or exit 1;
       exit 0;
+    - {{ $host | quote }}
     - {{ $port | quote }}
     - /tmp/haptic-pushed-config-loaded
     - /etc/spoa-hub-bootstrap/config.toml
