@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-11
+
 ### Fixed
 
 - `HAProxyCfg.status.deployedToPods[].workerOpsPlanID` records the plan a pod serves after runtime operations, also across a failed sync. It was never written, so after a runtime-only apply the entry showed only a running plan that trails the applied one and never counted as a worker receipt for retained recovery ([#866](https://github.com/haproxy-haptic/HAPTIC/issues/866)).
