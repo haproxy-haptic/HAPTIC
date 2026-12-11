@@ -642,6 +642,7 @@ func (c *Component) processStatusWork(ctx context.Context, work *statusWorkItem)
 		update.Error = event.SyncMetadata.Error
 		update.AppliedPlanID = event.SyncMetadata.AppliedPlanID
 		update.RunningPlanID = event.SyncMetadata.RunningPlanID
+		update.WorkerOpsPlanID = event.SyncMetadata.WorkerOpsPlanID
 		update.Mode = event.SyncMetadata.Mode
 		update.Reasons = event.SyncMetadata.Reasons
 	}

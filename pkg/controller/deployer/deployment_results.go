@@ -358,6 +358,7 @@ func applyResultToMetadata(outcome *podOutcome) *events.SyncMetadata {
 		AppliedPlanProof: result.AppliedPlanProof,
 		RunningPlanID:    result.RunningPlanID,
 		RunningPlanProof: result.RunningPlanProof,
+		WorkerOpsPlanID:  result.WorkerOpsPlanID,
 		Mode:             result.Mode,
 		Reasons:          cappedReasons(outcome.reasons()),
 		OperationCounts:  operationCounts(outcome.sent),

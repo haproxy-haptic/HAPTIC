@@ -192,6 +192,10 @@ type DeploymentStatusUpdate struct {
 	// RunningPlanID is the render plan the pod's running HAProxy serves.
 	RunningPlanID string
 
+	// WorkerOpsPlanID is the render plan the pod's workers serve after accepted
+	// runtime operations.
+	WorkerOpsPlanID string
+
 	// Mode is how the plan was applied.
 	Mode string
 
