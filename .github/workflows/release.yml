@@ -137,7 +137,12 @@ jobs:
             run=${url##*/}
             [[ $run =~ ^[0-9]+$ ]] || { echo "::error::No run ID in the Pages dispatch output: $url"; exit 1; }
             echo "Watching $url"
-            gh run watch "$run" -R "$GITHUB_REPOSITORY" --interval 30 > /dev/null
+            # The API can answer 404 for a few seconds after the dispatch returns the run.
+            for wait in 2 4 8 16 30 0; do
+              gh run watch "$run" -R "$GITHUB_REPOSITORY" --interval 30 > /dev/null && break
+              (( wait )) || { echo "::error::Cannot watch Pages run $run"; exit 1; }
+              sleep "$wait"
+            done
             conclusion=$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)
             case $conclusion in
               success) exit 0 ;;

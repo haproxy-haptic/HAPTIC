@@ -291,19 +291,28 @@ class WebsiteWorkflowTests(unittest.TestCase):
 case $1 in
   workflow) n=$(( $(wc -l < "$STATE/dispatches") + 1 )); echo "$n" >> "$STATE/dispatches"
             echo "https://github.com/owner/project/actions/runs/$n" ;;
-  run) if [[ $2 == view ]]; then sed -n "$(wc -l < "$STATE/dispatches")p" "$STATE/conclusions"; fi ;;
+  run) if [[ $2 == watch ]] && (( $(wc -l < "$STATE/watches") < UNLISTED )); then
+         echo x >> "$STATE/watches"; echo "failed to get run: HTTP 404: Not Found" >&2; exit 1
+       fi
+       if [[ $2 == view ]]; then sed -n "$(wc -l < "$STATE/dispatches")p" "$STATE/conclusions"; fi ;;
+  *) exit 2 ;;
 esac
 """
-        for conclusions, code, dispatches in (
-                (["success"], 0, 1), (["cancelled", "success"], 0, 2),
-                (["failure"], 1, 1), (["cancelled"] * 3, 1, 3)):
-            with self.subTest(conclusions=conclusions), tempfile.TemporaryDirectory() as state:
-                (Path(state) / "gh").write_text(fake_gh)
-                (Path(state) / "gh").chmod(0o755)
-                (Path(state) / "dispatches").write_text("")
+        fake_sleep = "#!/bin/bash\necho \"$1\" >> \"$STATE/sleeps\"\n"
+        for conclusions, code, dispatches, unlisted in (
+                (["success"], 0, 1, 0), (["cancelled", "success"], 0, 2, 0),
+                (["failure"], 1, 1, 0), (["cancelled"] * 3, 1, 3, 0),
+                # A dispatched run can briefly be missing from the API.
+                (["success"], 0, 1, 2), (["success"], 1, 1, 100)):
+            with self.subTest(conclusions=conclusions, unlisted=unlisted), tempfile.TemporaryDirectory() as state:
+                for name, content in (("gh", fake_gh), ("sleep", fake_sleep)):
+                    (Path(state) / name).write_text(content)
+                    (Path(state) / name).chmod(0o755)
+                for name in ("dispatches", "watches", "sleeps"):
+                    (Path(state) / name).write_text("")
                 (Path(state) / "conclusions").write_text("\n".join(conclusions) + "\n")
                 env = {"PATH": f"{state}:/usr/bin:/bin", "STATE": state, "GITHUB_REPOSITORY": REPOSITORY,
-                       "VERSION": "1.2.3", "VERIFICATION_RUN": "7"}
+                       "VERSION": "1.2.3", "VERIFICATION_RUN": "7", "UNLISTED": str(unlisted)}
                 result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=env,
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
