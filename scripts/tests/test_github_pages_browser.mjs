@@ -229,7 +229,7 @@ try {
       await page.waitForURL(`${base}/docs/latest/?preserved=1#preserved`);
       await gotoPublished(page, `${base}/controller/latest/getting-started/index.html?preserved=1#preserved`);
       await page.waitForURL(`${base}/docs/latest/getting-started/index.html?preserved=1#preserved`);
-      for (const [from, to] of Object.entries(receipt.prerelease_redirects)) {
+      for (const [from, to] of Object.entries(receipt.version_redirects)) {
         await gotoPublished(page, `${base}/${from}index.html?preserved=1#preserved`);
         await page.waitForURL(`${base}/${to}?preserved=1#preserved`);
         console.log(JSON.stringify({ browser: name, redirect: from, target: to, result: 'redirected' }));

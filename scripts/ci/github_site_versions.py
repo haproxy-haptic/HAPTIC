@@ -15,6 +15,9 @@ from .github_site_archive import restore
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?")
 RESERVED = {"docs", "playground", "controller", "helm-chart", "_redirects", ".nojekyll"}
 STAGES = {"alpha": 0, "beta": 1, "rc": 2, None: 3}
+# GitHub Pages publishes at most 1 GB, and each release line adds about 55 MB of documentation and
+# playground. Older lines and superseded patches remain in the website-content release archives.
+PUBLISHED_LINES = 6
 
 
 def version_key(value):
@@ -23,6 +26,12 @@ def version_key(value):
         raise ValueError(f"Invalid website version: {value}")
     major, minor, patch, stage, number = match.groups()
     return (int(major), int(minor), int(patch), STAGES[stage], int(number or 0))
+
+
+def current_version(versions):
+    """The newest stable version, or the newest pre-release before the first stable release."""
+    stable = [version for version in versions if "-" not in version]
+    return max(stable or versions, key=version_key)
 
 
 def superseded_prereleases(versions):
@@ -158,8 +167,7 @@ def catalogs(site):
                           key=version_key, reverse=True)
         if not versions:
             raise ValueError(f"Website is missing released {area}")
-        stable = [version for version in versions if "-" not in version]
-        current = (stable or versions)[0]
+        current = current_version(versions)
         available = versions + (["dev"] if (root / "dev/index.html").is_file() else [])
         if area == "docs":
             data = [{"version": version, "title": version,
@@ -179,22 +187,53 @@ def catalogs(site):
         (root / "versions.json").write_text(json.dumps(data, indent=2) + "\n")
 
 
-def retire_prereleases(site, superseded, publications):
+def retirements(versions, superseded=(), *, lines=PUBLISHED_LINES):
+    """Map each version the site stops hosting to the hosted version its URLs redirect to.
+
+    The site hosts the newest stable patch of the newest `lines` stable release lines (major.minor),
+    pre-releases newer than that patch, and newer lines that have only pre-releases so far. Every
+    other version remains retained as an archive only.
+    """
+    versions = sorted({*versions, *superseded}, key=version_key)
+    lines_of = {}
+    for version in versions:
+        lines_of.setdefault(version_key(version)[:2], []).append(version)
+    stable_lines = sorted(line for line, members in lines_of.items() if any("-" not in v for v in members))
+    oldest = stable_lines[-lines:][0] if stable_lines else min(lines_of)
+    hosted_lines = sorted(line for line in lines_of if line >= oldest)
+    hosted = {}
+    for line in hosted_lines:
+        stable = [version for version in lines_of[line] if "-" not in version]
+        newest = version_key(stable[-1]) if stable else None
+        hosted[line] = [version for version in lines_of[line] if newest is None or version_key(version) >= newest]
+    current = current_version([version for line in hosted_lines for version in hosted[line]])
+    retired = {}
+    for line, members in lines_of.items():
+        for version in members:
+            if line not in hosted:
+                retired[version] = current
+            elif version not in hosted[line]:
+                retired[version] = hosted[line][0]
+    return retired
+
+
+def retire_versions(site, superseded, publications):
+    """Remove versions the site no longer hosts and redirect their URLs; their archives remain retained."""
     present = {path.name for area in ("docs", "playground") for path in (site / area).iterdir()
                if path.is_dir() and VERSION.fullmatch(path.name)}
-    retired = superseded_prereleases(present | set(superseded))
-    if not retired.issuperset(superseded):
+    prereleases = superseded_prereleases(present | set(superseded))
+    if not prereleases.issuperset(superseded):
         raise ValueError("Superseded website versions must be pre-releases of a published final release")
-    if retired & publications:
-        raise ValueError(f"Website publication is superseded by its final release: {sorted(retired & publications)}")
+    if prereleases & publications:
+        raise ValueError(f"Website publication is superseded by its final release: {sorted(prereleases & publications)}")
+    retired = retirements(present, superseded)
     rules = []
-    for version in sorted(retired, key=version_key):
-        final = version.partition("-")[0]
+    for version, target in sorted(retired.items(), key=lambda item: version_key(item[0])):
         for area in ("docs", "playground"):
             if (site / area / version).exists():
                 shutil.rmtree(site / area / version)
-            if (site / area / final).is_dir():
-                rules.append(f"/{area}/{version}/* /{area}/{final}/:splat 301")
+            if (site / area / target).is_dir():
+                rules.append(f"/{area}/{version}/* /{area}/{target}/:splat 301")
     if rules:
         path = site / "_redirects"
         lines = path.read_text().splitlines() if path.exists() else []
@@ -218,7 +257,7 @@ def assemble(baseline, publications, destination, superseded=()):
                 raise ValueError("Website publication versions must be valid and unique")
             versions.add(version)
             apply_payload(output, content, version, landing=version == "dev")
-        retired = retire_prereleases(output, superseded, versions)
+        retired = retire_versions(output, superseded, versions)
         catalogs(output)
         after = inventory(output)
         for name, expected in before.items():
@@ -228,7 +267,7 @@ def assemble(baseline, publications, destination, superseded=()):
                     raise ValueError(f"Website assembly changed an archived release: {name}")
         output.rename(destination)
     return {"files": len(after), "bytes": sum(item["size"] for item in after.values()),
-            "publications": sorted(versions), "superseded": sorted(retired, key=version_key)}
+            "publications": sorted(versions), "retired": retired}
 
 
 def main():
