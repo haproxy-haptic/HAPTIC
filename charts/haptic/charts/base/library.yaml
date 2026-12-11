@@ -1005,11 +1005,12 @@ templateSnippets:
           HAProxy, 256+N SPOP status N from the agent. rate_limit_error is the
           shared rate limit's alone; the client-connection limit and the WAF
           client penalty log their own (client_connections_error,
-          waf_client_penalty_error) with their other fields. #}
+          waf_client_penalty_error) with their other fields. They are typed
+          because HAProxy keeps the code in a boolean sample (#867). #}
       %(rate_limit_degraded)[var(txn.rate_limit_degraded)]
-      %(rate_limit_error)[var(txn.rate_limit_error)]
+      %(rate_limit_error:sint)[var(txn.rate_limit_error)]
       %(waf_degraded)[var(txn.waf_degraded)]
-      %(waf_error)[var(txn.waf_error)]
+      %(waf_error:sint)[var(txn.waf_error)]
       %(denied_by)[var(txn.denied_by)]
 
   # ============================================================================

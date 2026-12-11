@@ -186,6 +186,6 @@ templateSnippets:
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any) %}
       {%- if state["mode"] != "off" %}
       %(client_connections)[var(txn.client_connections)]
-      %(client_connections_error)[var(txn.client_connections_error)]
+      %(client_connections_error:sint)[var(txn.client_connections_error)]
       {%- end %}
       {%- end %}

@@ -1038,7 +1038,7 @@ validationTests:
         description: >-
           The penalty read keeps its own error code: written into the shared
           rate limit's rate_limit_error it would overwrite that control's cause.
-      - {type: contains, target: haproxy.cfg, pattern: '%\(waf_client_penalty_error\)\[var\(txn\.waf_client_penalty_error\)\]'}
+      - {type: contains, target: haproxy.cfg, pattern: '%\(waf_client_penalty_error:sint\)\[var\(txn\.waf_client_penalty_error\)\]'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.rate_limit_error\) var\(txn\.hubwpr\.error\)'}
 
   test-waf-client-penalty-detect:

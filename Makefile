@@ -861,6 +861,10 @@ test-vector-backpressure: build ## Verify access logs and metrics survive an OTL
 test-vector-log-burst: build ## Verify real HAProxy delivers a log burst to the rendered Vector config and counts overflow
 	python3 scripts/tests/vector_log_burst.py
 
+.PHONY: test-access-log-spoe-errors
+test-access-log-spoe-errors: build ## Verify real HAProxy logs the rendered access log's SPOE error fields as error codes
+	python3 scripts/tests/access_log_spoe_errors.py
+
 test-install-without-gateway-api: $(if $(SKIP_DOCKER_BUILD),,docker-build-test) ## Assert a default install converges on a cluster with no Gateway API CRDs
 	@# Every other suite installs Gateway API first. This one must not, which is
 	@# why it owns its own cluster rather than joining the e2e one.

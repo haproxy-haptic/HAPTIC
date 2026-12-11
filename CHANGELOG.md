@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `HAProxyCfg.status.deployedToPods[].workerOpsPlanID` records the plan a pod serves after runtime operations, also across a failed sync. It was never written, so after a runtime-only apply the entry showed only a running plan that trails the applied one and never counted as a worker receipt for retained recovery ([#866](https://github.com/haproxy-haptic/HAPTIC/issues/866)).
 
+### Helm chart
+
+#### Fixed
+
+- The access log's `waf_error`, `rate_limit_error`, `client_connections_error` and `waf_client_penalty_error` carry HAProxy's SPOE error code as a number. Since 0.14.0 they logged `true`, because HAProxy keeps the code in a boolean sample ([#867](https://github.com/haproxy-haptic/HAPTIC/issues/867)).
+
 ## [0.14.0] - 2026-12-11
 
 ### Security
