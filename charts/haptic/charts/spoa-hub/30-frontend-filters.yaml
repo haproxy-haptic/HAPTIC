@@ -144,7 +144,7 @@ templateSnippets:
       %(waf_rule_ids)[var(txn.hub.waf.rule_ids)]
       {%- if WafClientPenaltyMode(extraContext) != "off" %}
       %(waf_client_penalty)[var(txn.waf_client_penalty)]
-      %(waf_client_penalty_error)[var(txn.waf_client_penalty_error)]
+      %(waf_client_penalty_error:sint)[var(txn.waf_client_penalty_error)]
       {%- end %}
       {%- end %}
 

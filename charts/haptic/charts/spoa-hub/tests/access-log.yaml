@@ -133,15 +133,17 @@ validationTests:
           last agent's error.
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(waf_error\)\[var\(txn\.waf_error\)\]'
+        pattern: '%\(waf_error:sint\)\[var\(txn\.waf_error\)\]'
         description: >-
           Why the WAF was not consulted (waf_degraded): a timeout (1), an
           aborted frame (5) or an agent error (256 + SPOP status). Without it a
           fail-closed 503 waf_unavailable carries no cause, and the hub never
           saw the request.
+          Typed, because HAProxy keeps the code in a boolean sample that an
+          untyped item logs as true (#867).
       - type: contains
         target: haproxy.cfg
-        pattern: '%\(rate_limit_error\)\[var\(txn\.rate_limit_error\)\]'
+        pattern: '%\(rate_limit_error:sint\)\[var\(txn\.rate_limit_error\)\]'
       - type: match_order
         target: haproxy.cfg
         patterns:

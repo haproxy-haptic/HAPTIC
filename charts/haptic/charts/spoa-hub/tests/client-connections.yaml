@@ -63,7 +63,7 @@ validationTests:
       - {type: contains, target: haproxy.cfg, pattern: 'set-var\(sess\.cc_verdict\) str\(detect\) if \{ var\(txn\.hubcc\.rate_limit\.allowed\) -m found \} !\{ var\(txn\.hubcc\.rate_limit\.allowed\) -m bool \}'}
       - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-client-connections\](?s:.*?)option set-on-error +error\n'}
       - {type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.client_connections_error\) var\(txn\.hubcc\.error\) if \{ var\(txn\.cc_key\) -m found \} \{ var\(txn\.hubcc\.error\) -m found \}'}
-      - {type: contains, target: haproxy.cfg, pattern: '%\(client_connections_error\)\[var\(txn\.client_connections_error\)\]'}
+      - {type: contains, target: haproxy.cfg, pattern: '%\(client_connections_error:sint\)\[var\(txn\.client_connections_error\)\]'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'set-var\(txn\.rate_limit_error\) var\(txn\.hubcc\.error\)'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'haptic_client_conn_deny|cc_verdict\) -m str deny'}
 
