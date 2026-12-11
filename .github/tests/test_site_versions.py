@@ -12,8 +12,8 @@ from unittest.mock import Mock, patch
 from scripts.ci import github_site_publication as publication
 from scripts.ci.github_pages import inventory
 from scripts.ci.github_site_archive import archive, restore
-from scripts.ci.github_site_versions import (assemble, catalogs, extract, payload, superseded_prereleases,
-                                             version_key)
+from scripts.ci.github_site_versions import (PUBLISHED_LINES, assemble, catalogs, extract, payload, retirements,
+                                             superseded_prereleases, version_key)
 
 
 ROOT = Path(__file__).parents[2]
@@ -167,7 +167,7 @@ class SiteVersionsTests(unittest.TestCase):
         self.write(self.baseline / "_redirects", "/controller/ /docs/ 301")
         output = self.root / "output"
         result = assemble(self.baseline, [self.build_payload("1.1.0")], output, ["1.1.0-beta.1"])
-        self.assertEqual(result["superseded"], ["1.1.0-beta.1", "1.1.0-rc.1"])
+        self.assertEqual(result["retired"], {"1.1.0-beta.1": "1.1.0", "1.1.0-rc.1": "1.1.0"})
         for area in ("docs", "playground"):
             self.assertFalse((output / area / "1.1.0-rc.1").exists())
             self.assertEqual((output / area / "1.2.0-rc.1/index.html").read_text(), "next prerelease")
@@ -183,6 +183,36 @@ class SiteVersionsTests(unittest.TestCase):
             with self.subTest(superseded=superseded), self.assertRaisesRegex(ValueError, "published final release"):
                 assemble(self.baseline, [], self.root / "rejected", superseded)
         self.assertFalse((self.root / "rejected").exists())
+
+    def test_site_hosts_the_newest_patch_of_a_bounded_number_of_release_lines(self):
+        versions = ["0.1.0", "0.2.0", "0.2.1", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.6.1-rc.1", "0.6.2",
+                    "0.7.0", "0.7.1", "0.8.0-rc.1"]
+        self.assertEqual(retirements(versions, ["0.7.1-rc.1"], lines=5), {
+            "0.1.0": "0.7.1", "0.2.0": "0.7.1", "0.2.1": "0.7.1", "0.6.0": "0.6.2", "0.6.1-rc.1": "0.6.2",
+            "0.7.0": "0.7.1", "0.7.1-rc.1": "0.7.1"})
+        self.assertEqual(retirements(["1.0.0-rc.1", "1.0.0-rc.2"], (), lines=1), {})
+        self.assertEqual(retirements(["1.0.0", "1.1.0", "1.2.0-rc.1"], (), lines=1), {"1.0.0": "1.1.0"})
+
+    def test_release_lines_beyond_the_hosting_window_redirect_without_changing_hosted_releases(self):
+        archived = [f"1.{minor}.0" for minor in range(1, PUBLISHED_LINES + 2)] + ["1.2.1"]
+        for version in archived:
+            for area in ("docs", "playground"):
+                self.write(self.baseline / area / version / "index.html", version)
+        output = self.root / "output"
+        latest = f"1.{PUBLISHED_LINES + 2}.0"
+        result = assemble(self.baseline, [self.build_payload(latest)], output)
+        hosted = [f"1.{minor}.0" for minor in range(PUBLISHED_LINES + 2, 2, -1)]
+        self.assertEqual(result["retired"], {"1.0.0": latest, "1.1.0": latest, "1.2.0": latest, "1.2.1": latest})
+        for area in ("docs", "playground"):
+            present = sorted((path.name for path in (output / area).iterdir()
+                              if path.is_dir() and path.name[0].isdigit()), key=version_key, reverse=True)
+            self.assertEqual(present, hosted)
+        self.assertEqual([entry["version"] for entry in json.loads((output / "docs/versions.json").read_text())],
+                         [*hosted, "dev"])
+        self.assertEqual((output / "_redirects").read_text().splitlines(), [
+            f"/{area}/{version}/* /{area}/{latest}/:splat 301"
+            for version in ("1.0.0", "1.1.0", "1.2.0", "1.2.1") for area in ("docs", "playground")])
+        self.assertEqual((output / "docs/1.3.0/index.html").read_text(), "1.3.0")
 
     def decompress(self, command, *, stdout, check):
         stdout.write(Path(command[3]).with_suffix("").read_bytes())
@@ -243,7 +273,7 @@ class SiteVersionsTests(unittest.TestCase):
                 listed = [entry["version"] for entry in (versions if area == "docs" else versions["versions"])]
                 self.assertEqual(listed, ["2.1.0-rc.1", "2.0.0", "1.0.0", "dev"])
             receipt = json.loads((site / "shared/pages-transport.json").read_text())
-            self.assertEqual(receipt["prerelease_redirects"], redirects)
+            self.assertEqual(receipt["version_redirects"], redirects)
             self.assertFalse(any(name.startswith(tuple(redirects)) and not name.endswith(".html")
                                  for name in receipt["published_files"]))
             self.assertFalse((site / "docs/2.0.0-rc.1").exists())

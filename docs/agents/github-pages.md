@@ -102,3 +102,15 @@ The first complete export has eight engines. Packaging reduces its 1.32 GB site
 to about 478 MB, including the legacy documentation routes and decoder. Browser
 verification loads and renders every version and checks missing, truncated,
 corrupted, and mismatched engines.
+
+## Hosted versions
+
+Each release line adds about 55 MB of documentation and playground, so the site
+cannot host every release within the 1 GB limit. It hosts the newest stable patch
+of the six newest stable release lines (`major.minor`), pre-releases newer than
+that patch, and newer lines that only have pre-releases, plus `dev` and `latest`.
+Older patches redirect to their line's hosted patch; older lines redirect to the
+current release. Redirects keep deep links when the page still exists. Every
+release stays in the `website-content` archives (the earliest ones in the
+migration baseline), and a later build can host it again. Change
+`PUBLISHED_LINES` in `scripts/ci/github_site_versions.py` to adjust the window.
