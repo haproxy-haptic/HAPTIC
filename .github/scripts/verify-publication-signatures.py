@@ -24,7 +24,7 @@ def main():
         repository = index["reference"].rsplit(":", 1)[0]
         reference = repository + "@" + index["digest"]
         name = repository.rsplit("/", 1)[1]
-        run("cosign", "sign", "--yes", *registry, reference)
+        run("bash", "scripts/retry.sh", "cosign", "sign", "--yes", *registry, reference)
         signature = run("cosign", "verify", *registry, *verification, reference)
         (output / f"{name}-signature.json").write_text(signature)
         signatures = json.loads(signature)
@@ -35,7 +35,8 @@ def main():
         image = next(item for item in evidence["images"]
                      if item["published"].startswith(repository + ":") and item["platform"] == "linux/amd64")
         run("syft", "scan", "docker:" + image["source"], "-o", "spdx-json=" + str(sbom_path))
-        run("cosign", "attest", "--yes", *registry, "--type", "spdxjson", "--predicate", str(sbom_path), reference)
+        run("bash", "scripts/retry.sh", "cosign", "attest", "--yes", *registry,
+            "--type", "spdxjson", "--predicate", str(sbom_path), reference)
         attestation = run("cosign", "verify-attestation", *registry, *verification, "--type", "spdxjson", reference)
         (output / f"{name}-attestation.json").write_text(attestation)
         expected = json.loads(sbom_path.read_text())
@@ -47,10 +48,10 @@ def main():
             raise ValueError(f"{reference}: verified SBOM differs from the generated predicate")
         results.append({"reference": reference, "sbom_platform": "linux/amd64"})
     chart = evidence["chart"]["reference"]
-    run("cosign", "sign", "--yes", *registry, chart)
+    run("bash", "scripts/retry.sh", "cosign", "sign", "--yes", *registry, chart)
     (output / "chart-signature.json").write_text(run("cosign", "verify", *registry, *verification, chart))
     bundle = output / "checksums.sigstore.json"
-    run("cosign", "sign-blob", "--yes", "--bundle", str(bundle), "dist/checksums.txt")
+    run("bash", "scripts/retry.sh", "cosign", "sign-blob", "--yes", "--bundle", str(bundle), "dist/checksums.txt")
     run("cosign", "verify-blob", *verification, "--bundle", str(bundle), "dist/checksums.txt")
     rejected = subprocess.run(["cosign", "verify", *registry, "--certificate-identity", identity + "-wrong",
                                "--certificate-oidc-issuer", "https://token.actions.githubusercontent.com", chart],

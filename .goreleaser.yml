@@ -53,12 +53,16 @@ checksum:
   name_template: checksums.txt
   algorithm: sha256
 
-# Cosign keyless signing for supply chain security (cosign v3 bundle format)
+# Cosign keyless signing for supply chain security (cosign v3 bundle format).
+# Signing goes through scripts/retry.sh: Rekor and Fulcio answer HTTP 500 during
+# incidents, and a retry signs afresh instead of failing the whole release.
 signs:
-  - cmd: cosign
+  - cmd: bash
     signature: "${artifact}.sigstore.json"
     artifacts: checksum
     args:
+      - scripts/retry.sh
+      - cosign
       - sign-blob
       - --bundle=${signature}
       - ${artifact}
@@ -177,9 +181,11 @@ dockers_v2:
 
 # Cosign keyless signing for Docker images
 docker_signs:
-  - cmd: cosign
+  - cmd: bash
     artifacts: all
     args:
+      - scripts/retry.sh
+      - cosign
       - sign
       - --yes
       - "${artifact}"
