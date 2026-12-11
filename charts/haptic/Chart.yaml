@@ -5,8 +5,8 @@ type: application
 # The oldest Kubernetes release still maintained upstream. Never below 1.33: the
 # HAProxy pod's helpers are native sidecars, which outlive HAProxy while it drains.
 kubeVersion: ">=1.35.0-0"
-version: 0.13.1
-appVersion: "0.13.1"
+version: 0.14.0
+appVersion: "0.14.0"
 # Template libraries are packaged as conditional subcharts so a release only
 # carries the source of the libraries it enables — disabled subcharts are
 # pruned from the Helm release Secret, keeping it under the 1 MiB limit. The
@@ -90,7 +90,7 @@ annotations:
   # Document all component images (Artifact Hub standard)
   artifacthub.io/images: |
     - name: controller
-      image: ghcr.io/haproxy-haptic/haptic:0.13.1-haproxy3.4
+      image: ghcr.io/haproxy-haptic/haptic:0.14.0-haproxy3.4
       platforms:
         - linux/amd64
         - linux/arm64
@@ -101,12 +101,12 @@ annotations:
         - linux/amd64
         - linux/arm64
     - name: spoa-hub
-      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.13.1
+      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.14.0
       platforms:
         - linux/amd64
         - linux/arm64
     - name: varnish
-      image: ghcr.io/haproxy-haptic/haptic/varnish:0.13.1
+      image: ghcr.io/haproxy-haptic/haptic/varnish:0.14.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -116,14 +116,18 @@ annotations:
 
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
+    - kind: security
+      description: golang.org/x/net 0.64.0 fixes GO-2026-7051, excessive CPU consumption in IDNA processing
+    - kind: added
+      description: The access log records HAProxy's SPOE error code when the WAF or a rate limit got no verdict from the SPOA hub
     - kind: fixed
-      description: Upgrades no longer stall when the new validators sidecar cannot read the previous release's configuration
-  artifacthub.io/containsSecurityUpdates: "false"
+      description: A new HAProxy pod turns Ready only once its SPOA hub runs a configuration from the controller, so upgrades no longer answer 503 from fail-closed WAF routes
+  artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
   artifacthub.io/links: |
     - name: Documentation
-      url: https://haproxy-haptic.org/docs/0.13.1/
+      url: https://haproxy-haptic.org/docs/0.14.0/
     - name: Issue Tracker
       url: https://github.com/haproxy-haptic/HAPTIC/issues
 
