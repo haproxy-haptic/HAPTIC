@@ -54,14 +54,15 @@ const maxPodStatusReasons = 8
 // buildPodStatus constructs a PodDeploymentStatus from a DeploymentStatusUpdate.
 func buildPodStatus(update *DeploymentStatusUpdate) haproxyv1alpha1.PodDeploymentStatus {
 	podStatus := haproxyv1alpha1.PodDeploymentStatus{
-		PodName:       update.PodName,
-		PodUID:        update.PodUID,
-		PodRuntimeID:  update.PodRuntimeID,
-		Checksum:      update.Checksum,
-		AppliedPlanID: update.AppliedPlanID,
-		RunningPlanID: update.RunningPlanID,
-		Mode:          update.Mode,
-		Reasons:       update.Reasons,
+		PodName:         update.PodName,
+		PodUID:          update.PodUID,
+		PodRuntimeID:    update.PodRuntimeID,
+		Checksum:        update.Checksum,
+		AppliedPlanID:   update.AppliedPlanID,
+		RunningPlanID:   update.RunningPlanID,
+		WorkerOpsPlanID: update.WorkerOpsPlanID,
+		Mode:            update.Mode,
+		Reasons:         update.Reasons,
 	}
 	if len(podStatus.Reasons) > maxPodStatusReasons {
 		podStatus.Reasons = podStatus.Reasons[:maxPodStatusReasons]

@@ -127,6 +127,7 @@ func (p *Publisher) UpdateDeploymentStatus(ctx context.Context, update *Deployme
 			podStatus.Checksum = existing.Checksum
 			podStatus.AppliedPlanID = existing.AppliedPlanID
 			podStatus.RunningPlanID = existing.RunningPlanID
+			podStatus.WorkerOpsPlanID = existing.WorkerOpsPlanID
 			podStatus.Mode = existing.Mode
 			podStatus.Reasons = existing.Reasons
 		}
@@ -580,6 +581,9 @@ func buildPodStatusSSAPayload(kind, name, namespace string, podStatus *haproxyv1
 	}
 	if podStatus.RunningPlanID != "" {
 		entry["runningPlanID"] = podStatus.RunningPlanID
+	}
+	if podStatus.WorkerOpsPlanID != "" {
+		entry["workerOpsPlanID"] = podStatus.WorkerOpsPlanID
 	}
 	if podStatus.Mode != "" {
 		entry["mode"] = podStatus.Mode

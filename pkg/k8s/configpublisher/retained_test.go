@@ -306,6 +306,46 @@ func TestRetainedRequiresRunningReceipt(t *testing.T) {
 	require.Error(t, publisher.PublishRetained(cancelled, &req))
 }
 
+// A runtime-only apply leaves the reloaded plan running and reaches the
+// render through worker operations. The pod's status entry is the receipt that
+// proves it, so it must keep the worker-ops plan through the status writer and
+// through a later failed sync, or no checkpoint of such a render can be
+// confirmed.
+func TestRetainedConfirmsRuntimeOnlyReceiptFromPodStatus(t *testing.T) {
+	ctx, _, crd, publisher := newTestPublisher(t)
+	req := retainedPublishRequest(t)
+	_, err := publisher.PublishConfig(ctx, &req)
+	require.NoError(t, err)
+	receipt := req.ConfirmedPod
+	update := &DeploymentStatusUpdate{
+		RuntimeConfigName: GenerateRuntimeConfigName(req.TemplateConfigName), RuntimeConfigNamespace: req.TemplateConfigNamespace,
+		PodName: receipt.PodName, PodUID: receipt.PodUID, PodRuntimeID: receipt.PodRuntimeID, Checksum: receipt.Checksum,
+		AppliedPlanID: receipt.AppliedPlanID, RunningPlanID: "plan-last-reloaded", WorkerOpsPlanID: receipt.AppliedPlanID,
+		Mode: "runtime",
+	}
+	require.NoError(t, publisher.UpdateDeploymentStatus(ctx, update))
+	failed := *update
+	failed.Checksum, failed.AppliedPlanID, failed.RunningPlanID, failed.WorkerOpsPlanID = "", "", "", ""
+	failed.Error = "connection refused"
+	require.NoError(t, publisher.UpdateDeploymentStatus(ctx, &failed))
+
+	current, err := crd.HaproxyTemplateICV1alpha1().HAProxyCfgs(req.TemplateConfigNamespace).
+		Get(ctx, update.RuntimeConfigName, metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Len(t, current.Status.DeployedToPods, 1)
+	entry := current.Status.DeployedToPods[0]
+	assert.Equal(t, receipt.AppliedPlanID, entry.WorkerOpsPlanID, "a failed sync keeps the worker-ops plan the pod still serves")
+	assert.Equal(t, "plan-last-reloaded", entry.RunningPlanID)
+
+	entry.LastError = ""
+	req.ConfirmedPod = &entry
+	require.NoError(t, publisher.PublishRetained(ctx, &req))
+	loaded, err := publisher.LoadRetained(ctx, req.TemplateConfigNamespace, req.TemplateConfigName, req.TemplateConfigUID)
+	require.NoError(t, err)
+	require.Len(t, loaded, 1)
+	assert.Equal(t, entry, loaded[0].ConfirmedPod)
+}
+
 func TestRetainedRoundTripPreservesEmptyArtifactFamilies(t *testing.T) {
 	for _, withList := range []bool{false, true} {
 		t.Run(fmt.Sprint(withList), func(t *testing.T) {

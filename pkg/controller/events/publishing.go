@@ -98,6 +98,10 @@ type SyncMetadata struct {
 	RunningPlanID    string
 	RunningPlanProof string
 
+	// WorkerOpsPlanID is the plan the pod's workers serve after the runtime
+	// operations it accepted. It reaches AppliedPlanID without a reload.
+	WorkerOpsPlanID string
+
 	// Mode is how the plan was applied: runtime, file_only, reload, scheduled,
 	// noop or rejected. Empty until the agent reports it.
 	Mode string

@@ -133,16 +133,18 @@ func TestBuildPodStatus(t *testing.T) {
 
 	t.Run("plan fields are carried through", func(t *testing.T) {
 		update := &DeploymentStatusUpdate{
-			PodName:       "pod-1",
-			AppliedPlanID: "plan-applied",
-			RunningPlanID: "plan-running",
-			Mode:          "runtime",
-			Reasons:       []string{"servers changed"},
+			PodName:         "pod-1",
+			AppliedPlanID:   "plan-applied",
+			RunningPlanID:   "plan-running",
+			WorkerOpsPlanID: "plan-applied",
+			Mode:            "runtime",
+			Reasons:         []string{"servers changed"},
 		}
 		result := buildPodStatus(update)
 
 		assert.Equal(t, "plan-applied", result.AppliedPlanID)
 		assert.Equal(t, "plan-running", result.RunningPlanID)
+		assert.Equal(t, "plan-applied", result.WorkerOpsPlanID)
 		assert.Equal(t, "runtime", result.Mode)
 		assert.Equal(t, []string{"servers changed"}, result.Reasons)
 	})

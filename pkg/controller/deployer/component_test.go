@@ -157,17 +157,18 @@ loop:
 	time.Sleep(50 * time.Millisecond)
 }
 
-// applyResultToMetadata is what one pod's status entry is built from: the two
+// applyResultToMetadata is what one pod's status entry is built from: the
 // plan ids, the mode the agent reported, and the reasons the diff recorded.
 func TestComponent_ApplyResultToMetadata(t *testing.T) {
 	outcome := &podOutcome{
 		result: &api.ApplyResult{
-			PlanID:        "plan-2",
-			OK:            true,
-			Mode:          api.ResultRuntime,
-			AppliedPlanID: "plan-2",
-			RunningPlanID: "plan-1",
-			Reload:        &api.ReloadInfo{Performed: false},
+			PlanID:          "plan-2",
+			OK:              true,
+			Mode:            api.ResultRuntime,
+			AppliedPlanID:   "plan-2",
+			RunningPlanID:   "plan-1",
+			WorkerOpsPlanID: "plan-2",
+			Reload:          &api.ReloadInfo{Performed: false},
 		},
 		decision: deployplan.Decision{Reasons: []string{"map host.map changed"}},
 		notes:    []string{"the previous apply was rejected, resending the complete state"},
@@ -184,6 +185,7 @@ func TestComponent_ApplyResultToMetadata(t *testing.T) {
 	assert.False(t, metadata.ReloadTriggered)
 	assert.Equal(t, "plan-2", metadata.AppliedPlanID)
 	assert.Equal(t, "plan-1", metadata.RunningPlanID)
+	assert.Equal(t, "plan-2", metadata.WorkerOpsPlanID, "a runtime-only apply reaches the render through worker ops")
 	assert.Equal(t, api.ResultRuntime, metadata.Mode)
 	assert.Equal(t, []string{
 		"the previous apply was rejected, resending the complete state",
