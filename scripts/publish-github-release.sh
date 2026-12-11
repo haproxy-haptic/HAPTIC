@@ -131,7 +131,7 @@ case "$phase" in
         helm push ".publication/haptic-${version}.tgz" "oci://${repository}/charts"
         digest="$(digest_of "${repository}/charts/haptic:${version}")"
         reference="${repository}/charts/haptic@${digest}"
-        cosign sign --yes "$reference"
+        bash scripts/retry.sh cosign sign --yes "$reference"
         cosign verify "${verification[@]}" "$reference" > .publication/chart-signature.json
         mkdir .publication/chart-retrieved
         helm pull "oci://${repository}/charts/haptic" --version "$version" --destination .publication/chart-retrieved
