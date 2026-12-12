@@ -245,6 +245,42 @@ templateSnippets:
         {%- end %}
       {%- end -%}
 
+  backend-directives-822-haptic-queue-priority:
+    template: |
+      {#
+        HAPTIC Queue Priority by Source
+
+        Documentation: https://docs.haproxy.org/3.4/configuration.html#4.2-http-request%20set-priority-class
+
+        Annotation:
+          - haproxy-haptic.org/queue-priority-source-ranges: "CIDR,CIDR,..." (optional)
+
+        While every server of the backend is at its maxconn (maxconn-server or
+        pod-maxconn), HAProxy queues requests. Requests from the listed client
+        addresses (src: the PROXY-protocol address when the listener accepts it)
+        leave the queue before all others; they still wait for a free slot and
+        still get 503 after timeout-queue.
+
+        Example:
+          haproxy-haptic.org/pod-maxconn: "32"
+          haproxy-haptic.org/queue-priority-source-ranges: "10.0.0.0/8,192.168.0.0/16"
+
+        Generated HAProxy config:
+          http-request set-priority-class int(-1) if { src 10.0.0.0/8 192.168.0.0/16 }
+      #}
+      {%- import "util-validate-cidr-list" for ValidateCidrList -%}
+      {%- if ingress != nil %}
+        {%- var key = ingress.Metadata.Namespace + "/" + ingress.Metadata.Name %}
+        {%- var ranges = ingress.Metadata.Annotations["haproxy-haptic.org/queue-priority-source-ranges"] %}
+        {%- if ranges != "" %}
+          {%- var srcs = ValidateCidrList(ranges, "haproxy-haptic.org/queue-priority-source-ranges", key) %}
+          {%- if srcs != "" %}
+      # haptic/queue-priority-source-ranges ({{ key }})
+      http-request set-priority-class int(-1) if { src {{ srcs }} }
+          {%- end %}
+        {%- end %}
+      {%- end -%}
+
   backend-directives-825-haptic-pod-maxconn:
     template: |
       {#

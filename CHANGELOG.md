@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Added
+
+- `haproxy-haptic.org/queue-priority-source-ranges` serves queued requests from the listed client CIDRs first while a backend's servers are at their `maxconn` ([#877](https://github.com/haproxy-haptic/HAPTIC/issues/877)).
+
 ## [0.14.1] - 2026-12-11
 
 ### Fixed

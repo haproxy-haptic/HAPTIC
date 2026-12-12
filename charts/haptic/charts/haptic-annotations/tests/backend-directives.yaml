@@ -242,6 +242,63 @@ validationTests:
       - {type: contains, target: haproxy.cfg, pattern: "fullconn 300"}
       - {type: not_contains, target: haproxy.cfg, pattern: "server SRV_[0-9]"}
 
+  test-haptic-queue-priority-source-ranges:
+    description: queue-priority-source-ranges serves queued requests from the listed sources first
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: queue-priority
+            annotations:
+              haproxy-haptic.org/maxconn-server: "10"
+              haproxy-haptic.org/queue-priority-source-ranges: "10.0.0.0/8, 192.0.2.7,2001:db8::/32"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: queue-priority.example.com
+                http: *httpRoot
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: no-queue-priority
+            annotations: {haproxy-haptic.org/maxconn-server: "10"}
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: no-queue-priority.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - type: contains
+        target: haproxy.cfg
+        pattern: "http-request set-priority-class int\\(-1\\) if \\{ src 10\\.0\\.0\\.0/8 192\\.0\\.2\\.7 2001:db8::/32 \\}"
+      - type: match_count
+        target: haproxy.cfg
+        pattern: "set-priority-class"
+        expected: "1"
+
+  test-haptic-queue-priority-source-ranges-injection-rejected:
+    description: A queue-priority-source-ranges token that is not a bare IP/CIDR aborts the render (config-injection guard)
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: queue-priority-inj
+            annotations:
+              haproxy-haptic.org/queue-priority-source-ranges: "10.0.0.0/8, 0.0.0.0/0 } || { always_true"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: queue-priority-inj.example.com
+                http: *httpRoot
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "Invalid CIDR/IP '0\\.0\\.0\\.0/0 \\} \\|\\| \\{ always_true' in annotation 'haproxy-haptic\\.org/queue-priority-source-ranges'"}
+
   test-haptic-pod-maxconn-on-server-lines:
     description: pod-maxconn divides the budget by the power-of-two ready HAProxy pod count and sets it on the server lines, not default-server
     fixtures:

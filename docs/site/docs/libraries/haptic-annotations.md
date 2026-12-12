@@ -64,6 +64,7 @@ Set backend timeouts, load balancing, connection limits, and health checks.
 | `haproxy-haptic.org/maxqueue-server` | Sets the per-server maximum queued connections via `maxqueue`. |
 | `haproxy-haptic.org/pod-maxconn` | Sets a cluster-wide connection budget, divided across the ready HAProxy pods and rounded up to a power of two, then applied as each server's `maxconn`. |
 | `haproxy-haptic.org/proxy-protocol` | Sends the PROXY protocol header to servers: `proxy`/`proxy-v1` emit `send-proxy`, and `proxy-v2`, `proxy-v2-ssl`, `proxy-v2-ssl-cn` emit the matching `send-proxy-v2` variant; any other value fails the render. |
+| `haproxy-haptic.org/queue-priority-source-ranges` | Serves queued requests from these comma-separated client CIDRs before all others while every server is at its `maxconn`. They still wait for a free slot and still time out after `timeout-queue`; an entry that isn't an IP address or CIDR fails the render. |
 | `haproxy-haptic.org/timeout-check` | Sets the check timeout via `timeout check`. |
 | `haproxy-haptic.org/timeout-connect` | Sets the connect timeout via `timeout connect`. |
 | `haproxy-haptic.org/timeout-http-request` | Sets the request timeout via `timeout http-request`. |
