@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -373,33 +374,40 @@ func dumpSetupFailure(phaseName string) {
 	}
 	fmt.Fprintf(os.Stderr, "e2e: setup phase %q failed — dumping diagnostics to %s\n", phaseName, dumpDir)
 	cluster := []string{kubeconfigFlag, kubeconfigPath}
+	kubectl := func(args ...string) []string {
+		return slices.Concat([]string{"kubectl"}, cluster, args)
+	}
 	get := func(namespaced bool, args ...string) []string {
 		scope := []string{"-A"}
 		if namespaced {
 			scope = []string{"-n", ControllerNamespace}
 		}
-		return slices.Concat(cluster, []string{"get"}, args, scope)
+		return kubectl(slices.Concat([]string{"get"}, args, scope)...)
 	}
 	logs := func(selector string, extra ...string) []string {
-		return slices.Concat(cluster, []string{"-n", ControllerNamespace, "logs", "-l", selector, "--all-containers", "--prefix", "--tail=50000"}, extra)
+		return kubectl(slices.Concat([]string{"-n", ControllerNamespace, "logs", "-l", selector, "--all-containers", "--prefix", "--tail=50000"}, extra)...)
 	}
-	if err := writeCommandOutput(dumpDir, "helm-releases.txt", "helm", slices.Concat(cluster, []string{"list", "-A", "-a"})...); err != nil {
-		fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
-	}
-	for file, args := range map[string][]string{
+	commands := map[string][]string{
+		"helm-releases.txt":            slices.Concat([]string{"helm"}, cluster, []string{"list", "-A", "-a"}),
 		"pods.txt":                     get(false, "pods", "-o", "wide"),
 		"events.txt":                   get(false, "events", "--sort-by=.lastTimestamp"),
-		"nodes.txt":                    slices.Concat(cluster, []string{"describe", "nodes"}),
+		"nodes.txt":                    kubectl("describe", "nodes"),
 		"controller-pods.yaml":         get(true, "pods", "-o", "yaml"),
 		"controller-logs.txt":          logs(LabelSelectorController),
 		"controller-logs-previous.txt": logs(LabelSelectorController, "--previous"),
 		"haproxy-logs.txt":             logs(LabelSelectorHAProxy),
 		"haproxy-logs-previous.txt":    logs(LabelSelectorHAProxy, "--previous"),
-	} {
-		if err := writeCommandOutput(dumpDir, file, "kubectl", args...); err != nil {
-			fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
-		}
 	}
+	// In parallel: against an unresponsive API server each command waits its full 30 s timeout.
+	var wg sync.WaitGroup
+	for file, argv := range commands {
+		wg.Go(func() {
+			if err := writeCommandOutput(dumpDir, file, argv[0], argv[1:]...); err != nil {
+				fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // runCommandCapture runs cmd with the given timeout and returns its combined
