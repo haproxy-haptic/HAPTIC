@@ -57,7 +57,7 @@ controller:
 
 ```bash
 helm upgrade haptic oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-  --version 0.14.1 --namespace haptic --values haptic-values.yaml
+  --version 0.15.0 --namespace haptic --values haptic-values.yaml
 ```
 
 If you deploy with GitOps, commit the values change and let your controller apply it.
@@ -109,7 +109,7 @@ controller:
 
 ```bash
 helm upgrade haptic oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-  --version 0.14.1 --namespace haptic --values haptic-values.yaml
+  --version 0.15.0 --namespace haptic --values haptic-values.yaml
 ```
 
 ### 4. Confirm enforcement

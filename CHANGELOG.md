@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-12
+
 ### Security
 
 - The controller is built with Go 1.27.5, which fixes GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in net/http, its HTTP/2 implementation, mime/multipart and encoding/json; govulncheck finds the mime/multipart one reachable through the admission webhook's HTTP server.
