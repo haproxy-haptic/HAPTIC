@@ -414,6 +414,9 @@ _migrationCoverage:
       haproxy-haptic.org/pod-maxconn:
         status: supported
         note: "Cluster budget divided by count of Ready HAProxy pods, quantized up to a power of two; result set on serverOpts.maxconn for BackendServersResult to emit as per-server maxconn."
+      haproxy-haptic.org/queue-priority-source-ranges:
+        status: supported
+        note: "Comma-separated CIDRs → backend `http-request set-priority-class int(-1) if { src … }`, so their queued requests are served first; routed through ValidateCidrList."
       haproxy-haptic.org/max-request-body-size:
         status: supported
         note: "Limits the request body size (accepts `k`, `m`, or `g` suffixes), returning `413` when exceeded; `0` means unlimited."
