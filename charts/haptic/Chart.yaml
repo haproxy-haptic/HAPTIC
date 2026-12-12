@@ -116,11 +116,11 @@ annotations:
 
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
-    - kind: fixed
-      description: HAProxyCfg pod status records the worker-ops plan, so a runtime-only apply counts as a worker receipt for retained recovery
-    - kind: fixed
-      description: The access log's SPOE error fields carry HAProxy's error code as a number instead of true
-  artifacthub.io/containsSecurityUpdates: "false"
+    - kind: security
+      description: Built with Go 1.27.5, fixing six Go standard-library vulnerabilities in net/http, mime/multipart and encoding/json
+    - kind: added
+      description: The queue-priority-source-ranges annotation serves queued requests from the listed client CIDRs first while a backend is at its maxconn
+  artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
   artifacthub.io/links: |
