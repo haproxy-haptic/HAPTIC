@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -344,9 +345,60 @@ func dumpRateLimitStoreReplication(t *testing.T, dumpDir string) {
 // dumpDir. Failures are logged via t.Logf but do not fail the test.
 func dumpCommand(t *testing.T, dumpDir, filename, cmd string, args ...string) {
 	t.Helper()
+	if err := writeCommandOutput(dumpDir, filename, cmd, args...); err != nil {
+		t.Logf("DumpLogsOnFailure: %v", err)
+	}
+}
+
+func writeCommandOutput(dumpDir, filename, cmd string, args ...string) error {
 	out := runCommandCapture(30*time.Second, cmd, args...)
-	if writeErr := os.WriteFile(filepath.Join(dumpDir, filename), out, 0o600); writeErr != nil {
-		t.Logf("DumpLogsOnFailure: write %s: %v", filename, writeErr)
+	if err := os.WriteFile(filepath.Join(dumpDir, filename), out, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", filename, err)
+	}
+	return nil
+}
+
+// dumpSetupFailure writes the cluster state under debug-logs/setup-<phase>/:
+// a failed setup phase runs no test, so DumpLogsOnFailure never fires (#847).
+func dumpSetupFailure(phaseName string) {
+	root, err := repoRoot()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
+		return
+	}
+	dumpDir := filepath.Join(root, "debug-logs", "setup-"+sanitizeForFilesystem(phaseName))
+	if err := os.MkdirAll(dumpDir, 0o700); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "e2e: setup phase %q failed — dumping diagnostics to %s\n", phaseName, dumpDir)
+	cluster := []string{kubeconfigFlag, kubeconfigPath}
+	get := func(namespaced bool, args ...string) []string {
+		scope := []string{"-A"}
+		if namespaced {
+			scope = []string{"-n", ControllerNamespace}
+		}
+		return slices.Concat(cluster, []string{"get"}, args, scope)
+	}
+	logs := func(selector string, extra ...string) []string {
+		return slices.Concat(cluster, []string{"-n", ControllerNamespace, "logs", "-l", selector, "--all-containers", "--prefix", "--tail=50000"}, extra)
+	}
+	if err := writeCommandOutput(dumpDir, "helm-releases.txt", "helm", slices.Concat(cluster, []string{"list", "-A", "-a"})...); err != nil {
+		fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
+	}
+	for file, args := range map[string][]string{
+		"pods.txt":                     get(false, "pods", "-o", "wide"),
+		"events.txt":                   get(false, "events", "--sort-by=.lastTimestamp"),
+		"nodes.txt":                    slices.Concat(cluster, []string{"describe", "nodes"}),
+		"controller-pods.yaml":         get(true, "pods", "-o", "yaml"),
+		"controller-logs.txt":          logs(LabelSelectorController),
+		"controller-logs-previous.txt": logs(LabelSelectorController, "--previous"),
+		"haproxy-logs.txt":             logs(LabelSelectorHAProxy),
+		"haproxy-logs-previous.txt":    logs(LabelSelectorHAProxy, "--previous"),
+	} {
+		if err := writeCommandOutput(dumpDir, file, "kubectl", args...); err != nil {
+			fmt.Fprintf(os.Stderr, "e2e: setup failure dump: %v\n", err)
+		}
 	}
 }
 
