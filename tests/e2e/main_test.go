@@ -282,7 +282,11 @@ var setupStart = time.Now()
 func phase(name string, fn env.Func) env.Func {
 	return func(ctx context.Context, cfg *envconf.Config) (context.Context, error) {
 		setupPhase.Store(&name)
-		return fn(ctx, cfg)
+		ctx, err := fn(ctx, cfg)
+		if err != nil {
+			dumpSetupFailure(name)
+		}
+		return ctx, err
 	}
 }
 
