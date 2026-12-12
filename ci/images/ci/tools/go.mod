@@ -1,6 +1,6 @@
 module github.com/haproxy-haptic/HAPTIC/ci-tools
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/boumenot/gocover-cobertura v1.5.0
