@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-17
+
 ### Security
 
 - Update the bundled SPOA hub and fingerprinting, mirror, SSO authentication, and WAF plugins. The updates include patched Rust HTTP/2, OpenSSL, and block-buffer dependencies and a Go 1.27.5 WAF build.
