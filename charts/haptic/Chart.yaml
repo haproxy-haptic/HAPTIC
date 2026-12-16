@@ -117,9 +117,7 @@ annotations:
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
     - kind: security
-      description: Built with Go 1.27.5, fixing six Go standard-library vulnerabilities in net/http, mime/multipart and encoding/json
-    - kind: added
-      description: The queue-priority-source-ranges annotation serves queued requests from the listed client CIDRs first while a backend is at its maxconn
+      description: Update the SPOA hub and bundled fingerprinting, mirror, SSO authentication, and WAF plugins
   artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
