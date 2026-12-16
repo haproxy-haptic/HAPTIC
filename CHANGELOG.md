@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Update the bundled SPOA hub and fingerprinting, mirror, SSO authentication, and WAF plugins. The updates include patched Rust HTTP/2, OpenSSL, and block-buffer dependencies and a Go 1.27.5 WAF build.
+- Update the bundled SPOA hub and fingerprinting, mirror, rate limiter, SSO authentication, and WAF plugins to use patched Rust dependencies and a Go 1.27.5 WAF build.
+- Update the controller’s Go HTTP dependencies, including golang.org/x/net 0.65.0.
 
 ## [0.15.0] - 2026-12-12
 
