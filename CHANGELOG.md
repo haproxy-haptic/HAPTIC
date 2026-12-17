@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-17
+
 ### Security
 
 - Controller images now use HAProxy 3.0.33, 3.2.29, 3.3.20, 3.4.10 or 3.5.1 for configuration validation.
