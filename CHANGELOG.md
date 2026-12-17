@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The chart selects the same patched HAProxy versions for traffic handling. The default moves from 3.4.9 to 3.4.10. The [upstream fixes](https://www.mail-archive.com/haproxy@formilux.org/msg47926.html) address request smuggling, rule bypass and client certificate verification bypass. If you set `haproxy.image.tag` or maintain your own `haproxyPatchVersions` map, update those values too.
 
+#### Fixed
+
+- TCPRoute now divides each backend’s weight across its ready endpoints. Scaling one Service no longer multiplies its share of TCP connections.
+
 ## [0.15.1] - 2026-12-17
 
 ### Security

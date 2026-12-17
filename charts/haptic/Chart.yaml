@@ -118,6 +118,8 @@ annotations:
   artifacthub.io/changes: |
     - kind: security
       description: Update HAProxy to 3.0.33, 3.2.29, 3.3.20, 3.4.10 (default), and 3.5.1 for security fixes
+    - kind: fixed
+      description: Share TCPRoute backend weights across ready endpoints
   artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
