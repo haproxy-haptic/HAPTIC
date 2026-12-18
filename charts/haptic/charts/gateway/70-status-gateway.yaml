@@ -303,6 +303,28 @@ templateSnippets:
         }
       %%}
 
+  # Gateway status and field ownership
+  #
+  # A per-Gateway LoadBalancer Service requests a static IP and selects the
+  # shared HAProxy pods. With spec.addresses set, report only requested
+  # addresses the load balancer has assigned. Otherwise report all discovered
+  # addresses. Unsupported types fail Accepted with UnsupportedAddress.
+  # Supported but unassigned addresses fail Programmed with AddressNotUsable.
+  #
+  # The rendered field manager updates Accepted, ResolvedRefs, the insecure
+  # frontend condition, addresses, attachedListenerSets and listener metadata
+  # and conflicts. This advances observedGeneration even when the HAProxy
+  # configuration is unchanged (GatewayObservedGenerationBump).
+  #
+  # Only deployment success or failure owns Programmed on the Gateway and
+  # its listeners. A rendered placeholder would repeatedly overwrite a
+  # verified result with Unknown as routes change. A listener with invalid
+  # references also prevents the Gateway from reporting Programmed=True
+  # (GatewayInvalidTLSConfiguration).
+  #
+  # Every phase may create the first listener entry. Include attachedRoutes
+  # and supportedKinds with identical values in all phases so each patch
+  # satisfies even the v1.1 and v1.4 schemas and shares SSA ownership safely.
   util-generate-gateway-status-patches:
     requires: [configmaps, gateways, namespaces, referencegrants, secrets, services]
     template: |
@@ -353,35 +375,6 @@ templateSnippets:
             var frontendMTLSResolution, _ = shared.Select("gateway-frontend-mtls", "resolutions", nsStr + "/" + nameStr)
 
 
-            // Static-addresses handling (per Gateway).
-            //
-            // SupportGatewayStaticAddresses lets users pin a Gateway to a
-            // specific IP via spec.addresses[]. Per the universal pattern
-            // every other Gateway API implementation follows (envoy-gateway,
-            // cilium, istio, NGF), we provision a per-Gateway LoadBalancer
-            // Service in the controller's own namespace with
-            // spec.loadBalancerIP set from the Gateway's spec.addresses[].value.
-            // MetalLB / cloud LB-IPAM does the actual binding; the shared
-            // HAProxy serves the traffic via the Service's selector.
-            //
-            // We never bind HAProxy itself to specific IPs — that would
-            // require per-Gateway HAProxy instances, a different product
-            // architecture. Instead we let MetalLB issue the user-requested
-            // IP to a per-Gateway Service that points to the same shared
-            // HAProxy pods.
-            //
-            // Gateway API status conditions per spec:
-            //   Accepted=False/UnsupportedAddress when spec.addresses
-            //     contains a type the implementation doesn't support
-            //     (anything other than IPAddress / Hostname / NamedAddress).
-            //   Programmed=False/AddressNotUsable when spec.addresses are
-            //     all of supported types but at least one isn't realized
-            //     by the LB (e.g. MetalLB hasn't allocated yet, or the
-            //     requested IP is outside any IPAddressPool).
-            //   status.addresses contains only those spec.addresses that
-            //     are supported AND realized by the LB. Empty when none
-            //     are realized; full LB-discovered set when spec.addresses
-            //     is unset (no per-Gateway pinning).
             var gwSpecAddrs = gateway.Spec.Addresses
             var gwAcceptedStatus = "True"
             var gwAcceptedReason = "Accepted"
@@ -754,33 +747,6 @@ templateSnippets:
               })
             }
 
-            // Emit BOTH a "rendered" and "deployed" variant carrying the
-            // same content. The "rendered" variant fires after every
-            // successful render — that's what the Gateway API spec
-            // expects: status reflects the latest spec the controller
-            // observed, even when the resulting HAProxy config is
-            // byte-identical to the previous render and deployment is
-            // skipped. Without it, a Gateway whose .spec mutates
-            // without producing a HAProxy config diff (e.g. listener
-            // hostname change that doesn't shift any path-map rows)
-            // would have stale observedGeneration in its conditions.
-            // The conformance test GatewayObservedGenerationBump pins
-            // exactly this behaviour.
-            //
-            // The applier's per-(resource, gvr) checksum cache
-            // dedupes redundant patches, so emitting the same content
-            // in two phases doesn't double the API traffic — it just
-            // closes the timing window between render and deploy.
-            //
-            // Gateway-level Programmed reflects listener health: per
-            // spec, a Gateway is Programmed=True only when every
-            // listener it owns can also be programmed. If any listener
-            // failed to resolve refs (bad cert, unsupported kind, …)
-            // the Gateway-level condition flips to False/Invalid with
-            // a message pointing at the listener-side reason.
-            // Conformance GatewayInvalidTLSConfiguration explicitly
-            // checks this top-level Programmed=False alongside the
-            // listener-level ResolvedRefs=False/InvalidCertificateRef.
             var gwProgrammedStatus = "True"
             var gwProgrammedReason = "Programmed"
             var gwProgrammedMessage = "Gateway programmed into the data plane"
@@ -956,50 +922,6 @@ templateSnippets:
             }
 
 
-            // Split the status payload by data-plane dependence so each
-            // pipeline phase owns a disjoint slice of the resource:
-            //
-            //   - rendered (haptic-rendered field manager):
-            //       Accepted, ResolvedRefs, InsecureFrontendValidationMode,
-            //       addresses, attachedListenerSets,
-            //       per-listener {name, supportedKinds, attachedRoutes,
-            //                     conditions: [Accepted, ResolvedRefs, Conflicted]}.
-            //     These are all determined from the index alone — the
-            //     controller knows them as soon as the render succeeds,
-            //     no HAProxy reload required. Applied eagerly.
-            //
-            //   - deployed (haptic-deployed field manager):
-            //       Programmed top-level + per-listener Programmed only.
-            //     Programmed=True genuinely means "HAProxy is serving
-            //     this listener" and must wait for reload verification.
-            //     Applied on DeploymentCompletedEvent.
-            //
-            //   - deployFailed (haptic-deployFailed field manager):
-            //       Programmed=False top-level + per-listener Programmed=False.
-            //     Mirrors the deployed shape so the same condition fields
-            //     are owned but with failure values.
-            //
-            // With phase-scoped SSA field managers, each variant's apply
-            // claims ownership of exactly the conditions it lists.
-            // Previously the chart shipped byte-identical rendered+deployed
-            // payloads (commit 83671a40), which flipped Programmed=True
-            // before HAProxy reload — racing the conformance suite's
-            // poll-then-dial loop. With Programmed=True isolated to the
-            // deployed variant, tests waiting for Programmed=True correctly
-            // block until reload is verified, while Accepted/ResolvedRefs
-            // (which don't depend on HAProxy state) are surfaced immediately.
-            //
-            // NOTE: the rendered variant must NOT emit Programmed at all. The
-            // Gateway CRD pre-seeds Programmed=Unknown at observedGeneration=0,
-            // which looks stale to the conformance obsGen helper until the
-            // deployed variant lands — but emitting Programmed=Unknown here to
-            // bump observedGeneration is worse: the rendered phase would then
-            // Force-own Programmed and every re-render (constant on the shared
-            // all-namespaces gateway as routes attach/detach) resets it to
-            // Unknown, flickering the deployed Programmed=True back down so it
-            // never stabilises under churn. The real remedy for the stale
-            // gen-0 window is deploy-pipeline throughput (land the deployed
-            // Programmed=True/gen sooner), not a rendered-phase placeholder.
             var renderedTopConditions = []any{gwAcceptedCond, gwResolvedRefsCond}
             if gwInsecureFrontendCond != nil {
               renderedTopConditions = append(renderedTopConditions, gwInsecureFrontendCond)
@@ -1049,19 +971,6 @@ templateSnippets:
               var lname = tostring(ldm["name"])
               deployedListenerEntries = append(deployedListenerEntries, map[string]any{
                 "name": ldm["name"],
-                // attachedRoutes is REQUIRED on every listener status entry
-                // (Gateway CRD ListenerStatus.required = [attachedRoutes,
-                // conditions, name] — and OLD schemas, Gateway API v1.1/v1.4,
-                // additionally list supportedKinds in required). If this
-                // deployed variant applies a listener entry before the
-                // rendered variant creates it (e.g. an all-invalid Gateway
-                // that fails/deploys before its first rendered status lands,
-                // or the rendered patch itself failing to apply), an entry
-                // missing a required field is rejected by the API server —
-                // and that apply then fails and retries forever, flooding
-                // the status applier. Emit the same values as the rendered
-                // variant so any apply order is valid; identical values make
-                // the SSA shared-field co-ownership benign.
                 "attachedRoutes": ldm["attachedRoutes"],
                 "supportedKinds": ldm["supportedKinds"],
                 "conditions": []any{
@@ -1167,6 +1076,20 @@ templateSnippets:
       {{- render "gateway-listenerset-schema-100" default "" -}}
       {{- render "gateway-status-100" -}}
 
+  # ListenerSet status
+  #
+  # After checking parent permission, reject the set with ListenersNotValid
+  # if every listener conflicts or has unresolved references. Conflict data
+  # comes from the cache. Resolve references even on a cache miss so a missing
+  # ReferenceGrant still produces the correct top-level reason.
+  #
+  # The ListenerSet CRD defaults Accepted and Programmed to Unknown with
+  # generation zero. ListenerSetListenersMustHaveConditions rejects stale
+  # generations immediately. The top-level Programmed value depends only on
+  # the spec and parent Gateway, so the rendered patch can already include
+  # the same result as a successful deployment. The deployed manager takes
+  # ownership on apply. As for Gateway, every phase must supply required
+  # listener fields even if its patch arrives first.
   status-patches-220-listenerset:
     requires: [configmaps, gateways, listenersets, namespaces, referencegrants, secrets]
     incremental:
@@ -1328,22 +1251,6 @@ templateSnippets:
             lsProgrammedReason = rejectReason
             lsProgrammedMsg = rejectMsg
           } else {
-            // Permitted by parent Gateway. Drill into per-listener
-            // conflict state AND per-listener cert-ref / kind-ref
-            // resolution to pick the top-level reason: if every
-            // declared listener is conflicted OR has unresolvable
-            // refs, the LS itself is rejected with ListenersNotValid
-            // (per ListenerSetHostnameConflict /
-            // ListenerSetProtocolConflict / ListenerSetReferenceGrant
-            // conformance tests).
-            //
-            // The conflict state lives on the cache entry; the inline-
-            // fallback path (cache miss) doesn't have it, so we
-            // optimistically assume no conflicts. The per-listener
-            // ref-resolution check is computed inline here (mirrors
-            // the per-listener loop below) so even a cache miss
-            // surfaces the right top-level reason for tests like
-            // ListenerSetReferenceGrant where every cert ref fails.
             var anyValid = false
             var allConflicts = []any{}
             if hasEntry {
@@ -1718,17 +1625,6 @@ templateSnippets:
             })
             deployedListeners = append(deployedListeners, map[string]any{
               "name": listenerName,
-              // attachedRoutes is REQUIRED on every ListenerSet listener status
-              // entry (same as Gateway ListenerStatus). If this deployed /
-              // deployFailed variant applies a listener entry before the
-              // rendered variant creates it, an entry without attachedRoutes is
-              // rejected by the API server and the apply retries forever,
-              // flooding the status applier. Emit the same count the rendered
-              // variant does so any apply order is valid. supportedKinds rides
-              // along for the same phase-order self-sufficiency (mirroring the
-              // Gateway deployed/deployFailed variants, whose entries old
-              // Gateway schemas reject without it); identical values make the
-              // SSA shared-field co-ownership benign.
               "attachedRoutes": attachedRoutes,
               "supportedKinds": supportedKinds,
               "conditions": []any{
@@ -1739,25 +1635,6 @@ templateSnippets:
             })
           }
 
-          // The ListenerSet CRD ships a status default that pre-populates
-          // .status.conditions with Accepted=Unknown AND Programmed=Unknown,
-          // both with observedGeneration unset (so they serialise as 0).
-          // If the rendered variant only emits Accepted, the API-server-
-          // defaulted Programmed entry sticks around with
-          // observedGeneration=0 until the deployed variant lands after
-          // the data-plane reload. The Gateway-API conformance helper
-          // `ListenerSetListenersMustHaveConditions` fast-fails the first
-          // time it observes any top-level condition whose
-          // observedGeneration trails the LS's metadata.generation — so a
-          // poll between rendered and deployed applies sees Programmed
-          // (observedGen=0) and bails the whole suite. Emitting
-          // lsProgrammedCond in the rendered variant too bumps Programmed's
-          // observedGeneration immediately, closing the race. The chart's
-          // lsProgrammed is computed from the LS spec + parent Gateway
-          // state alone (no data-plane state), so rendered and deployed
-          // emit byte-identical Programmed conditions on the success path —
-          // the deployed apply still owns Programmed via SSA Force=true,
-          // and the checksum cache skips redundant re-applies, so no flicker.
           var lsRenderedCond = []any{lsAcceptedCond, lsProgrammedCond}
           statusPatch(ls, map[string]interface{}{
               "rendered": map[string]interface{}{
