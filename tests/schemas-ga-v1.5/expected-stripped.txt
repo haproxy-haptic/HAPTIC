@@ -19,9 +19,11 @@ test-backendtlspolicy-tcproute-unsupported-identity-rejects
 test-backendtlspolicy-tcproute-weighted-tls-isolation
 test-tcproute-basic-l4-forward
 test-tcproute-cross-namespace-backend-without-referencegrant-not-routed
+test-tcproute-fractional-server-weights
 test-tcproute-multi-listener-single-backend
 test-tcproute-oldest-route-wins-port
 test-tcproute-orphan-sibling-does-not-drop-others
 test-tcproute-status-parent-ports
 test-tcproute-unattached-no-frontend
+test-tcproute-weighted-replicas
 test-tcproute-weighted-routing

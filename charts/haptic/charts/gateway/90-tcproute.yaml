@@ -27,8 +27,8 @@
 #
 # Single- and weighted multi-backendRef routing are implemented: one
 # routable backendRef forwards the whole port; several become a `balance
-# roundrobin` mode-tcp backend, each Service in a disjoint slot range
-# (SRV<i>_) carrying its weight (weight 0 → no traffic). When several
+# roundrobin` mode-tcp backend. Ready servers share their Service weight
+# (weight 0 → no traffic). When several
 # TCPRoutes claim the same port, the oldest (creationTimestamp) wins.
 _fx:
   endpointsEndpointsliceTcp: &endpointsEndpointsliceTcp
@@ -133,6 +133,8 @@ templateSnippets:
               var servers = []any{}
               var body = []any{}
               var files = []any{}
+              var maxWeight, maxCount = 0, 1
+              var scaleWeights = false
               if len(refs) > 1 { balance = "roundrobin" }
               for _, r := range refs {
                 var rm = r.(map[string]any)
@@ -165,14 +167,51 @@ templateSnippets:
                 var opts = map[string]any{}
                 if len(refs) > 1 {
                   opts["namePrefix"] = serviceName + "-"
-                  opts["weight"] = toint(rm["weight"])
                 }
                 var serverResult = BackendServersResult(serviceName, 0, servicePort,
                   opts, nil, backendName, backendNamespace)
-                for _, server := range serverResult["servers"].([]any) {
+                var group = serverResult["servers"].([]any)
+                var ready = 0
+                for _, server := range group {
                   var record = server.(map[string]any)
                   if len(flags) > 0 { record["extra"] = append(toSlice(record["extra"]), FlagsToKeywordArgs(flags)...) }
+                  if record["disabled"] != true { ready++ }
                   servers = append(servers, record)
+                }
+                if len(refs) > 1 {
+                  rm["servers"] = group
+                  rm["ready"] = ready
+                  var weight = toint(rm["weight"])
+                  if ready > 0 {
+                    if weight % ready != 0 || weight / ready > 256 { scaleWeights = true }
+                    if weight * maxCount > maxWeight * ready {
+                      maxWeight, maxCount = weight, ready
+                    }
+                  }
+                }
+              }
+
+              // Gateway weights apply to Services. Keep exact integer shares
+              // when possible. For fractional or oversized shares, scale all
+              // Services together so the largest server weight is HAProxy's 256.
+              if len(refs) > 1 {
+                for _, r := range refs {
+                  var rm = r.(map[string]any)
+                  var ready = toint(rm["ready"])
+                  var weight = toint(rm["weight"])
+                  var share = 0
+                  if ready > 0 && weight > 0 {
+                    share = weight / ready
+                    if scaleWeights {
+                      var divisor = ready * maxWeight
+                      share = (weight * maxCount * 256 + divisor / 2) / divisor
+                      if share == 0 { share = 1 }
+                    }
+                  }
+                  for _, server := range toSlice(rm["servers"]) {
+                    var record = server.(map[string]any)
+                    record["weight"] = share
+                  }
                 }
               }
 
@@ -503,12 +542,12 @@ validationTests:
       conformance test.
     extraContext: {controllerName: "haproxy-haptic.org/controller"}
     fixtures:
-      gateways:
+      gateways: &weightedTCPGateways
         - apiVersion: gateway.networking.k8s.io/v1
           kind: Gateway
           metadata: {name: gw-tcp, namespace: default}
           spec: *specTcp9100
-      tcproutes:
+      tcproutes: &weightedTCPRoutes
         - apiVersion: gateway.networking.k8s.io/v1
           kind: TCPRoute
           metadata: {name: tcp-weighted, namespace: default}
@@ -520,7 +559,7 @@ validationTests:
                   - {name: tcp-v1, port: 9100, weight: 70}
                   - {name: tcp-v2, port: 9100, weight: 30}
                   - {name: tcp-v3, port: 9100, weight: 0}
-      services:
+      services: &weightedTCPServices
         - apiVersion: v1
           kind: Service
           metadata: { name: tcp-v1, namespace: default }
@@ -537,7 +576,8 @@ validationTests:
           spec:
             ports: [ { port: 9100, targetPort: 9100 } ]
       endpoints:
-        - apiVersion: discovery.k8s.io/v1
+        - &weightedTCPSlice1
+          apiVersion: discovery.k8s.io/v1
           kind: EndpointSlice
           metadata: {name: tcp-v1-a, namespace: default, labels: { kubernetes.io/service-name: tcp-v1 }}
           addressType: IPv4
@@ -545,7 +585,8 @@ validationTests:
             - addresses: ["10.0.0.1"]
               targetRef: { kind: Pod, name: tcp-v1-pod }
           ports: [ { port: 9100, protocol: TCP } ]
-        - apiVersion: discovery.k8s.io/v1
+        - &weightedTCPSlice2
+          apiVersion: discovery.k8s.io/v1
           kind: EndpointSlice
           metadata: {name: tcp-v2-a, namespace: default, labels: { kubernetes.io/service-name: tcp-v2 }}
           addressType: IPv4
@@ -553,7 +594,8 @@ validationTests:
             - addresses: ["10.0.0.2"]
               targetRef: { kind: Pod, name: tcp-v2-pod }
           ports: [ { port: 9100, protocol: TCP } ]
-        - apiVersion: discovery.k8s.io/v1
+        - &weightedTCPSlice3
+          apiVersion: discovery.k8s.io/v1
           kind: EndpointSlice
           metadata: {name: tcp-v3-a, namespace: default, labels: { kubernetes.io/service-name: tcp-v3 }}
           addressType: IPv4
@@ -576,6 +618,67 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         pattern: '(?m)^\s+server tcp-v3-tcp-v3-pod 10\.0\.0\.3:9100 .*weight 0'
+
+  test-tcproute-weighted-replicas:
+    requires: [gateways, tcproutes]
+    description: >
+      The 30% Service has two ready pods and one unready pod. Each ready pod
+      gets half the Service weight. The other Services retain 70% and 0%.
+    extraContext: {controllerName: "haproxy-haptic.org/controller"}
+    fixtures:
+      gateways: *weightedTCPGateways
+      tcproutes: *weightedTCPRoutes
+      services: *weightedTCPServices
+      endpoints: &weightedTCPReplicas
+        - *weightedTCPSlice1
+        - *weightedTCPSlice2
+        - *weightedTCPSlice3
+        - apiVersion: discovery.k8s.io/v1
+          kind: EndpointSlice
+          metadata: {name: tcp-v2-b, namespace: default, labels: { kubernetes.io/service-name: tcp-v2 }}
+          addressType: IPv4
+          endpoints:
+            - addresses: ["10.0.0.4"]
+              targetRef: { kind: Pod, name: second }
+            - addresses: ["10.0.0.5"]
+              targetRef: { kind: Pod, name: waiting }
+              conditions: { ready: false }
+          ports: [ { port: 9100, protocol: TCP } ]
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v1-tcp-v1-pod .*weight 70\b'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v2-tcp-v2-pod .*weight 15\b'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v2-second .*weight 15\b'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v2-waiting .*disabled'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v3-tcp-v3-pod .*weight 0\b'}
+
+  test-tcproute-fractional-server-weights:
+    requires: [gateways, tcproutes]
+    description: >
+      Two equally weighted Services split traffic evenly when one has
+      twice as many ready pods. Neither half-weight pod rounds down to zero.
+    extraContext: {controllerName: "haproxy-haptic.org/controller"}
+    fixtures:
+      gateways: *weightedTCPGateways
+      tcproutes:
+        - apiVersion: gateway.networking.k8s.io/v1
+          kind: TCPRoute
+          metadata: {name: tcp-equal, namespace: default}
+          spec:
+            parentRefs: [{name: gw-tcp}]
+            rules:
+              - backendRefs:
+                  - {name: tcp-v1, port: 9100, weight: 1}
+                  - {name: tcp-v2, port: 9100, weight: 1}
+                  - {name: tcp-v3, port: 9100, weight: 0}
+      services: *weightedTCPServices
+      endpoints: *weightedTCPReplicas
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v1-tcp-v1-pod .*weight 256\b'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v2-tcp-v2-pod .*weight 128\b'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v2-second .*weight 128\b'}
+      - {type: contains, target: haproxy.cfg, pattern: 'server tcp-v3-tcp-v3-pod .*weight 0\b'}
 
   test-tcproute-multi-listener-single-backend:
     requires: [gateways, tcproutes]

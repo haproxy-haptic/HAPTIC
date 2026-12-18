@@ -27,15 +27,15 @@ haproxyVersion: "3.4"  # @schema enum: ["3.0", "3.2", "3.3", "3.4", "3.5"]
 # renovate.json, so adding or removing a series needs no config change).
 haproxyPatchVersions:  # @schema skipProperties; additionalProperties: {type: string}
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.0": "3.0.32"
+  "3.0": "3.0.33"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.2": "3.2.28"
+  "3.2": "3.2.29"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.3": "3.3.19"
+  "3.3": "3.3.20"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.4": "3.4.9"
+  "3.4": "3.4.10"
   # renovate: datasource=docker depName=haproxytech/haproxy-debian
-  "3.5": "3.5.0"
+  "3.5": "3.5.1"
 
 # Latest tested revision tags for each supported HAProxy Enterprise major.minor.
 # Enterprise uses HAProxy's revision scheme (e.g. 3.2r1, 3.2r2).
@@ -387,7 +387,7 @@ controller:
   # HAProxyTemplateConfig and the controller merges them in the order fixed by
   # templates/_libraries.tpl (haptic.libraryFiles); see ADR-0014. Merge-order
   # docs and per-library references:
-  # https://haproxy-haptic.org/docs/0.15.1/template-libraries/
+  # https://haproxy-haptic.org/docs/0.15.2/template-libraries/
   templateLibraries:
     # Resource-agnostic core. Defines the haproxyConfig template and the
     # render_glob extension points the other libraries plug into.
@@ -426,7 +426,7 @@ controller:
       experimentalChannel: false
     # Required shared Ingress-scoped macros for all enabled annotation libraries
     # below (level 2.5). Rationale:
-    # https://github.com/haproxy-haptic/HAPTIC/blob/v0.15.1/docs/adr/0003-annotation-compat-scaffold-level-2-5.md
+    # https://github.com/haproxy-haptic/HAPTIC/blob/v0.15.2/docs/adr/0003-annotation-compat-scaffold-level-2-5.md
     ingressAnnotationsCompat:
       enabled: true
     # Governance rule engine. Generic over any watched resource, so it is
