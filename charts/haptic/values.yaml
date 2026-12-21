@@ -2235,7 +2235,7 @@ rateLimit:
       # matching grant cannot be applied and the controller retries it forever.
       enabled: true
       # renovate: datasource=docker depName=valkey/valkey
-      image: valkey/valkey:9.2-alpine
+      image: valkey/valkey:9.2.2-alpine
       imagePullPolicy: IfNotPresent  # @schema enum: [Always, IfNotPresent, Never]
       port: 6379
       # One writable primary with Sentinel failover. Three replicas gives
@@ -2779,7 +2779,7 @@ vector:
     # `vector image tag` customManager in renovate.json — keep the comment
     # directly above the `tag:` line or the manager stops matching it.
     # renovate: datasource=docker depName=timberio/vector
-    tag: "0.63.0-debian"
+    tag: "0.64.0-debian"
 
   # Port the /metrics endpoint listens on: vector's own series, the hub's
   # re-exported ones and the log-derived and request metrics. 9598 is vector's

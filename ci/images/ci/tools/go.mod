@@ -3,9 +3,9 @@ module github.com/haproxy-haptic/HAPTIC/ci-tools
 go 1.27.5
 
 require (
-	github.com/boumenot/gocover-cobertura v1.5.0
+	github.com/boumenot/gocover-cobertura v1.6.0
 	github.com/google/go-containerregistry v0.22.1
-	oras.land/oras v1.4.0
+	oras.land/oras v1.5.0
 )
 
 require (
@@ -28,7 +28,7 @@ require (
 	github.com/morikuni/aec v1.1.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
-	github.com/oras-project/oras-go/v3 v3.0.0 // indirect
+	github.com/oras-project/oras-go/v3 v3.1.1-0.20261209101034-f1076c84b4f7 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/spf13/cast v1.9.2 // indirect
@@ -36,11 +36,11 @@ require (
 	github.com/spf13/pflag v1.1.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/mod v0.40.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/tools v0.49.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/tools v0.54.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gotest.tools/v3 v3.5.2 // indirect
 )

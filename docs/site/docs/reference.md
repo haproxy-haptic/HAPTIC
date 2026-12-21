@@ -144,7 +144,7 @@ when testing another build.
 | `spoaHub.plugins.rate-limit.storeOperationTimeoutMs` | int | `10` | Per-operation Redis/Valkey timeout rendered as the rate-limit plugin's `store_timeout_ms`. Exact `gcra` mode waits on this path per request; tune according to measured store round-trip time and failover behavior |
 | `rateLimit.shared.managedStore.enabled` | bool | `true` | Use the bundled Valkey/Sentinel store when `rateLimit.shared.enabled` is true. Set false to supply your own store with `rateLimit.shared.externalStore.urls`. This setting alone deploys nothing. |
 | `rateLimit.shared.externalStore.urls` | list | `[]` | One bring-your-own HA Redis/Valkey/Sentinel/Cluster endpoint, used with `managedStore.enabled=false` (setting both fails the render). Multiple URLs fail validation because the bundled plugin shares one circuit breaker across its shards. Configure the external store with a non-evicting memory policy. The chart owns the generated `store_url` and rejects a manual `store_url`/`store_urls` in `spoaHub.plugins.rate-limit.params` |
-| `rateLimit.shared.managedStore.image` | string | `valkey/valkey:9.2-alpine` | Valkey image for the chart-managed shared rate-limit store |
+| `rateLimit.shared.managedStore.image` | string | `valkey/valkey:9.2.2-alpine` | Valkey image for the chart-managed shared rate-limit store |
 | `rateLimit.shared.managedStore.imagePullPolicy` | string | `IfNotPresent` | Kubernetes pull policy for both the Valkey and Sentinel containers (`Always`, `IfNotPresent`, or `Never`) |
 | `rateLimit.shared.managedStore.port` | int | `6379` | Valkey Service port for the chart-managed shared rate-limit store |
 | `rateLimit.shared.managedStore.replicas` | int | `3` | Fixed Valkey pod count for the chart-managed Sentinel topology: one writable primary plus replicas for failover. Must be at least 3. This is HA, not automatic horizontal Valkey scaling |
@@ -921,7 +921,7 @@ A [Vector](https://vector.dev) container on every HAProxy pod. It receives the a
 | `vector.enabled` | bool | `true` | Run the Vector sidecar on each HAProxy pod. When enabled, the access log goes to Vector on `127.0.0.1:9514` instead of stdout and surfaces under `kubectl logs <pod> -c vector`. Set to `false` to log straight to the HAProxy container's stdout and scrape the hub directly; HAProxy's exporter is scraped directly either way |
 | `vector.image.repository` | string | `timberio/vector` | Vector image repository |
 | `vector.image.pullPolicy` | string | `IfNotPresent` | Image pull policy |
-| `vector.image.tag` | string | `0.63.0-debian` | Pinned Vector version. An empty tag is rejected |
+| `vector.image.tag` | string | `0.64.0-debian` | Pinned Vector version. An empty tag is rejected |
 | `vector.metricsPort` | int | `9598` | Port serving Vector's `/metrics`: its own series, the log-derived and request metrics, and the hub's re-exported ones. Rejected at render time if it collides with an `haproxy.ports.*` entry or the hub's metrics port |
 | `vector.sizeMetricsPort` | int | `9599` | Exporter port for request and response size histograms, with byte buckets separate from duration buckets. Present only when either size family is enabled; must not collide with another metrics or HAProxy port |
 | `vector.omitEmptyLogFields` | bool | `true` | Remove empty string fields from access logs while preserving field order and numeric zeros. Set `false` if your log schema requires every field or your queries match empty strings |
