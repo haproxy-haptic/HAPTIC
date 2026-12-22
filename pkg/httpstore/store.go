@@ -60,6 +60,7 @@ type HTTPStore struct {
 	acceptances             map[string]*acceptance
 	httpClient              *http.Client
 	blobs                   atomic.Pointer[blobTarget]
+	archives                archiveDownloads
 	logger                  *slog.Logger
 	maxAge                  time.Duration // Maximum time an entry can remain unused before eviction (0 = disabled)
 
@@ -276,6 +277,7 @@ func (s *HTTPStore) ReconcileSource(url string, opts FetchOptions, auth *AuthCon
 	if err != nil {
 		return SourceReconcileResult{}, err
 	}
+	s.registerArchiveMember(url, spec.options, spec.auth)
 
 	now := time.Now()
 	s.mu.Lock()

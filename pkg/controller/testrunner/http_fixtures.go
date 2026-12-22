@@ -90,6 +90,9 @@ func (w *FixtureHTTPStoreWrapper) Fetch(args ...any) (any, error) {
 
 	content, ok := w.store.Get(url)
 	if !ok {
+		content, ok = w.store.Get(blob.ArchiveURL(url))
+	}
+	if !ok {
 		return nil, fmt.Errorf("http.Fetch: no fixture defined for URL: %s (add an httpResources fixture for this URL)", httpstore.RedactURL(url))
 	}
 

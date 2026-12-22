@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -108,27 +109,228 @@ func (s *Store) Ingest(ctx context.Context, body io.Reader, spec blob.Spec) (blo
 	if err := spec.Validate(); err != nil {
 		return blob.Ref{}, fmt.Errorf("%w: %w", blob.ErrRefused, err)
 	}
-	limit := s.limit(spec)
-	temporary, err := os.CreateTemp(s.dir, ingestPattern)
-	if err != nil {
-		return blob.Ref{}, fmt.Errorf("creating blob file: %w", err)
+	if spec.Unpack == blob.UnpackTarGz {
+		result := s.IngestMembers(ctx, body, []blob.Spec{spec})[0]
+		return result.Ref, result.Err
 	}
-	kept := false
-	defer func() {
-		if !kept {
-			_ = temporary.Close()
-			_ = os.Remove(temporary.Name())
-		}
-	}()
-	digest := sha256.New()
-	size, err := unpack(ctx, io.MultiWriter(temporary, digest), body, spec, limit)
+	file, err := s.newBlobFile()
 	if err != nil {
 		return blob.Ref{}, err
 	}
-	ref := blob.Ref{Digest: hex.EncodeToString(digest.Sum(nil)), Size: size}
+	defer file.discard()
+	if _, err := unpack(ctx, file, body, spec, s.limit(spec)); err != nil {
+		return blob.Ref{}, err
+	}
+	return s.keep(file, spec)
+}
+
+// IngestMembers keeps the member each spec names from one pass over a tar.gz
+// body, one result per spec in order. Each member is refused alone: its own
+// maxSize bounds the archive up to its end, as for a single member, and a
+// missing member or a wrong digest refuses only that member.
+func (s *Store) IngestMembers(ctx context.Context, body io.Reader, specs []blob.Spec) []blob.IngestResult {
+	results := make([]blob.IngestResult, len(specs))
+	wanted, overall := s.wantedMembers(specs, results)
+	if len(wanted) == 0 {
+		return results
+	}
+	fail := func(err error) {
+		for _, indexes := range wanted {
+			for _, index := range indexes {
+				results[index].Err = err
+			}
+		}
+	}
+	decompressed, err := gzip.NewReader(&contextReader{ctx: ctx, reader: body})
+	if err != nil {
+		fail(fmt.Errorf("%w: body is not gzip: %w", blob.ErrRefused, err))
+		return results
+	}
+	defer decompressed.Close()
+	archive := &countingReader{reader: decompressed, remaining: overall, limit: overall}
+	entries := tar.NewReader(archive)
+	for len(wanted) > 0 {
+		header, err := entries.Next()
+		if err != nil {
+			s.failUnfound(results, wanted, specs, archive, err)
+			return results
+		}
+		member := blob.CleanMember(header.Name)
+		indexes, found := wanted[member]
+		if !found {
+			continue
+		}
+		delete(wanted, member)
+		if header.Typeflag != tar.TypeReg {
+			for _, index := range indexes {
+				results[index].Err = fmt.Errorf("%w: archive member %q is not a regular file", blob.ErrRefused, specs[index].Member)
+			}
+			continue
+		}
+		s.ingestMember(ctx, entries, archive, specs, indexes, results)
+	}
+	return results
+}
+
+// wantedMembers maps each valid spec's member to its indexes, refuses the
+// others in results, and returns the largest limit.
+func (s *Store) wantedMembers(specs []blob.Spec, results []blob.IngestResult) (wanted map[string][]int, overall int64) {
+	wanted = make(map[string][]int, len(specs))
+	for index, spec := range specs {
+		if err := spec.Validate(); err != nil {
+			results[index].Err = fmt.Errorf("%w: %w", blob.ErrRefused, err)
+			continue
+		}
+		if spec.Unpack != blob.UnpackTarGz {
+			results[index].Err = fmt.Errorf("%w: unpack %q has no members", blob.ErrRefused, spec.Unpack)
+			continue
+		}
+		member := blob.CleanMember(spec.Member)
+		wanted[member] = append(wanted[member], index)
+		overall = max(overall, s.limit(spec))
+	}
+	return wanted, overall
+}
+
+// ingestMember keeps one archive member for every spec in indexes. Each spec's
+// limit covers the archive up to the member's end.
+func (s *Store) ingestMember(
+	ctx context.Context,
+	entries io.Reader,
+	archive *countingReader,
+	specs []blob.Spec,
+	indexes []int,
+	results []blob.IngestResult,
+) {
+	consumed := archive.limit - archive.remaining
+	files := make([]*blobFile, 0, len(indexes))
+	defer func() {
+		for _, file := range files {
+			file.discard()
+		}
+	}()
+	writers := make([]io.Writer, 0, len(indexes))
+	var room int64
+	for _, index := range indexes {
+		limit := s.limit(specs[index])
+		if consumed >= limit {
+			results[index].Err = tooLarge(limit)
+			continue
+		}
+		file, err := s.newBlobFile()
+		if err != nil {
+			results[index].Err = err
+			continue
+		}
+		files = append(files, file)
+		writers = append(writers, &limitedWriter{writer: file, remaining: limit - consumed, limit: limit})
+		room = max(room, limit-consumed)
+	}
+	if len(files) == 0 {
+		return
+	}
+	_, err := io.Copy(io.MultiWriter(writers...), &contextReader{ctx: ctx, reader: io.LimitReader(entries, room+1)})
+	position := 0
+	for _, index := range indexes {
+		if results[index].Err != nil {
+			continue
+		}
+		file, writer := files[position], writers[position].(*limitedWriter)
+		position++
+		switch {
+		case writer.exceeded:
+			results[index].Err = tooLarge(writer.limit)
+		case err != nil:
+			results[index].Err = archive.refusal(fmt.Errorf("reading blob: %w", err))
+		default:
+			results[index].Ref, results[index].Err = s.keep(file, specs[index])
+		}
+	}
+}
+
+// failUnfound settles every spec whose member the archive ended without.
+func (s *Store) failUnfound(
+	results []blob.IngestResult,
+	wanted map[string][]int,
+	specs []blob.Spec,
+	archive *countingReader,
+	readErr error,
+) {
+	for _, indexes := range wanted {
+		for _, index := range indexes {
+			limit := s.limit(specs[index])
+			switch {
+			case errors.Is(readErr, io.EOF):
+				results[index].Err = fmt.Errorf("%w: archive has no member %q", blob.ErrRefused, specs[index].Member)
+			case archive.exceeded || archive.limit-archive.remaining > limit:
+				results[index].Err = tooLarge(limit)
+			default:
+				results[index].Err = archive.refusal(fmt.Errorf("reading archive: %w", readErr))
+			}
+		}
+	}
+}
+
+// limitedWriter stops one member at its own limit while the others go on.
+type limitedWriter struct {
+	writer    io.Writer
+	remaining int64
+	limit     int64
+	exceeded  bool
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	if w.exceeded {
+		return len(p), nil
+	}
+	if int64(len(p)) > w.remaining {
+		w.exceeded = true
+		return len(p), nil
+	}
+	w.remaining -= int64(len(p))
+	if _, err := w.writer.Write(p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// blobFile is a blob being written: a temporary file and its running digest.
+type blobFile struct {
+	temporary *os.File
+	digest    hash.Hash
+	size      int64
+	kept      bool
+}
+
+func (s *Store) newBlobFile() (*blobFile, error) {
+	temporary, err := os.CreateTemp(s.dir, ingestPattern)
+	if err != nil {
+		return nil, fmt.Errorf("creating blob file: %w", err)
+	}
+	return &blobFile{temporary: temporary, digest: sha256.New()}, nil
+}
+
+func (f *blobFile) Write(p []byte) (int, error) {
+	n, err := f.temporary.Write(p)
+	f.digest.Write(p[:n])
+	f.size += int64(n)
+	return n, err
+}
+
+func (f *blobFile) discard() {
+	if !f.kept {
+		_ = f.temporary.Close()
+		_ = os.Remove(f.temporary.Name())
+	}
+}
+
+// keep checks file against spec's pin and stores it under its digest.
+func (s *Store) keep(file *blobFile, spec blob.Spec) (blob.Ref, error) {
+	ref := blob.Ref{Digest: hex.EncodeToString(file.digest.Sum(nil)), Size: file.size}
 	if spec.SHA256 != "" && ref.Digest != spec.SHA256 {
 		return blob.Ref{}, fmt.Errorf("%w: sha256 is %s, the declaration pins %s", blob.ErrRefused, ref.Digest, spec.SHA256)
 	}
+	temporary := file.temporary
 	if err := temporary.Sync(); err != nil {
 		return blob.Ref{}, fmt.Errorf("writing blob file: %w", err)
 	}
@@ -145,7 +347,7 @@ func (s *Store) Ingest(ctx context.Context, body io.Reader, spec blob.Spec) (blo
 	if err := os.Rename(temporary.Name(), s.path(ref.Digest)); err != nil {
 		return blob.Ref{}, fmt.Errorf("storing blob file: %w", err)
 	}
-	kept = true
+	file.kept = true
 	s.ingested[ref.Digest] = s.now()
 	return ref, nil
 }
@@ -158,8 +360,7 @@ func (s *Store) limit(spec blob.Spec) int64 {
 	return min(limit, s.maxSize)
 }
 
-// unpack copies at most limit unpacked bytes of body to w. For tar.gz the
-// limit covers the archive up to the end of the member.
+// unpack copies at most limit unpacked bytes of a none or gzip body to w.
 func unpack(ctx context.Context, w io.Writer, body io.Reader, spec blob.Spec, limit int64) (int64, error) {
 	if spec.Unpack == blob.UnpackNone {
 		return copyLimited(ctx, w, body, limit)
@@ -169,29 +370,7 @@ func unpack(ctx context.Context, w io.Writer, body io.Reader, spec blob.Spec, li
 		return 0, fmt.Errorf("%w: body is not gzip: %w", blob.ErrRefused, err)
 	}
 	defer decompressed.Close()
-	if spec.Unpack == blob.UnpackGzip {
-		return copyLimited(ctx, w, decompressed, limit)
-	}
-	archive := &countingReader{reader: decompressed, remaining: limit, limit: limit}
-	member := blob.CleanMember(spec.Member)
-	entries := tar.NewReader(archive)
-	for {
-		header, err := entries.Next()
-		if errors.Is(err, io.EOF) {
-			return 0, fmt.Errorf("%w: archive has no member %q", blob.ErrRefused, spec.Member)
-		}
-		if err != nil {
-			return 0, archive.refusal(fmt.Errorf("reading archive: %w", err))
-		}
-		if blob.CleanMember(header.Name) != member {
-			continue
-		}
-		if header.Typeflag != tar.TypeReg {
-			return 0, fmt.Errorf("%w: archive member %q is not a regular file", blob.ErrRefused, spec.Member)
-		}
-		size, err := copyLimited(ctx, w, entries, archive.remaining)
-		return size, archive.refusal(err)
-	}
+	return copyLimited(ctx, w, decompressed, limit)
 }
 
 func copyLimited(ctx context.Context, w io.Writer, r io.Reader, limit int64) (int64, error) {

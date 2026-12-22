@@ -32,6 +32,8 @@ import (
 // BlobSink stores a blob source's body outside the cache.
 type BlobSink interface {
 	Ingest(ctx context.Context, body io.Reader, spec blob.Spec) (blob.Ref, error)
+	// IngestMembers keeps each spec's tar.gz member from one pass over body.
+	IngestMembers(ctx context.Context, body io.Reader, specs []blob.Spec) []blob.IngestResult
 }
 
 // ErrBlobsDisabled refuses a blob source in a store without a sink.

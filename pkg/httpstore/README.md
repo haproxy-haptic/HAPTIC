@@ -59,6 +59,10 @@ Three modes via `AuthConfig.Type`:
 - `"bearer"` — `Token`
 - `"header"` — `Headers` map (e.g. `X-API-Key: ...`)
 
+## Archive members
+
+A `tar.gz` blob source is keyed by `blob.MemberURL`, the archive URL with the member in its fragment, so each member has its own cache entry, pending and accepted versions, and timer. Members with the same archive URL, options (apart from member, `sha256` and `maxSize`) and credential form a download group (`archive_download.go`): a download extracts every member the group has declared in one pass (`BlobSink.IngestMembers`), and a member's fetch uses a download that is in flight or ended within the share window (half the refresh interval, at least a minute) instead of starting its own. A 304 answers only the member whose validators it was asked with.
+
 ## Conditional Requests
 
 Refreshes use ETag and Last-Modified automatically; a 304 returns `changed=false` so the existing accepted/pending state is preserved. Repeated refreshes against an unchanged upstream cost one round-trip and zero cache churn.

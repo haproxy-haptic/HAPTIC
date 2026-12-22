@@ -395,6 +395,12 @@ been downloaded.
 `asn.mmdb` selects that file and never macOS metadata entries such as
 `._asn.mmdb`. Use the full path for a member inside a directory.
 
+Several databases can come from one archive: declare each with the same `url`,
+`unpack: tar.gz` and `auth`, and its own `member`. HAPTIC downloads the archive
+once per refresh and extracts every declared member from that download. Each
+database keeps its own version: one that's missing from the archive or too
+large is left out alone, and the others keep serving.
+
 For a large database, raise the limits that guard the download:
 
 - `maxSize` bounds the unpacked bytes. For `tar.gz` it counts the whole archive

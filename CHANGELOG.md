@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `blob.Fetch` takes `http.Fetch`'s authentication map as an optional third argument, so a template can download a blob from a registry that needs a bearer token or a username and password.
+- `blob.Fetch` sources of one `tar.gz` archive that differ only in `member` no longer conflict: each member is its own blob, and members with the same URL, options and credential share one download that extracts all of them.
 
 ### Changed
 

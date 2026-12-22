@@ -64,6 +64,9 @@ func scriggoBlobFetch(env native.Env, url string, arguments ...map[string]any) (
 	if err != nil {
 		return BlobHandle{}, fmt.Errorf("blob.Fetch: %w", err)
 	}
+	if spec, _ := httpOptions[HTTPOptionBlob].(blob.Spec); spec.Unpack == blob.UnpackTarGz {
+		url = blob.MemberURL(url, spec.Member)
+	}
 	fetchArgs := []any{url, httpOptions}
 	if len(arguments) == 2 && len(arguments[1]) > 0 {
 		fetchArgs = append(fetchArgs, arguments[1])

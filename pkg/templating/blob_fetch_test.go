@@ -66,7 +66,8 @@ func TestBlobFetchReturnsTheAcceptedHandle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "digest="+ref.Digest+" size=8 path="+blob.PathPrefix+ref.Digest, output)
 	require.Len(t, fetcher.calls, 1)
-	assert.Equal(t, "https://example.com/City.tar.gz", fetcher.calls[0][0])
+	assert.Equal(t, blob.MemberURL("https://example.com/City.tar.gz", "City.mmdb"), fetcher.calls[0][0],
+		"each tar.gz member is its own source of the archive URL")
 	assert.Equal(t, map[string]any{
 		"interval":     "24h",
 		"timeout":      defaultBlobTimeout,

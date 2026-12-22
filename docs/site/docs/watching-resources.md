@@ -510,7 +510,17 @@ Use the same options for every call to a URL within one render, and don't fetch
 a URL with both `http.Fetch` and `blob.Fetch`. Conflicting declarations fail the
 render. Admission checks don't download blobs: they see accepted versions only.
 
-In a validation test, an `httpResources` fixture for the URL is the stored blob,
+The one exception is `tar.gz`: calls that differ only in `member` declare one
+blob each from the same archive. Members whose URL, other options and
+credential match share the archive's downloads: one download, read once,
+extracts every declared member, and each member is still its own blob with its
+own `sha256` pin, `maxSize`, acceptance and previous version. A member missing
+from the archive, or refused for its size or digest, fails alone. `maxSize`
+keeps its meaning: it counts the archive up to the end of that member. Members
+with different credentials or options download separately.
+
+In a validation test, an `httpResources` fixture for the URL is the stored blob
+of every member of that URL,
 after unpacking: the handle carries the fixture's digest and size.
 
 The controller keeps the accepted blob of each source, the blob it replaced,
