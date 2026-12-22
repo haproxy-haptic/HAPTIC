@@ -196,6 +196,24 @@ func TestHTTPStore_CheckRedirectPolicy(t *testing.T) {
 		assert.Equal(t, "haptic", r.Header.Get("User-Agent"))
 	})
 
+	for name, target := range map[string]string{
+		"a subdomain":  "https://blobs.origin.example/x",
+		"another port": "https://origin.example:8443/x",
+		"https":        "https://origin.example/x",
+	} {
+		t.Run("drops credentials on a redirect to "+name, func(t *testing.T) {
+			source := "https://origin.example/x"
+			if name == "https" {
+				source = "http://origin.example/x"
+			}
+			r := req(target)
+			r.Header.Set("Authorization", "Bearer token")
+
+			require.NoError(t, policy(r, from(source)))
+			assert.Empty(t, r.Header.Get("Authorization"), "credentials go only to the source's own origin")
+		})
+	}
+
 	t.Run("keeps credentials on the same host", func(t *testing.T) {
 		r := req("https://origin.example/moved")
 		r.Header.Set("X-API-Key", "api-key")

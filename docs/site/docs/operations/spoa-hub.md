@@ -338,6 +338,76 @@ The controller fetches the URL itself. Its default NetworkPolicy allows HTTPS to
 any address; if you narrowed `controller.networkPolicy.egress`, add a rule for
 the download host.
 
+#### Download from a protected registry
+
+A licensed database often comes from a registry that requires a bearer token or
+a username and password. Store the credential in a Secret in the controller's
+namespace (the Helm release namespace) and name it under the database's `auth`:
+
+```bash
+kubectl create secret generic <secret-name> --namespace <release-namespace> \
+  --from-literal=token=<registry-token>
+```
+
+```yaml
+# values.yaml
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        maxmind:
+          databases:
+            asn:
+              url: https://<registry-host>/<path>?type=asn&format=mmdb
+              unpack: tar.gz
+              member: asn.mmdb
+              maxSize: 314572800  # 300 MiB, see below
+              auth:
+                type: bearer
+                secretRef:
+                  name: <secret-name>
+                  key: token  # the default for bearer
+```
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `auth.type` | required | `bearer` sends `Authorization: Bearer <token>`; `basic` sends a username and password |
+| `auth.secretRef.name` | required | Secret in the controller's namespace |
+| `auth.secretRef.key` | `token` | Key of the token, for `bearer` |
+| `auth.secretRef.usernameKey`, `auth.secretRef.passwordKey` | `username`, `password` | Keys for `basic`, the key names of a `kubernetes.io/basic-auth` Secret |
+
+The credential stays in the Secret: the values, the `HAProxyTemplateConfig` and
+the rendered configuration carry only its name. The controller sends it only to
+the URL's own scheme, host and port. When a registry redirects the download
+elsewhere, such as to object storage, the controller follows the redirect
+without the credential.
+
+The controller reads the Secret on every render, so a changed credential takes
+effect without a restart. A new credential counts as a new download source:
+HAPTIC downloads the database again and leaves its lookups out until that
+version is accepted, so keep the old credential valid until then. While the
+Secret or its key is missing, HAPTIC leaves the database out as if it had never
+been downloaded; a refused credential counts in
+`haptic_blob_fetch_errors_total`.
+
+`member` is matched against the exact archive path, ignoring a leading `./`, so
+`asn.mmdb` selects that file and never macOS metadata entries such as
+`._asn.mmdb`. Use the full path for a member inside a directory.
+
+For a large database, raise the limits that guard the download:
+
+- `maxSize` bounds the unpacked bytes. For `tar.gz` it counts the whole archive
+  up to the end of `member`, including the files before it. The default is 256
+  MiB.
+- `blobs.maxSize` (default `256Mi`) caps every database's `maxSize`. Raise it to
+  at least the largest `maxSize`.
+- `blobs.sizeLimit` (default `1Gi`) must hold three versions of each database
+  that changes at the same time: the one in use, the one it replaced, and the
+  download.
+
+For a 260 MB database, `maxSize: 314572800`, `blobs.maxSize: 300Mi` and
+`blobs.sizeLimit: 1Gi` leave room for one such database.
+
 ### 2. Use the results
 
 Every request is looked up once, and each result is available as
