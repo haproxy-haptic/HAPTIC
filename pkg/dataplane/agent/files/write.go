@@ -132,7 +132,7 @@ func (s *Store) stage(rel, digest string, size int64, fill func(io.Writer) (int6
 		staged.Discard()
 		return nil, fmt.Errorf("%w: %q hashes to %s, manifest says %s", ErrDigestMismatch, rel, got, digest)
 	}
-	if err := os.Chmod(staged.tmp, filePerm); err != nil {
+	if err := os.Chmod(staged.tmp, filePerm); err != nil { // #nosec G302 -- HAProxy reads the file under another uid
 		staged.Discard()
 		return nil, fmt.Errorf("stage %q: %w", rel, err)
 	}
@@ -162,7 +162,7 @@ func (s *Store) install(staged *Staged) error {
 	if err := refuseNonRegular(abs); err != nil {
 		return fmt.Errorf("install %q: %w", staged.Rel, err)
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), dirPerm); err != nil {
+	if err := os.MkdirAll(filepath.Dir(abs), dirPerm); err != nil { // #nosec G301 -- HAProxy reads the tree under another uid
 		return fmt.Errorf("install %q: %w", staged.Rel, err)
 	}
 	err = s.rename(staged.tmp, abs)
@@ -334,7 +334,7 @@ func (s *Store) restoreEntry(e Entry) error {
 		}
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), dirPerm); err != nil {
+	if err := os.MkdirAll(filepath.Dir(abs), dirPerm); err != nil { // #nosec G301 -- HAProxy reads the tree under another uid
 		return fmt.Errorf("restore %q: %w", e.Path, err)
 	}
 	staging := filepath.Join(filepath.Dir(abs), ".haptic-restore-"+filepath.Base(abs))

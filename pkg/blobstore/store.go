@@ -135,7 +135,7 @@ func (s *Store) Ingest(ctx context.Context, body io.Reader, spec blob.Spec) (blo
 	if err := temporary.Close(); err != nil {
 		return blob.Ref{}, fmt.Errorf("writing blob file: %w", err)
 	}
-	if err := os.Chmod(temporary.Name(), blobFileMode); err != nil {
+	if err := os.Chmod(temporary.Name(), blobFileMode); err != nil { // #nosec G302 -- read-only seal; the blob content is not secret
 		return blob.Ref{}, fmt.Errorf("sealing blob file: %w", err)
 	}
 	// Retain decides and removes under s.mu, so it never deletes this file

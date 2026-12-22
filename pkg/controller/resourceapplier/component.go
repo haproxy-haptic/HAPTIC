@@ -948,15 +948,16 @@ func setNestedFieldCopying(object map[string]any, value any, fields ...string) m
 	if out == nil {
 		out = map[string]any{}
 	}
-	switch len(fields) {
-	case 0:
-		return out
-	case 1:
-		out[fields[0]] = value
+	if len(fields) == 0 {
 		return out
 	}
-	child, _ := out[fields[0]].(map[string]any)
-	out[fields[0]] = setNestedFieldCopying(child, value, fields[1:]...)
+	key, rest := fields[0], fields[1:] // #nosec G602 -- fields is not empty here
+	if len(rest) == 0 {
+		out[key] = value
+		return out
+	}
+	child, _ := out[key].(map[string]any)
+	out[key] = setNestedFieldCopying(child, value, rest...)
 	return out
 }
 

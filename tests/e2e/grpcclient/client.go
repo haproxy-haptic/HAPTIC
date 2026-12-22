@@ -127,7 +127,7 @@ func buildTLSConfig(host string, caBundle *x509.CertPool) *tls.Config {
 		// Test-only: routing tests use self-signed certs and don't
 		// assert on the chain. The chart's chain-validation behaviour
 		// is exercised by separate e2e tests with WithCA().
-		cfg.InsecureSkipVerify = true
+		cfg.InsecureSkipVerify = true // #nosec G402 -- test-only default for self-signed fixtures
 	}
 	return cfg
 }

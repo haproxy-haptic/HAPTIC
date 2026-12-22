@@ -72,7 +72,7 @@ func New(dir string, maxSize int64) (*Store, error) {
 	if maxSize <= 0 {
 		return nil, fmt.Errorf("blob size limit %d must be positive", maxSize)
 	}
-	if err := os.MkdirAll(dir, dirPerm); err != nil {
+	if err := os.MkdirAll(dir, dirPerm); err != nil { // #nosec G301 -- the spoa-hub container reads the blobs under its own uid
 		return nil, fmt.Errorf("blob directory: %w", err)
 	}
 	s := &Store{dir: filepath.Clean(dir), maxSize: maxSize}

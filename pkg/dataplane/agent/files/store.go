@@ -91,7 +91,7 @@ func NewStore(baseDir string, logger *slog.Logger, reserved ...string) (*Store, 
 	}
 	for _, m := range mounts {
 		for _, name := range []string{TempDirName, LKGDirName} {
-			if err := os.MkdirAll(filepath.Join(m.Root, name), dirPerm); err != nil {
+			if err := os.MkdirAll(filepath.Join(m.Root, name), dirPerm); err != nil { // #nosec G301 -- HAProxy reads the tree under another uid
 				return nil, fmt.Errorf("prepare %s in %s: %w", name, m.Root, err)
 			}
 		}
