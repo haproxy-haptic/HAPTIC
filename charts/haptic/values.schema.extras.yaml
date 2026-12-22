@@ -163,6 +163,13 @@ controller:
               timeout: 5m
               retries: 3
               maxSize: 268435456
+              auth:
+                type: bearer  # @schema enum: [bearer, basic]; required: true
+                secretRef:  # @schema required: true
+                  name: download-credentials  # @schema required: true; minLength: 1
+                  key: token
+                  usernameKey: username
+                  passwordKey: password
         prometheusExporter:
           excludeMetrics:  # @schema mergeProperties
             example:

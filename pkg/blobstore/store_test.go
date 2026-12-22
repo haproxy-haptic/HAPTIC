@@ -136,6 +136,12 @@ func TestIngestUnpacks(t *testing.T) {
 				"db/README.txt", "./db/City.mmdb", "db/LICENSE"),
 			spec: blob.Spec{Unpack: blob.UnpackTarGz, Member: "db/City.mmdb"},
 		},
+		{
+			name: "tar.gz member after its macOS AppleDouble entries",
+			body: tarGz(t, map[string][]byte{"./._asn.mmdb": []byte("resource fork"), "._asn.mmdb": []byte("resource fork"), "./asn.mmdb": data, "./._ip.mmdb": []byte("resource fork"), "./ip.mmdb": []byte("other")},
+				"./._asn.mmdb", "._asn.mmdb", "./asn.mmdb", "./._ip.mmdb", "./ip.mmdb"),
+			spec: blob.Spec{Unpack: blob.UnpackTarGz, Member: "asn.mmdb"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

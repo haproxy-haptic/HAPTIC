@@ -108,3 +108,90 @@ validationTests:
       - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
     assertions:
       - {type: contains, target: rendering_error, pattern: 'maxmind databases need about 66 MiB in the spoa-hub sidecar, above its 65 MiB memory limit'}
+
+  test-spoa-hub-maxmind-authenticated-databases-reach-the-plugin:
+    _helm_skip_test: *maxmindSkip
+    description: "A database behind bearer or basic authentication is downloaded with the credential from its Secret, which appears nowhere in the configuration."
+    extraContext:
+      haproxyVersion: "3.2"
+      controllerNamespace: haptic
+      spoaHub: *maxmindHub
+      maxmind:
+        databases:
+          city: {url: "https://geo.example.test/city.mmdb.gz", unpack: gzip, auth: {type: basic, secretRef: {name: geo-download}}}
+          asn: {url: "https://geo.example.test/asn.mmdb", auth: {type: bearer, secretRef: {name: geo-download, key: download-token}}}
+        lookups:
+          - {name: country, database: city, path: [country, iso_code], outputVar: geo_country}
+          - {name: asn, database: asn, path: [autonomous_system_number], outputVar: geo_asn}
+    fixtures:
+      secrets:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {namespace: haptic, name: geo-download}
+          type: Opaque
+          data: {username: cmVhZGVy, password: cmVhZGVyLXBhc3N3b3Jk, download-token: cmVnaXN0cnktdG9rZW4=}
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'databases\."city"\]\npath = "/var/lib/haptic/blobs/6ccb6c36'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'databases\."asn"\]\npath = "/var/lib/haptic/blobs/a274d926'}
+      - {type: not_contains, target: file:spoa-hub-config.toml, pattern: 'registry-token|reader-password|cmVnaXN0cnktdG9rZW4|cmVhZGVyLXBhc3N3b3Jk'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'registry-token|reader-password|cmVnaXN0cnktdG9rZW4|cmVhZGVyLXBhc3N3b3Jk'}
+
+  test-spoa-hub-maxmind-database-without-its-credential-is-left-out:
+    _helm_skip_test: *maxmindSkip
+    description: "A database whose Secret or key is missing in the controller's namespace is left out like one not downloaded yet; the other databases keep serving."
+    extraContext:
+      haproxyVersion: "3.2"
+      controllerNamespace: haptic
+      spoaHub: *maxmindHub
+      maxmind:
+        databases:
+          city: {url: "https://geo.example.test/city.mmdb.gz", unpack: gzip, auth: {type: bearer, secretRef: {name: elsewhere}}}
+          asn: {url: "https://geo.example.test/asn.mmdb", auth: {type: bearer, secretRef: {name: geo-download, key: missing-key}}}
+          isp: {url: "https://geo.example.test/isp.mmdb", auth: {type: bearer, secretRef: {name: geo-download}}}
+        lookups:
+          - {name: country, database: city, path: [country, iso_code], outputVar: geo_country}
+          - {name: asn, database: asn, path: [autonomous_system_number], outputVar: geo_asn}
+          - {name: isp, database: isp, path: [isp], outputVar: geo_isp}
+    fixtures:
+      secrets:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {namespace: haptic, name: geo-download}
+          type: Opaque
+          data: {token: cmVnaXN0cnktdG9rZW4=}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {namespace: default, name: elsewhere}
+          type: Opaque
+          data: {token: cmVnaXN0cnktdG9rZW4=}
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+      - {url: "https://geo.example.test/isp.mmdb", content: "isp database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: file:spoa-hub-config.toml, pattern: 'databases\."city"'}
+      - {type: not_contains, target: file:spoa-hub-config.toml, pattern: 'databases\."asn"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'databases\."isp"'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'output_var = "geo_isp"'}
+
+  test-spoa-hub-maxmind-unknown-authentication-type-fails:
+    _helm_skip_test: *maxmindSkip
+    description: "An authentication type other than bearer or basic fails the render instead of downloading without the credential."
+    extraContext:
+      haproxyVersion: "3.2"
+      controllerNamespace: haptic
+      spoaHub: *maxmindHub
+      maxmind:
+        databases:
+          asn: {url: "https://geo.example.test/asn.mmdb", auth: {type: header, secretRef: {name: geo-download}}}
+        lookups:
+          - {name: asn, database: asn, path: [autonomous_system_number], outputVar: geo_asn}
+    httpResources:
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'maxmind.databases.asn.auth.type must be bearer or basic, got .header.'}

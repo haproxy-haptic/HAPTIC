@@ -143,9 +143,9 @@ func New(logger *slog.Logger, maxAge time.Duration) *HTTPStore {
 	return store
 }
 
-// redirectSafeHeaders survive a cross-host redirect. Everything else is dropped:
-// net/http only strips Authorization when the host changes, which leaves
-// AuthTypeHeader's API keys (and any header a future caller adds) in place.
+// redirectSafeHeaders survive a redirect to another origin. Everything else is
+// dropped: net/http strips only Authorization, and keeps it for a subdomain or
+// another scheme or port, which leaves credentials with other servers.
 var redirectSafeHeaders = map[string]bool{
 	"User-Agent":        true,
 	"Referer":           true,
@@ -155,7 +155,7 @@ var redirectSafeHeaders = map[string]bool{
 }
 
 // checkRedirect follows redirects but refuses to downgrade an https fetch to
-// plaintext, and drops credentials when the host changes. Fetched bodies become
+// plaintext, and drops credentials when the origin changes. Fetched bodies become
 // HAProxy config and WAF rules, so a plaintext hop is a config-injection path.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
@@ -167,7 +167,7 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		return fmt.Errorf("refusing redirect from https to %s (%s): plaintext hop can rewrite the fetched content",
 			req.URL.Scheme, RedactURL(req.URL.String()))
 	}
-	if req.URL.Host != via[0].URL.Host {
+	if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
 		for name := range req.Header {
 			if !redirectSafeHeaders[name] {
 				req.Header.Del(name)

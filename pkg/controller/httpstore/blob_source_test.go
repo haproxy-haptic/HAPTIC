@@ -61,6 +61,49 @@ func TestBlobSourceStreamsIntoTheEnabledStore(t *testing.T) {
 	assert.Equal(t, ref.Digest, sources[0].Accepted)
 }
 
+// Registries often answer a blob download with a redirect to presigned object
+// storage, which must not receive the registry's credential.
+func TestBlobSourceSendsCredentialsOnlyToItsOrigin(t *testing.T) {
+	for name, tt := range map[string]struct {
+		auth          map[string]any
+		authorization string
+	}{
+		"bearer": {map[string]any{"type": "bearer", "token": "registry-token"}, "Bearer registry-token"},
+		"basic":  {map[string]any{"type": "basic", "username": "reader", "password": "pw"}, "Basic cmVhZGVyOnB3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var storageAuthorization atomic.Value
+			storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				storageAuthorization.Store(r.Header.Get("Authorization"))
+				_, _ = w.Write([]byte("database"))
+			}))
+			defer storage.Close()
+			registry := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != tt.authorization {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				http.Redirect(w, r, storage.URL+"/presigned", http.StatusFound)
+			}))
+			defer registry.Close()
+			bus, logger := testutil.NewTestBusAndLogger()
+			component := New(bus, logger, 0)
+			store, err := blobstore.New(t.TempDir(), 1<<20, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			require.NoError(t, err)
+			component.EnableBlobs(store)
+			bus.Start()
+
+			wrapper := NewHTTPStoreWrapper(t.Context(), component, logger, nil, SourceModeAuthoritative)
+			content, err := wrapper.Fetch(registry.URL+"/getData?type=db", blobFetchOptions(blob.Spec{Unpack: blob.UnpackNone}), tt.auth)
+			require.NoError(t, err)
+			commitInputTransaction(t, wrapper)
+
+			assert.Equal(t, blob.Describe([]byte("database")).Encode(), content)
+			assert.Equal(t, "", storageAuthorization.Load(), "the redirect target is another origin")
+		})
+	}
+}
+
 func TestBlobFetchFailurePublishesAnEvent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("larger than allowed"))

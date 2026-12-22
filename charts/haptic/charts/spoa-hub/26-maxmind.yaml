@@ -26,7 +26,14 @@ templateSnippets:
       {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
       {%- if gf["maxmindLookups"] == nil -%}
+        {{- render "maxmind-credential-publications" -}}
         {%%
+          // A database whose Secret or key is missing is left out, like one not downloaded yet.
+          var published = map[string]map[string]any{}
+          for _, value := range incremental_values("maxmind-credentials", "credentials") {
+            var entry = value.(map[string]any)
+            published[tostring(entry["database"])] = entry["credentials"].(map[string]any)
+          }
           var maxmind = extraContext | dig("maxmind") | fallback(map[string]any{})
           var databases = maxmind | dig("databases") | fallback(map[string]any{})
           var paths = map[string]string{}
@@ -49,7 +56,16 @@ templateSnippets:
             if maxSize != nil {
               options["maxSize"] = toint(maxSize)
             }
-            var handle, fetchErr = blob.Fetch(database | dig_string("", "url"), options)
+            var credentials = map[string]any{}
+            var authSpec = database | dig("auth")
+            if authSpec != nil {
+              var found bool
+              credentials, found = published[name]
+              if !found {
+                continue
+              }
+            }
+            var handle, fetchErr = blob.Fetch(database | dig_string("", "url"), options, credentials)
             if fetchErr != nil {
               fail("extraContext.maxmind.databases." + name + " is invalid: " + fetchErr.Error())
             }
@@ -78,6 +94,75 @@ templateSnippets:
           gf["maxmindDatabaseBytes"] = totalBytes
           gf["maxmindMessage"] = message
         %%}
+      {%- end -%}
+
+  # Which keys of which Secret in the controller's namespace each authenticated
+  # database needs, keyed by database name.
+  util-maxmind-credential-bindings:
+    template: |-
+      {%%
+        var databases = extraContext | dig("maxmind", "databases") | fallback(map[string]any{})
+        var selected = map[string]any{}
+        for _, name := range keys(databases) {
+          var database = databases.(map[string]any)[name]
+          var authSpec = database | dig("auth")
+          if authSpec == nil {
+            continue
+          }
+          var setting = "extraContext.maxmind.databases." + name + ".auth"
+          var authType = database | dig_string("", "auth", "type")
+          var fields = map[string]any{"token": database | dig_string("token", "auth", "secretRef", "key")}
+          if authType == "basic" {
+            fields = map[string]any{
+              "username": database | dig_string("username", "auth", "secretRef", "usernameKey"),
+              "password": database | dig_string("password", "auth", "secretRef", "passwordKey"),
+            }
+          } else if authType != "bearer" {
+            fail(setting + ".type must be bearer or basic, got '" + authType + "'.")
+          }
+          var secretName = database | dig_string("", "auth", "secretRef", "name")
+          if secretName == "" {
+            fail(setting + ".secretRef.name must name a Secret in the controller's namespace.")
+          }
+          selected[name] = map[string]any{"type": authType, "secret": secretName, "fields": fields}
+        }
+      %%}
+      {%- if len(selected) == 0 -%}
+        {{- toJSON(map[string]any{}) -}}
+      {%- else -%}
+        {{- toJSON(map[string]any{"secrets": map[string]any{
+          "namespace": extraContext | dig_string("", "controllerNamespace"),
+          "databases": selected,
+        }}) -}}
+      {%- end -%}
+
+  # Publishes each authenticated database's decoded credentials from its Secret.
+  maxmind-credential-publications:
+    requires: [secrets]
+    incremental:
+      bindingsTemplate: '{{- render "util-maxmind-credential-bindings" -}}'
+      group: maxmind-credentials
+      effects: [publishValue]
+    template: |-
+      {%- var namespace = dig_string(item, "", "metadata", "namespace") -%}
+      {%- var secretName = dig_string(item, "", "metadata", "name") -%}
+      {%- if namespace == props["namespace"] -%}
+        {%- var databases = dig(props, "databases").(map[string]any) -%}
+        {%- for _, database := range keys(databases) -%}
+          {%- var ref = databases[database].(map[string]any) -%}
+          {%- if tostring(ref["secret"]) == secretName -%}
+            {%- var credentials = map[string]any{"type": ref["type"]} -%}
+            {%- var complete = true -%}
+            {%- for field, key := range ref["fields"].(map[string]any) -%}
+              {%- var value, decodeErr = b64decode(dig_string(item, "", "data", tostring(key))) -%}
+              {%- if decodeErr != nil || value == "" -%}{%- complete = false -%}{%- end -%}
+              {%- credentials[field] = value -%}
+            {%- end -%}
+            {%- if complete -%}
+              {{- shared.Publish("credentials", database, map[string]any{"database": database, "credentials": credentials}) -}}
+            {%- end -%}
+          {%- end -%}
+        {%- end -%}
       {%- end -%}
 
   # The databases and lookups under the plugin's [plugins.params], and the

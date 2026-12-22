@@ -370,7 +370,7 @@ A render can also return an empty string for content that hasn't failed: new con
 {%- end %}
 ```
 
-A third optional argument supplies authentication: `{"type": "bearer", "token": "..."}`, `{"type": "basic", "username": "...", "password": "..."}`, or `{"type": "header", "headers": {"X-API-Key": "..."}}`. Unknown authentication types fail the render before any request is sent, regardless of `critical`.
+A third optional argument supplies authentication: `{"type": "bearer", "token": "..."}`, `{"type": "basic", "username": "...", "password": "..."}`, or `{"type": "header", "headers": {"X-API-Key": "..."}}`. Unknown authentication types fail the render before any request is sent, regardless of `critical`. The credential goes only to the URL's own scheme, host and port; a redirect anywhere else is followed without it.
 
 Use the same options and authentication for every call to a URL within one
 render. Conflicting declarations fail the render. Changing a declaration on a
@@ -486,6 +486,22 @@ The second argument is an options map. All keys are optional:
 | `unpack` | string | `none` | `none` keeps the body, `gzip` decompresses it, and `tar.gz` keeps one file of a gzip-compressed tar archive. |
 | `member` | string | none | Archive path of the file `tar.gz` keeps, for example `GeoLite2-City_20261117/GeoLite2-City.mmdb`. Required with `tar.gz`; not allowed otherwise. |
 | `maxSize` | integer | `268435456` (256 MiB) | Largest blob in bytes. For `tar.gz` it bounds the archive up to the end of `member`. A larger download is refused. `--blob-max-size` caps it. |
+
+A third optional argument supplies authentication, in the same form as for
+[`http.Fetch`](#fetch-parameters). Read the credential from a Secret, never from
+plain values, and don't render it anywhere:
+
+```
+{%- var secret = resources.secrets.GetSingle("<namespace>", "<secret-name>") %}
+{%- if secret != nil %}
+{%- var token, _ = b64decode(secret.Data["token"]) %}
+{%- var db, err = blob.Fetch("https://<registry-host>/<path>", map[string]any{"interval": "24h"},
+  map[string]any{"type": "bearer", "token": token}) %}
+{%- end %}
+```
+
+A changed credential is a new declaration, so the blob is downloaded again and
+the handle is empty until that version is accepted.
 
 Use the same options for every call to a URL within one render, and don't fetch
 a URL with both `http.Fetch` and `blob.Fetch`. Conflicting declarations fail the

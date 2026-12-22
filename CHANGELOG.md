@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `blob.Fetch` takes `http.Fetch`'s authentication map as an optional third argument, so a template can download a blob from a registry that needs a bearer token or a username and password.
+
+### Changed
+
+- `http.Fetch` and `blob.Fetch` drop credentials on a redirect that changes the scheme, not only on one that changes the host or port.
+
+### Helm chart
+
+#### Added
+
+- `extraContext.maxmind.databases.<name>.auth` downloads a database with a bearer token or a username and password from a Secret in the release namespace. The credential never leaves the Secret and isn't sent to a redirect target on another origin.
+
 ## [0.15.2] - 2026-12-17
 
 ### Security

@@ -74,6 +74,30 @@ func TestBlobFetchReturnsTheAcceptedHandle(t *testing.T) {
 	}, fetcher.calls[0][1], "blob.Fetch declares a non-critical http.Fetch source")
 }
 
+func TestBlobFetchPassesAuthenticationToTheFetcher(t *testing.T) {
+	fetcher := &recordingFetcher{content: blob.Describe([]byte("database")).Encode()}
+	template := `{%- var token = "s3cret" -%}
+{%- var db, err = blob.Fetch("https://example.com/db", map[string]any{}, map[string]any{"type": "bearer", "token": token}) -%}
+{%- if err != nil %}{{ fail(tostring(err)) }}{% end -%}{{ db.size }}`
+
+	output, err := renderBlobTemplate(t, template, fetcher)
+
+	require.NoError(t, err)
+	assert.Equal(t, "8", output)
+	require.Len(t, fetcher.calls, 1)
+	require.Len(t, fetcher.calls[0], 3)
+	assert.Equal(t, map[string]any{"type": "bearer", "token": "s3cret"}, fetcher.calls[0][2],
+		"blob.Fetch takes http.Fetch's authentication argument")
+}
+
+func TestBlobFetchRefusesExtraArguments(t *testing.T) {
+	fetcher := &recordingFetcher{}
+	_, err := renderBlobTemplate(t, `{%- var db, err = blob.Fetch("https://example.com/db", map[string]any{}, map[string]any{}, map[string]any{}) -%}
+{%- if err != nil %}{{ fail(tostring(err)) }}{% end -%}{{ db.path }}`, fetcher)
+	require.ErrorContains(t, err, "blob.Fetch takes a URL, an options map and an authentication map")
+	assert.Empty(t, fetcher.calls)
+}
+
 func TestBlobFetchReturnsAnEmptyHandleWithoutAcceptedContent(t *testing.T) {
 	for name, fetcher := range map[string]HTTPFetcher{
 		"pending or failed fetch": &recordingFetcher{content: ""},

@@ -1100,3 +1100,37 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: 'maxmind\.databases is set, but spoaHub\.plugins\.maxmind is disabled'
+
+  - it: should pass a database's Secret reference, never a credential
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.maxmind.databases.asn:
+        url: https://registry.example.com/getData?type=asn
+        auth: {type: bearer, secretRef: {name: geo-download, key: token}}
+    documentSelector:
+      path: kind
+      value: HAProxyTemplateConfig
+    asserts:
+      - equal:
+          path: spec.templatingSettings.extraContext.maxmind.databases.asn.auth
+          value: {type: bearer, secretRef: {name: geo-download, key: token}}
+
+  - it: should refuse a database credential given in plain text
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.maxmind.databases.asn:
+        url: https://registry.example.com/getData?type=asn
+        auth: {type: bearer, token: plain-text}
+    asserts:
+      - failedTemplate:
+          errorPattern: "additional properties 'token' not allowed"
+
+  - it: should refuse an unknown database authentication type
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.maxmind.databases.asn:
+        url: https://registry.example.com/getData?type=asn
+        auth: {type: header, secretRef: {name: geo-download}}
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth/type'?: value must be one of"

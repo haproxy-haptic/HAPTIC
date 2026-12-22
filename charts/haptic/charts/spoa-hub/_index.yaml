@@ -54,6 +54,10 @@ _helm_load:
       when: &maxmindOff '{{ if include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.maxmind "root" . "name" "maxmind") }}false{{ else }}true{{ end }}'
     - path: templateSnippets.frontend-spoe-filters-010-maxmind
       when: *maxmindOff
+    - path: templateSnippets.util-maxmind-credential-bindings
+      when: *maxmindOff
+    - path: templateSnippets.maxmind-credential-publications
+      when: *maxmindOff
 
 maps:
   waf-app.map:

@@ -1358,8 +1358,11 @@ controller:
           # Keyed by database name. Each needs an https `url`; `unpack` is
           # none, gzip, or tar.gz with the archive `member` to keep. Optional:
           # `sha256` (refuse any other content), `refreshInterval` (24h),
-          # `timeout` (5m), `retries` (3), and `maxSize` in bytes (256 MiB,
-          # capped by blobs.maxSize).
+          # `timeout` (5m), `retries` (3), `maxSize` in bytes (256 MiB,
+          # capped by blobs.maxSize), and `auth` for a protected download:
+          # {type: bearer, secretRef: {name, key: token}} or {type: basic,
+          # secretRef: {name, usernameKey: username, passwordKey: password}},
+          # naming a Secret in the release namespace.
           databases: {}  # @schema mergeProperties
           # What to look up: `name`, `database`, `path` (record keys or array
           # indexes, such as [country, iso_code] or [subdivisions, "0",

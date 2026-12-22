@@ -49,19 +49,24 @@ func newBlobPackage() native.Package {
 
 // scriggoBlobFetch declares a blob source through the render's http fetcher,
 // so the source shares http.Fetch's refresh, acceptance, and render tracking.
-// A fetch failure returns an empty handle; only an invalid declaration or the
+// The optional third argument is http.Fetch's authentication map. A fetch
+// failure returns an empty handle; only an invalid declaration or the
 // fetcher's own render errors return an error.
-func scriggoBlobFetch(env native.Env, url string, options ...map[string]any) (BlobHandle, error) {
-	if len(options) > 1 {
-		return BlobHandle{}, fmt.Errorf("blob.Fetch takes a URL and one options map, got %d options maps", len(options))
+func scriggoBlobFetch(env native.Env, url string, arguments ...map[string]any) (BlobHandle, error) {
+	if len(arguments) > 2 {
+		return BlobHandle{}, fmt.Errorf("blob.Fetch takes a URL, an options map and an authentication map, got %d maps", len(arguments))
 	}
 	var declared map[string]any
-	if len(options) == 1 {
-		declared = options[0]
+	if len(arguments) >= 1 {
+		declared = arguments[0]
 	}
 	httpOptions, err := blobHTTPOptions(declared)
 	if err != nil {
 		return BlobHandle{}, fmt.Errorf("blob.Fetch: %w", err)
+	}
+	fetchArgs := []any{url, httpOptions}
+	if len(arguments) == 2 && len(arguments[1]) > 0 {
+		fetchArgs = append(fetchArgs, arguments[1])
 	}
 	ctx := env.Context()
 	value, _ := lookupRenderContextValue(ctx, declHTTP)
@@ -69,7 +74,7 @@ func scriggoBlobFetch(env native.Env, url string, options ...map[string]any) (Bl
 	if fetcher == nil || fleetRejectsBlobs(ctx) {
 		return BlobHandle{}, nil
 	}
-	content, err := fetcher.Fetch(url, httpOptions)
+	content, err := fetcher.Fetch(fetchArgs...)
 	if err != nil {
 		return BlobHandle{}, err
 	}
