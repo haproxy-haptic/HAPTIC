@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `http.Fetch` and `blob.Fetch` drop credentials on a redirect that changes the scheme, not only on one that changes the host or port.
 - A rotated `http.Fetch` or `blob.Fetch` credential no longer replaces the source: the accepted content keeps serving while the URL is downloaded again with the new credential, and stays if the new credential is refused.
+- The controller is built against Kubernetes client libraries 0.38.0 and updated Go dependencies, including client-native 6.4.8, gRPC 1.86.0 and klauspost/compress 1.21.0.
 
 ### Helm chart
 
