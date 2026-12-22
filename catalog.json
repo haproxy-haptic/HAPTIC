@@ -11,575 +11,575 @@
     "provenance": {
       "artifacts": {
         "docs": {
-          "digest": "sha256:5d099134fb5129e059737e0392b1b3d147b1a8a243ef65ccb8c8053fa36e48e7",
-          "id": 17577425376,
-          "job_id": 157888873077
+          "digest": "sha256:60c0083910fdf1cd1393e38a4a7378bb52cda7e1cef30163ca70fab9baf5e872",
+          "id": 17592666149,
+          "job_id": 158010476703
         },
         "wasm": {
-          "digest": "sha256:46a19e7cf7dae75049217547cf8ec4dc8a4dc946b25c2b7297c12bc534a05bb9",
-          "id": 17576292054,
-          "job_id": 157883492092
+          "digest": "sha256:f74d5573e27c2dfef6ce20bcf2fcffa54590fd9936232d5af65f8831f2db1f52",
+          "id": 17590159993,
+          "job_id": 158001231549
         }
       },
       "docs": {
-        "commit": "067cf3716ff4a465a8843c67af3c44a1df436980",
+        "commit": "3024e35068a292b9c246f3db7519e0130a8964a0",
         "job": "suite_docs",
-        "pipeline": "51120973443",
+        "pipeline": "51155554974",
         "version": "dev"
       },
       "playground": {
-        "commit": "067cf3716ff4a465a8843c67af3c44a1df436980",
+        "commit": "3024e35068a292b9c246f3db7519e0130a8964a0",
         "job": "suite_wasm",
-        "pipeline": "51120973443",
+        "pipeline": "51155554974",
         "version": "dev"
       },
       "source": {
-        "api_sha": "067cf3716ff4a465a8843c67af3c44a1df436980",
-        "artifact_digest": "sha256:f8683668613f0216bb77bb1fbc9d57df74239c94951de99ef68bb17a711eaca8",
-        "artifact_id": 17577835657,
+        "api_sha": "3024e35068a292b9c246f3db7519e0130a8964a0",
+        "artifact_digest": "sha256:730ce20fa1d70d2604dea54f6e05fb8f29c05a10eaed2bcda1dc712573ff4b9e",
+        "artifact_id": 17593126738,
         "branch": "main",
         "event": "push",
         "job_prefix": "full / ",
         "jobs": [
           {
-            "id": 157885537947,
+            "id": 158007115008,
             "name": "full / acceptance"
           },
           {
-            "id": 157883302143,
+            "id": 158006683978,
             "name": "full / agent-3.0"
           },
           {
-            "id": 157884773745,
+            "id": 158007073945,
             "name": "full / agent-3.4"
           },
           {
-            "id": 157884426277,
+            "id": 158009481982,
             "name": "full / agent-3.5"
           },
           {
-            "id": 157878602198,
+            "id": 158000138334,
             "name": "full / chart"
           },
           {
-            "id": 157885323344,
+            "id": 158007942255,
             "name": "full / chart-minimum"
           },
           {
-            "id": 157884166502,
+            "id": 158007076331,
             "name": "full / ci-image-3.0"
           },
           {
-            "id": 157887656720,
+            "id": 158013441406,
             "name": "full / ci-image-3.2"
           },
           {
-            "id": 157885684078,
+            "id": 158007190307,
             "name": "full / ci-image-3.3"
           },
           {
-            "id": 157887746457,
+            "id": 158014851567,
             "name": "full / ci-image-3.4"
           },
           {
-            "id": 157887545765,
+            "id": 158008936439,
             "name": "full / ci-image-3.5"
           },
           {
-            "id": 157872888436,
+            "id": 157998973917,
             "name": "full / coverage-combined"
           },
           {
-            "id": 157866384739,
+            "id": 157987763540,
             "name": "full / coverage-renderer"
           },
           {
-            "id": 157866387785,
+            "id": 157987763508,
             "name": "full / coverage-rest"
           },
           {
-            "id": 157885452198,
+            "id": 158007451021,
             "name": "full / defaults"
           },
           {
-            "id": 157888873077,
+            "id": 158010476703,
             "name": "full / docs"
           },
           {
-            "id": 157887090568,
+            "id": 158010234867,
             "name": "full / docs-image"
           },
           {
-            "id": 157880369676,
+            "id": 158011230029,
             "name": "full / e2e-api-gateway"
           },
           {
-            "id": 157878647204,
+            "id": 158000514154,
             "name": "full / e2e-cache"
           },
           {
-            "id": 157866386750,
+            "id": 157987762846,
             "name": "full / e2e-hp3.0-1"
           },
           {
-            "id": 157866387853,
+            "id": 157987763726,
             "name": "full / e2e-hp3.0-2"
           },
           {
-            "id": 157875270397,
+            "id": 158000902195,
             "name": "full / e2e-hp3.0-3"
           },
           {
-            "id": 157866385162,
+            "id": 157987761835,
             "name": "full / e2e-hp3.0-4"
           },
           {
-            "id": 157866386050,
+            "id": 157987763141,
             "name": "full / e2e-hp3.2-1"
           },
           {
-            "id": 157871428469,
+            "id": 157995678617,
             "name": "full / e2e-hp3.2-2"
           },
           {
-            "id": 157866388870,
+            "id": 157987764516,
             "name": "full / e2e-hp3.2-3"
           },
           {
-            "id": 157871594628,
+            "id": 157995020848,
             "name": "full / e2e-hp3.2-4"
           },
           {
-            "id": 157866384140,
+            "id": 157987763801,
             "name": "full / e2e-hp3.3-1"
           },
           {
-            "id": 157866384319,
+            "id": 157987761964,
             "name": "full / e2e-hp3.3-2"
           },
           {
-            "id": 157866388688,
+            "id": 157987764232,
             "name": "full / e2e-hp3.3-3"
           },
           {
-            "id": 157866387149,
+            "id": 157987763899,
             "name": "full / e2e-hp3.3-4"
           },
           {
-            "id": 157866388836,
+            "id": 157987764483,
             "name": "full / e2e-hp3.4-1"
           },
           {
-            "id": 157866387484,
+            "id": 157987764513,
             "name": "full / e2e-hp3.4-2"
           },
           {
-            "id": 157866388919,
+            "id": 157987764063,
             "name": "full / e2e-hp3.4-3"
           },
           {
-            "id": 157866387607,
+            "id": 157987763375,
             "name": "full / e2e-hp3.4-4"
           },
           {
-            "id": 157866386080,
+            "id": 157987763147,
             "name": "full / e2e-hp3.5-1"
           },
           {
-            "id": 157866387666,
+            "id": 157987763663,
             "name": "full / e2e-hp3.5-2"
           },
           {
-            "id": 157866388198,
+            "id": 157987763878,
             "name": "full / e2e-hp3.5-3"
           },
           {
-            "id": 157866387616,
+            "id": 157987763811,
             "name": "full / e2e-hp3.5-4"
           },
           {
-            "id": 157866387153,
+            "id": 157987763759,
             "name": "full / e2e-minimum-kubernetes-1"
           },
           {
-            "id": 157866388016,
+            "id": 157987763241,
             "name": "full / e2e-minimum-kubernetes-2"
           },
           {
-            "id": 157866388352,
+            "id": 157987764497,
             "name": "full / e2e-minimum-kubernetes-3"
           },
           {
-            "id": 157866388695,
+            "id": 157987764611,
             "name": "full / e2e-minimum-kubernetes-4"
           },
           {
-            "id": 157883931163,
+            "id": 158005480646,
             "name": "full / e2e-rate-limit"
           },
           {
-            "id": 157883676136,
+            "id": 158010108685,
             "name": "full / gateway-1"
           },
           {
-            "id": 157886894388,
+            "id": 158009055207,
             "name": "full / gateway-2"
           },
           {
-            "id": 157885642342,
+            "id": 158003519914,
             "name": "full / gateway-3"
           },
           {
-            "id": 157887096549,
+            "id": 158006624435,
             "name": "full / gateway-4"
           },
           {
             "conclusion": "success",
-            "id": 157886504215,
+            "id": 158008723582,
             "name": "full / gateway-canary"
           },
           {
-            "id": 157866389085,
+            "id": 157987764008,
             "name": "full / gateway-churn"
           },
           {
-            "id": 157878084770,
+            "id": 158000259784,
             "name": "full / gateway-compatibility-v1.1.0"
           },
           {
-            "id": 157877028037,
+            "id": 157999947297,
             "name": "full / gateway-compatibility-v1.4.0"
           },
           {
-            "id": 157880314149,
+            "id": 158004245410,
             "name": "full / gateway-compatibility-v1.5.1"
           },
           {
-            "id": 157866387894,
+            "id": 157987764135,
             "name": "full / gitops-argo-cert-manager"
           },
           {
-            "id": 157866388291,
+            "id": 157987764533,
             "name": "full / gitops-argo-external"
           },
           {
-            "id": 157873967956,
+            "id": 157999785186,
             "name": "full / gitops-flux-cert-manager"
           },
           {
-            "id": 157866386529,
+            "id": 157987763954,
             "name": "full / gitops-flux-external"
           },
           {
-            "id": 157866387224,
+            "id": 157987763526,
             "name": "full / helm-3.0"
           },
           {
-            "id": 157866387801,
+            "id": 157987763795,
             "name": "full / helm-3.2"
           },
           {
-            "id": 157871712393,
+            "id": 157995751155,
             "name": "full / helm-3.3"
           },
           {
-            "id": 157871969002,
+            "id": 157996419304,
             "name": "full / helm-3.4"
           },
           {
-            "id": 157872888295,
+            "id": 157998973856,
             "name": "full / helm-3.5"
           },
           {
-            "id": 157880335558,
+            "id": 158006151709,
             "name": "full / ingress-1"
           },
           {
-            "id": 157876439179,
+            "id": 158000344479,
             "name": "full / ingress-2"
           },
           {
-            "id": 157885086141,
+            "id": 158007896991,
             "name": "full / ingress-3"
           },
           {
-            "id": 157866385109,
+            "id": 157987761877,
             "name": "full / ingress-4"
           },
           {
-            "id": 157879989011,
+            "id": 158006236548,
             "name": "full / install-without-gateway-current"
           },
           {
-            "id": 157882367639,
+            "id": 158007975458,
             "name": "full / install-without-gateway-minimum"
           },
           {
-            "id": 157866385931,
+            "id": 157987763698,
             "name": "full / integration-3.0"
           },
           {
-            "id": 157866387184,
+            "id": 157987762708,
             "name": "full / integration-3.2"
           },
           {
-            "id": 157866386294,
+            "id": 157987762915,
             "name": "full / integration-3.3"
           },
           {
-            "id": 157866389066,
+            "id": 157987763913,
             "name": "full / integration-3.4"
           },
           {
-            "id": 157866387910,
+            "id": 157987764023,
             "name": "full / integration-3.5"
           },
           {
-            "id": 157886391643,
+            "id": 158007640763,
             "name": "full / lint"
           },
           {
-            "id": 157866388814,
+            "id": 157987764571,
             "name": "full / scale"
           },
           {
-            "id": 157866385784,
+            "id": 157987763821,
             "name": "full / snapshot"
           },
           {
-            "id": 157887941241,
+            "id": 158008112422,
             "name": "full / spoa"
           },
           {
-            "id": 157869765156,
+            "id": 157994368216,
             "name": "full / test-support"
           },
           {
-            "id": 157866384755,
+            "id": 157987762149,
             "name": "full / unit-command-1"
           },
           {
-            "id": 157872599671,
+            "id": 157996210497,
             "name": "full / unit-command-2"
           },
           {
-            "id": 157879745608,
+            "id": 158001620905,
             "name": "full / unit-command-3"
           },
           {
-            "id": 157887501315,
+            "id": 158008553215,
             "name": "full / unit-renderer-1"
           },
           {
-            "id": 157882681747,
+            "id": 158009410568,
             "name": "full / unit-renderer-2"
           },
           {
-            "id": 157886265092,
+            "id": 158008488242,
             "name": "full / unit-renderer-3"
           },
           {
-            "id": 157866388272,
+            "id": 157987764000,
             "name": "full / unit-rest"
           },
           {
-            "id": 157884269845,
+            "id": 158006924064,
             "name": "full / upgrade-0.1.0-current"
           },
           {
-            "id": 157882015813,
+            "id": 158008194690,
             "name": "full / upgrade-0.1.0-minimum"
           },
           {
-            "id": 157878510908,
+            "id": 158000738656,
             "name": "full / upgrade-0.10.0-current"
           },
           {
-            "id": 157866388125,
+            "id": 157987764131,
             "name": "full / upgrade-0.10.0-minimum"
           },
           {
-            "id": 157876737087,
+            "id": 158000774157,
             "name": "full / upgrade-0.11.0-current"
           },
           {
-            "id": 157866388908,
+            "id": 157987764419,
             "name": "full / upgrade-0.11.0-minimum"
           },
           {
-            "id": 157878042601,
+            "id": 158000122967,
             "name": "full / upgrade-0.12.0-current"
           },
           {
-            "id": 157866387938,
+            "id": 157987764454,
             "name": "full / upgrade-0.12.0-minimum"
           },
           {
-            "id": 157878663355,
+            "id": 158001039693,
             "name": "full / upgrade-0.13.0-current"
           },
           {
-            "id": 157866389083,
+            "id": 157987764263,
             "name": "full / upgrade-0.13.0-minimum"
           },
           {
-            "id": 157879259146,
+            "id": 158000507979,
             "name": "full / upgrade-0.13.1-current"
           },
           {
-            "id": 157866388325,
+            "id": 157987764009,
             "name": "full / upgrade-0.13.1-minimum"
           },
           {
-            "id": 157876933163,
+            "id": 158001603066,
             "name": "full / upgrade-0.14.0-current"
           },
           {
-            "id": 157866388872,
+            "id": 157987763995,
             "name": "full / upgrade-0.14.0-minimum"
           },
           {
-            "id": 157878609897,
+            "id": 158000974378,
             "name": "full / upgrade-0.14.1-current"
           },
           {
-            "id": 157866388547,
+            "id": 157987763829,
             "name": "full / upgrade-0.14.1-minimum"
           },
           {
-            "id": 157879197218,
+            "id": 158000879947,
             "name": "full / upgrade-0.15.0-current"
           },
           {
-            "id": 157866388390,
+            "id": 157987763897,
             "name": "full / upgrade-0.15.0-minimum"
           },
           {
-            "id": 157878427544,
+            "id": 158000877326,
             "name": "full / upgrade-0.15.1-current"
           },
           {
-            "id": 157866388365,
+            "id": 157987764045,
             "name": "full / upgrade-0.15.1-minimum"
           },
           {
-            "id": 157879064885,
+            "id": 158000968501,
             "name": "full / upgrade-0.15.2-current"
           },
           {
-            "id": 157866388307,
+            "id": 157987764529,
             "name": "full / upgrade-0.15.2-minimum"
           },
           {
-            "id": 157866387244,
+            "id": 157987763575,
             "name": "full / upgrade-0.2.0-alpha.3-current"
           },
           {
-            "id": 157880706573,
+            "id": 158002721574,
             "name": "full / upgrade-0.2.0-alpha.3-minimum"
           },
           {
-            "id": 157866384908,
+            "id": 157987761947,
             "name": "full / upgrade-0.2.0-current"
           },
           {
-            "id": 157866384282,
+            "id": 157987762068,
             "name": "full / upgrade-0.2.0-minimum"
           },
           {
-            "id": 157878372460,
+            "id": 158000116740,
             "name": "full / upgrade-0.2.1-current"
           },
           {
-            "id": 157874642888,
+            "id": 157998397294,
             "name": "full / upgrade-0.2.1-minimum"
           },
           {
-            "id": 157869572733,
+            "id": 157992173420,
             "name": "full / upgrade-0.2.2-current"
           },
           {
-            "id": 157877132508,
+            "id": 157999295413,
             "name": "full / upgrade-0.2.2-minimum"
           },
           {
-            "id": 157866386181,
+            "id": 157987762719,
             "name": "full / upgrade-0.3.0-current"
           },
           {
-            "id": 157877055671,
+            "id": 157999517664,
             "name": "full / upgrade-0.3.0-minimum"
           },
           {
-            "id": 157866385804,
+            "id": 157987761899,
             "name": "full / upgrade-0.4.0-current"
           },
           {
-            "id": 157876218289,
+            "id": 157999866593,
             "name": "full / upgrade-0.4.0-minimum"
           },
           {
-            "id": 157878345452,
+            "id": 158000199640,
             "name": "full / upgrade-0.4.1-current"
           },
           {
-            "id": 157876828443,
+            "id": 158001487010,
             "name": "full / upgrade-0.4.1-minimum"
           },
           {
-            "id": 157878483622,
+            "id": 158000660103,
             "name": "full / upgrade-0.5.0-current"
           },
           {
-            "id": 157866388477,
+            "id": 157987763833,
             "name": "full / upgrade-0.5.0-minimum"
           },
           {
-            "id": 157879370209,
+            "id": 158000872671,
             "name": "full / upgrade-0.6.0-current"
           },
           {
-            "id": 157866389139,
+            "id": 157987764389,
             "name": "full / upgrade-0.6.0-minimum"
           },
           {
-            "id": 157878706749,
+            "id": 158000838147,
             "name": "full / upgrade-0.7.0-current"
           },
           {
-            "id": 157866387877,
+            "id": 157987763896,
             "name": "full / upgrade-0.7.0-minimum"
           },
           {
-            "id": 157879247250,
+            "id": 158002089967,
             "name": "full / upgrade-0.8.0-current"
           },
           {
-            "id": 157866388631,
+            "id": 157987764053,
             "name": "full / upgrade-0.8.0-minimum"
           },
           {
-            "id": 157878520770,
+            "id": 158000248974,
             "name": "full / upgrade-0.8.1-current"
           },
           {
-            "id": 157866389170,
+            "id": 157987764209,
             "name": "full / upgrade-0.8.1-minimum"
           },
           {
-            "id": 157875316867,
+            "id": 157998998445,
             "name": "full / upgrade-0.9.0-current"
           },
           {
-            "id": 157866388361,
+            "id": 157987764245,
             "name": "full / upgrade-0.9.0-minimum"
           },
           {
-            "id": 157887529785,
+            "id": 158010344583,
             "name": "full / vector"
           },
           {
-            "id": 157883492092,
+            "id": 158001231549,
             "name": "full / wasm"
           }
         ],
@@ -587,18 +587,18 @@
         "profile": "full",
         "repository": "haproxy-haptic/HAPTIC",
         "run_attempt": 1,
-        "run_id": 51120973443,
-        "sha": "067cf3716ff4a465a8843c67af3c44a1df436980",
+        "run_id": 51155554974,
+        "sha": "3024e35068a292b9c246f3db7519e0130a8964a0",
         "source_repository": "haproxy-haptic/HAPTIC",
-        "source_sha": "067cf3716ff4a465a8843c67af3c44a1df436980",
-        "tree": "a9a61ab8d9fac572d8c0d58b6af19f6354b98f61",
+        "source_sha": "3024e35068a292b9c246f3db7519e0130a8964a0",
+        "tree": "4e500bd030bd8b355598ef14b03616ffa6f79e00",
         "version": 2
       },
       "version": "dev"
     },
-    "sha256": "95cf857acd3e7fb1d57676f26bd2fc83ec805c8ac5af05a9478bae1bc08034df",
-    "size": 64744694,
-    "url": "https://github.com/haproxy-haptic/HAPTIC/releases/download/website-content/website-dev-95cf857acd3e7fb1d57676f26bd2fc83ec805c8ac5af05a9478bae1bc08034df.tar.gz"
+    "sha256": "2953a05bc9eb426004549f737dfea4ceaac0b0eeea706d0783a94ceb1926b773",
+    "size": 64788143,
+    "url": "https://github.com/haproxy-haptic/HAPTIC/releases/download/website-content/website-dev-2953a05bc9eb426004549f737dfea4ceaac0b0eeea706d0783a94ceb1926b773.tar.gz"
   },
   "releases": {
     "0.10.0": {
