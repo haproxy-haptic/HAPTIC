@@ -67,6 +67,7 @@ func (t *InputTransaction) RetrySeed() *InputRetrySeed {
 func (t *InputTransaction) adoptRetryInput(
 	url string,
 	descriptor purehttpstore.SourceDescriptor,
+	auth *purehttpstore.AuthConfig,
 ) (*inputFetchResult, bool, error) {
 	t.mu.Lock()
 	if t.state != transactionOpen {
@@ -82,7 +83,7 @@ func (t *InputTransaction) adoptRetryInput(
 		return nil, false, nil
 	}
 	seed, exists := t.retrySeed.inputs[url]
-	if !exists || seed.source == nil || seed.source.Descriptor() != descriptor {
+	if !exists || seed.source == nil || seed.source.Descriptor() != descriptor || !seed.source.UsesCredentials(auth) {
 		t.mu.Unlock()
 		return nil, false, nil
 	}

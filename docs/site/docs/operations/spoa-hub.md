@@ -383,12 +383,13 @@ elsewhere, such as to object storage, the controller follows the redirect
 without the credential.
 
 The controller reads the Secret on every render, so a changed credential takes
-effect without a restart. A new credential counts as a new download source:
-HAPTIC downloads the database again and leaves its lookups out until that
-version is accepted, so keep the old credential valid until then. While the
+effect without a restart: HAPTIC downloads the database again with it right
+away, and the pods keep the version they have until the new download is
+accepted. If the registry refuses the new credential, the pods keep that
+version, the failure counts in `haptic_blob_fetch_errors_total`, and the next
+refresh tries again. You don't need to keep the old credential valid. While the
 Secret or its key is missing, HAPTIC leaves the database out as if it had never
-been downloaded; a refused credential counts in
-`haptic_blob_fetch_errors_total`.
+been downloaded.
 
 `member` is matched against the exact archive path, ignoring a leading `./`, so
 `asn.mmdb` selects that file and never macOS metadata entries such as

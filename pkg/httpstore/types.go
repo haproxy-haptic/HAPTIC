@@ -224,6 +224,9 @@ type SourceState struct {
 type SourceReconcileResult struct {
 	State   SourceState
 	Changed bool
+	// CredentialsChanged reports a new credential for an unchanged source: it
+	// keeps its accepted content and needs a refresh with the new credential.
+	CredentialsChanged bool
 }
 
 // PendingVersion identifies one pending content revision.

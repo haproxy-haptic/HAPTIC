@@ -254,9 +254,9 @@ func TestIncrementalHTTPChangeLookupIsExactAcrossDeclarationsForOneURL(t *testin
 		{options: purehttpstore.FetchOptions{Delay: time.Minute}},
 		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeBasic, Username: "user", Password: "one"}},
 		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeBearer, Token: "one"}},
-		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeBearer, Token: "two"}},
+		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeHeader, Headers: map[string]string{"X-Token": "one"}}},
 		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeHeader, Headers: map[string]string{"X-Key": "one"}}},
-		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeHeader, Headers: map[string]string{"X-Key": "two"}}},
+		{auth: &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeHeader, Headers: map[string]string{"X-Other": "two"}}},
 	}
 	state := newHTTPRegistryTestState()
 	retained := map[uint64]struct{}{}

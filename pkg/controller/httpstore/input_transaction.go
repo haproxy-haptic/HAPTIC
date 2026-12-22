@@ -90,7 +90,7 @@ func (t *InputTransaction) fetch(
 	if err != nil {
 		return purehttpstore.ContentSnapshot{}, err
 	}
-	if result, adopted, adoptErr := t.adoptRetryInput(url, descriptor); adopted || adoptErr != nil {
+	if result, adopted, adoptErr := t.adoptRetryInput(url, descriptor, auth); adopted || adoptErr != nil {
 		if adoptErr != nil {
 			return purehttpstore.ContentSnapshot{}, adoptErr
 		}

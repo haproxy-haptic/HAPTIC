@@ -65,7 +65,9 @@ func (d *DeferredCandidates) schedule(component *Component, source *purehttpstor
 	defer d.mu.Unlock()
 	d.requested = true
 	if previous := d.pending[source.URL()]; previous != nil {
-		if previous.input.source.Descriptor() == source.Descriptor() && component.verifyStagedSource(previous.input.source) {
+		if previous.input.source.Descriptor() == source.Descriptor() &&
+			previous.input.source.UsesCredentials(source.Credentials()) &&
+			component.verifyStagedSource(previous.input.source) {
 			return
 		}
 		previous.cancel()

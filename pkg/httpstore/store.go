@@ -287,7 +287,10 @@ func (s *HTTPStore) ReconcileSource(url string, opts FetchOptions, auth *AuthCon
 	entry, exists := s.cache[url]
 	if exists && entry.sourceDescriptor == spec.descriptor {
 		entry.LastAccessTime = now
-		return SourceReconcileResult{State: sourceState(entry)}, nil
+		return SourceReconcileResult{
+			State:              sourceState(entry),
+			CredentialsChanged: s.updateCredentialsLocked(entry, spec.auth),
+		}, nil
 	}
 
 	if s.nextSourceGeneration == ^uint64(0) {
@@ -341,6 +344,39 @@ func (s *HTTPStore) ReconcileSource(url string, opts FetchOptions, auth *AuthCon
 		State:   sourceState(entry),
 		Changed: true,
 	}, nil
+}
+
+// UpdateCredentials gives an unchanged source a rotated credential and reports
+// whether it changed. The accepted content stays until a refresh with the new
+// credential replaces it.
+func (s *HTTPStore) UpdateCredentials(url string, opts FetchOptions, auth *AuthConfig) (bool, error) {
+	spec, err := normalizeSource(opts, auth)
+	if err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.publicationErrorLocked(); err != nil {
+		return false, err
+	}
+	entry, exists := s.cache[url]
+	if !exists || entry.fixture || entry.sourceDescriptor != spec.descriptor {
+		return false, nil
+	}
+	return s.updateCredentialsLocked(entry, spec.auth), nil
+}
+
+// updateCredentialsLocked drops the validators the old credential obtained, so
+// the next refresh downloads afresh, and fences refreshes still using it.
+func (s *HTTPStore) updateCredentialsLocked(entry *CacheEntry, auth *AuthConfig) bool {
+	if entry.fixture || sameAuthConfig(entry.Auth, auth) {
+		return false
+	}
+	entry.Auth = auth
+	entry.ETag = ""
+	entry.LastModified = ""
+	entry.mutationRevision++
+	return true
 }
 
 type initialFetchSnapshot struct {

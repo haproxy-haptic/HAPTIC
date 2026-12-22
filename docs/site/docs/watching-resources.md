@@ -375,7 +375,9 @@ A third optional argument supplies authentication: `{"type": "bearer", "token": 
 Use the same options and authentication for every call to a URL within one
 render. Conflicting declarations fail the render. Changing a declaration on a
 later render triggers a fresh request; failed validation prevents that response
-from becoming the accepted input.
+from becoming the accepted input. A changed credential alone isn't a new
+declaration: the accepted content stays while HAPTIC refreshes the URL with the
+new credential, and a refused credential keeps it.
 
 Response bodies are capped at 10 MiB. A larger response fails the fetch with `response body exceeds maximum size of N bytes` — it isn't truncated — and the limit is fixed with no per-call override. A failed fetch is then handled per the `critical` setting above.
 
@@ -500,8 +502,9 @@ plain values, and don't render it anywhere:
 {%- end %}
 ```
 
-A changed credential is a new declaration, so the blob is downloaded again and
-the handle is empty until that version is accepted.
+A changed credential downloads the blob again at once. The handle keeps the
+accepted version until the new download is accepted, and keeps it if the new
+credential is refused.
 
 Use the same options for every call to a URL within one render, and don't fetch
 a URL with both `http.Fetch` and `blob.Fetch`. Conflicting declarations fail the

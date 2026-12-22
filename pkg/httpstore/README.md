@@ -65,7 +65,7 @@ Refreshes use ETag and Last-Modified automatically; a 304 returns `changed=false
 
 ## Source authority
 
-The URL, effective fetch options, and authentication form one source declaration. An authoritative declaration change invalidates the accepted body and advances the source generation. The generation fences refreshes and render-local candidates that started under the previous declaration. The controller returns the candidate response to its render but accepts it only when the exact full pipeline succeeds; one stale candidate rejects the complete multi-URL commit. Admission and source-map renders fetch a different declaration into a render-local store instead of calling this shared-store transition.
+The URL, effective fetch options, and authentication scheme form one source declaration; credential values don't. A rotated credential updates the source in place (`UpdateCredentials`): the accepted body stays, the ETag and Last-Modified are dropped so the next refresh downloads afresh, and refreshes still using the old credential can't publish. An authoritative declaration change invalidates the accepted body and advances the source generation. The generation fences refreshes and render-local candidates that started under the previous declaration. The controller returns the candidate response to its render but accepts it only when the exact full pipeline succeeds; one stale candidate rejects the complete multi-URL commit. Admission and source-map renders fetch a different declaration into a render-local store instead of calling this shared-store transition.
 
 ## Size Limit
 
