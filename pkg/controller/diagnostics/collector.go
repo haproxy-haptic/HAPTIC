@@ -23,6 +23,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	validatecontent "k8s.io/apimachinery/pkg/api/validate/content"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/dynamic"
@@ -59,7 +60,7 @@ func New(options *Options, client kubernetes.Interface, dyn dynamic.Interface, a
 	if options == nil || options.Namespace == "" || options.Release == "" || options.ConfigName == "" {
 		return nil, errors.New("diagnostics require a namespace, release, and configuration name")
 	}
-	if len(validation.IsDNS1123Label(options.Namespace)) > 0 || len(validation.IsValidLabelValue(options.Release)) > 0 || len(validation.IsDNS1123Subdomain(options.ConfigName)) > 0 {
+	if len(validation.IsDNS1123Label(options.Namespace)) > 0 || len(validatecontent.IsLabelValue(options.Release)) > 0 || len(validation.IsDNS1123Subdomain(options.ConfigName)) > 0 {
 		return nil, errors.New("diagnostic namespace, release, or configuration name is invalid")
 	}
 	if options.MaxResources <= 0 || options.MaxResponseBytes <= 0 || options.DebugPort < 0 || options.DebugPort > 65535 {

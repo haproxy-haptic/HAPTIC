@@ -25,6 +25,7 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/compression"
 	"github.com/haproxy-haptic/HAPTIC/pkg/dataplane/auxiliaryfiles"
 
+	validatecontent "k8s.io/apimachinery/pkg/api/validate/content"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -88,7 +89,7 @@ func runtimeConfigResourceName(templateConfigName, suffix string) string {
 }
 
 func runtimeConfigLabelValue(runtimeConfigName string) string {
-	if len(validation.IsValidLabelValue(runtimeConfigName)) == 0 {
+	if len(validatecontent.IsLabelValue(runtimeConfigName)) == 0 {
 		return runtimeConfigName
 	}
 	hash := sha256.Sum256([]byte(runtimeConfigName))
