@@ -60,6 +60,11 @@ func sameCacheEntryContent(left, right *CacheEntry) bool {
 		left.LastModified == right.LastModified
 }
 
+// SameAuthConfig reports whether two declarations carry the same credential.
+func SameAuthConfig(left, right *AuthConfig) bool {
+	return sameAuthConfig(left, right)
+}
+
 func sameAuthConfig(left, right *AuthConfig) bool {
 	if left == nil || right == nil {
 		return left == right

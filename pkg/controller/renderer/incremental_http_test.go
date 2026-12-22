@@ -17,6 +17,7 @@ package renderer
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	iradix "github.com/hashicorp/go-immutable-radix/v2"
 	"github.com/stretchr/testify/assert"
@@ -43,12 +44,12 @@ func TestHTTPInputChangeLookupUsesExactURLDescriptorIndex(t *testing.T) {
 	}
 	previous, err := httpstore.DescribeSource(httpstore.FetchOptions{}, &httpstore.AuthConfig{
 		Type:  httpstore.AuthTypeBearer,
-		Token: "previous",
+		Token: "token",
 	})
 	require.NoError(t, err)
-	current, err := httpstore.DescribeSource(httpstore.FetchOptions{}, &httpstore.AuthConfig{
+	current, err := httpstore.DescribeSource(httpstore.FetchOptions{Timeout: time.Minute}, &httpstore.AuthConfig{
 		Type:  httpstore.AuthTypeBearer,
-		Token: "current",
+		Token: "token",
 	})
 	require.NoError(t, err)
 	previousSpec, _, err := state.acquireHTTPInput(httpInputIdentity{url: "https://target.test", descriptor: previous})

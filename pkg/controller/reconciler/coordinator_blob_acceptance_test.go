@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,21 +120,24 @@ func TestConfirmedBlobSurvivesALaterRefusal(t *testing.T) {
 	assert.Equal(t, []string{ref.Digest}, blob.ReferencedDigests(accepted.config))
 }
 
-// The token comes from a watched resource, as a template reads it from a Secret.
-// A new token is a new source declaration, downloaded again before it is used.
-func TestRotatedBlobCredentialIsUsedWithoutARestart(t *testing.T) {
-	database := []byte("database")
-	var validToken atomic.Value
-	validToken.Store("token-1")
+// newRotatingCredentialHarness downloads a blob with a bearer token read from a
+// watched resource, as a template reads it from a Secret. bodies maps each token
+// the server accepts to the blob it serves.
+func newRotatingCredentialHarness(
+	t *testing.T,
+	bodies *atomic.Value,
+	subscribe ...func(*busevents.EventBus),
+) (harness *acceptanceHarness, declare func(token, suffix string)) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+validToken.Load().(string) {
+		body, accepted := bodies.Load().(map[string]string)[r.Header.Get("Authorization")]
+		if !accepted {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write(database)
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
-	ref := blob.Describe(database)
 	cfg := acceptanceConfig()
 	cfg.TemplateSnippets = map[string]config.TemplateSnippet{
 		"routes": {
@@ -146,26 +150,69 @@ func TestRotatedBlobCredentialIsUsedWithoutARestart(t *testing.T) {
 {%- for _, route := range resources.routes.List() -%}{%- token = route | dig_string("", "spec", "token") -%}{%- end -%}
 {%- var db, _ = blob.Fetch("` + server.URL + `", map[string]any{"retries": 0, "timeout": "1s"}, map[string]any{"type": "bearer", "token": token}) -%}` +
 		"\ndb={{ db.path }}{{ render \"routes\" }}"}
-	h := newAcceptanceHarnessWithConfig(t, server.URL, cfg)
+	harness = newAcceptanceHarnessWithConfig(t, server.URL, cfg, subscribe...)
 	store, err := blobstore.New(t.TempDir(), blob.DefaultMaxSize, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	require.NoError(t, err)
-	h.component.EnableBlobs(store)
-	route := func(token, suffix string) map[string]any {
-		route := h.route(server.URL, suffix)
+	harness.component.EnableBlobs(store)
+	declare = func(token, suffix string) {
+		route := harness.route(server.URL, suffix)
 		route["spec"].(map[string]any)["token"] = token
-		return route
+		require.NoError(t, harness.routes.Update(route, []string{"default", "a"}))
 	}
-	require.NoError(t, h.routes.Update(route("token-1", ""), []string{"default", "a"}))
+	declare("token-1", "")
+	return harness, declare
+}
+
+// A rotated credential downloads the blob again, and the accepted blob keeps
+// serving until the new download is accepted.
+func TestRotatedBlobCredentialKeepsTheAcceptedBlobUntilTheNewOneIsAccepted(t *testing.T) {
+	var bodies atomic.Value
+	bodies.Store(map[string]string{"Bearer token-1": "database v1"})
+	var validations <-chan busevents.Event
+	h, declare := newRotatingCredentialHarness(t, &bodies, func(bus *busevents.EventBus) {
+		validations = bus.SubscribeTypes("credential-validations", 8, events.EventTypeProposalValidationRequested)
+	})
+	v1 := blob.Describe([]byte("database v1"))
+	v2 := blob.Describe([]byte("database v2"))
+
+	h.reconcile("start")
+	h.deployedFor("start")
+	require.Equal(t, "db="+v1.Path()+"\n", h.deployedFor("http_content_accepted").config)
+	h.waitForAttempts(0)
+
+	bodies.Store(map[string]string{"Bearer token-1": "database v1", "Bearer token-2": "database v2"})
+	declare("token-2", "!")
+	h.reconcile("token rotated")
+	assert.Equal(t, "db="+v1.Path()+"!\n", h.deployedFor("token rotated").config,
+		"the accepted blob keeps serving while the new credential downloads")
+
+	request := testutil.WaitForEvent[*events.ProposalValidationRequestedEvent](t, validations, testutil.EventTimeout)
+	h.bus.Publish(events.NewProposalValidationCompletedEvent(request.ID, 1))
+	assert.Equal(t, "db="+v2.Path()+"!\n", h.deployedFor("http_content_validated").config,
+		"the blob downloaded with the new credential replaces the old one once accepted")
+}
+
+func TestRefusedBlobCredentialKeepsTheAcceptedBlob(t *testing.T) {
+	var bodies atomic.Value
+	bodies.Store(map[string]string{"Bearer token-1": "database"})
+	var failures <-chan busevents.Event
+	h, declare := newRotatingCredentialHarness(t, &bodies, func(bus *busevents.EventBus) {
+		failures = bus.SubscribeTypes("credential-failures", 8, events.EventTypeBlobFetchFailed)
+	})
+	ref := blob.Describe([]byte("database"))
 
 	h.reconcile("start")
 	h.deployedFor("start")
 	require.Equal(t, "db="+ref.Path()+"\n", h.deployedFor("http_content_accepted").config)
 	h.waitForAttempts(0)
 
-	validToken.Store("token-2")
-	require.NoError(t, h.routes.Update(route("token-2", "!"), []string{"default", "a"}))
-	h.reconcile("token rotated")
-	assert.Equal(t, "db=!\n", h.deployedFor("token rotated").config, "a deploying render withholds the new declaration's blob")
-	assert.Equal(t, "db="+ref.Path()+"!\n", h.deployedFor("http_content_accepted").config,
-		"the server accepts only the new token, so the blob was downloaded with it")
+	declare("token-2", "!")
+	h.reconcile("refused token")
+	assert.Equal(t, "db="+ref.Path()+"!\n", h.deployedFor("refused token").config)
+	failed := testutil.WaitForEvent[*events.BlobFetchFailedEvent](t, failures, 5*time.Second)
+	assert.Contains(t, failed.Error, "401")
+	declare("token-2", "?")
+	h.reconcile("later change")
+	assert.Equal(t, "db="+ref.Path()+"?\n", h.deployedFor("later change").config,
+		"the refused credential leaves the accepted blob in place")
 }

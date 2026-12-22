@@ -810,10 +810,7 @@ func TestSourceReplacementRetiresBatchAndValidatesSurvivingPendingContent(t *tes
 	require.True(t, changed)
 	component.triggerProposalValidation(serverB.URL)
 
-	_, err = component.ReconcileSource(serverA.URL, httpstore.FetchOptions{Critical: true}, &httpstore.AuthConfig{
-		Type:  httpstore.AuthTypeBearer,
-		Token: "replacement",
-	})
+	_, err = component.ReconcileSource(serverA.URL, httpstore.FetchOptions{Critical: true, Timeout: time.Minute}, oldAuth)
 	require.NoError(t, err)
 	replacementRequest := testutil.WaitForEvent[*events.ProposalValidationRequestedEvent](t, requests, testutil.EventTimeout)
 	require.NotEqual(t, retiredRequest.ID, replacementRequest.ID)

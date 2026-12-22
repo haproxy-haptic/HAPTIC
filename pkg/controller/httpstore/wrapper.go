@@ -55,8 +55,10 @@ type HTTPStoreWrapper struct {
 	readOnlyGroup  singleflight.Group
 	mu             sync.Mutex
 	declared       map[string]httpstore.SourceDescriptor
-	snapshots      map[string]httpstore.ContentSnapshot
-	renderFailure  error
+	// declaredAuth holds each URL's credential: it is not part of the descriptor.
+	declaredAuth  map[string]*httpstore.AuthConfig
+	snapshots     map[string]httpstore.ContentSnapshot
+	renderFailure error
 }
 
 // NewIsolatedHTTPStoreWrapper fetches into a render-local cache without refresh timers.
@@ -96,6 +98,7 @@ func NewHTTPStoreWrapperWithRetrySeed(
 		sourceMode:     sourceMode,
 		transientStore: httpstore.New(logger, 0),
 		declared:       make(map[string]httpstore.SourceDescriptor),
+		declaredAuth:   make(map[string]*httpstore.AuthConfig),
 		snapshots:      make(map[string]httpstore.ContentSnapshot),
 	}
 	if sourceMode == SourceModeAuthoritative {
@@ -367,6 +370,9 @@ func (w *HTTPStoreWrapper) fetchSnapshot(url string, opts httpstore.FetchOptions
 	if err := w.declare(url, descriptor); err != nil {
 		return nil, failed, err
 	}
+	if err := w.declareCredentials(url, auth); err != nil {
+		return nil, failed, err
+	}
 	if err := w.rejectOverlaySourceConflict(url, descriptor); err != nil {
 		return nil, failed, err
 	}
@@ -483,6 +489,21 @@ func (w *HTTPStoreWrapper) declare(url string, descriptor httpstore.SourceDescri
 		)
 	}
 	w.declared[url] = descriptor
+	return nil
+}
+
+func (w *HTTPStoreWrapper) declareCredentials(url string, auth *httpstore.AuthConfig) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	previous, exists := w.declaredAuth[url]
+	if exists && !httpstore.SameAuthConfig(previous, auth) {
+		return fmt.Errorf(
+			"http.Fetch: URL %s uses conflicting authentication or options in one render; use one declaration per URL",
+			httpstore.RedactURL(url),
+		)
+	}
+	w.declaredAuth[url] = auth
 	return nil
 }
 

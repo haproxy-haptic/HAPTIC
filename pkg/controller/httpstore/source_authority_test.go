@@ -570,8 +570,9 @@ func TestRetiredTimerCannotRefreshReplacementSource(t *testing.T) {
 	timerGeneration := component.refreshGeneration[server.URL]
 	component.mu.Unlock()
 
-	newAuth := &purehttpstore.AuthConfig{Type: purehttpstore.AuthTypeBearer, Token: "new"}
-	_, err = component.store.ReconcileSource(server.URL, options, newAuth)
+	replacement := options
+	replacement.Timeout = time.Minute
+	_, err = component.store.ReconcileSource(server.URL, replacement, oldAuth)
 	require.NoError(t, err)
 	refreshCalls := atomic.Int32{}
 	component.refreshStoreURL = func(context.Context, string, uint64) (*purehttpstore.PendingVersion, error) {
@@ -607,8 +608,8 @@ func TestValidationOverlayRejectsPendingContentFromAnotherAuthority(t *testing.T
 	overlay := purehttpstore.NewHTTPOverlay(component.store)
 
 	wrapper := NewHTTPStoreWrapper(t.Context(), component, logger, overlay, SourceModeReadOnly)
-	_, err = wrapper.Fetch(server.URL, nil, map[string]any{
-		"type": "bearer", "token": "new",
+	_, err = wrapper.Fetch(server.URL, map[string]any{"timeout": "1m"}, map[string]any{
+		"type": "bearer", "token": "old",
 	})
 	require.ErrorContains(t, err, "pending content from different authentication or options")
 	entry := component.store.GetEntry(server.URL)

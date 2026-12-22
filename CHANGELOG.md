@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `http.Fetch` and `blob.Fetch` drop credentials on a redirect that changes the scheme, not only on one that changes the host or port.
+- A rotated `http.Fetch` or `blob.Fetch` credential no longer replaces the source: the accepted content keeps serving while the URL is downloaded again with the new credential, and stays if the new credential is refused.
 
 ### Helm chart
 

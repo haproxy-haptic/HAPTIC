@@ -409,6 +409,13 @@ func (c *Component) stageSource(
 	if c.stopped {
 		return nil, errors.New("HTTP store stopped before source staging")
 	}
+	rotated, err := c.store.UpdateCredentials(url, opts, auth)
+	if err != nil {
+		return nil, err
+	}
+	if rotated {
+		c.refreshRotatedCredentialLocked(url)
+	}
 	return c.store.StageSource(url, opts, auth)
 }
 
@@ -446,10 +453,31 @@ func (c *Component) ReconcileSource(
 		}
 	}
 	c.reconcileURLLocked(url)
+	if reconciled.CredentialsChanged {
+		c.refreshRotatedCredentialLocked(url)
+	}
 	c.mu.Unlock()
 
 	c.publishValidationRequest(nextRequest)
 	return reconciled.State, nil
+}
+
+// refreshRotatedCredentialLocked downloads a source with its new credential at
+// once. Until that version is accepted, renders keep the accepted one.
+func (c *Component) refreshRotatedCredentialLocked(url string) {
+	state, exists := c.store.GetSourceState(url)
+	if c.stopped || !exists || !state.HasAccepted {
+		return
+	}
+	c.logger.Info("HTTP source credential changed, downloading it again", "url", httpstore.RedactURL(url))
+	if c.requestImmediateRefreshLocked(url) {
+		return
+	}
+	c.refreshCallbacks.Add(1)
+	go func() {
+		defer c.refreshCallbacks.Done()
+		c.refreshURL(url)
+	}()
 }
 
 // CommitInitialCandidates accepts one complete validated render input set.
@@ -727,16 +755,21 @@ func (c *Component) rearmRefresher(url string, generation uint64) {
 func (c *Component) requestImmediateRefresh(url string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.requestImmediateRefreshLocked(url)
+}
 
+// requestImmediateRefreshLocked reports false when the URL has no refresh timer.
+func (c *Component) requestImmediateRefreshLocked(url string) bool {
 	timer, exists := c.refreshers[url]
 	if !exists || c.stopped || !c.refreshManaged[url] {
-		return
+		return false
 	}
 	if c.refreshPending[url] && timer.Stop() {
 		timer.Reset(0)
-		return
+		return true
 	}
 	c.refreshImmediate[url] = true
+	return true
 }
 
 func (c *Component) refresherActiveLocked(url string, generation uint64) bool {

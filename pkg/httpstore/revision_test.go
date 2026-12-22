@@ -481,16 +481,15 @@ func TestHTTPStoreSourceReplacementAndEvictionInvalidateExactTokens(t *testing.T
 
 	store := newRevisionTestStore(time.Second)
 	options := FetchOptions{Critical: true}
-	oldAuth := &AuthConfig{Type: AuthTypeBearer, Token: "old"}
-	newAuth := &AuthConfig{Type: AuthTypeBearer, Token: "new"}
-	_, err := store.Fetch(t.Context(), server.URL, options, oldAuth)
+	auth := &AuthConfig{Type: AuthTypeBearer, Token: "token"}
+	_, err := store.Fetch(t.Context(), server.URL, options, auth)
 	require.NoError(t, err)
-	oldDescriptor, err := DescribeSource(options, oldAuth)
+	oldDescriptor, err := DescribeSource(options, auth)
 	require.NoError(t, err)
 	oldIdentity := oldDescriptor.Identity()
 	old := store.AcceptedSnapshot(server.URL, oldDescriptor)
 
-	reconciled, err := store.ReconcileSource(server.URL, options, newAuth)
+	reconciled, err := store.ReconcileSource(server.URL, FetchOptions{Critical: true, Timeout: time.Minute}, auth)
 	require.NoError(t, err)
 	assert.True(t, reconciled.Changed)
 	assert.False(t, store.VerifySnapshots([]SnapshotToken{old.Token}))
@@ -609,12 +608,9 @@ func TestHTTPStorePresentObservationDoesNotDependOnUnrelatedJournalHistory(t *te
 func TestHTTPStoreDescriptorRetentionIsBoundedByLiveCacheAndJournal(t *testing.T) {
 	store := newRevisionTestStore(0)
 	store.semanticJournalCapacity = 3
-	url := "https://example.test/credentials"
+	url := "https://example.test/declarations"
 	for index := range 100 {
-		_, err := store.ReconcileSource(url, FetchOptions{}, &AuthConfig{
-			Type:  AuthTypeBearer,
-			Token: fmt.Sprintf("credential-%03d", index),
-		})
+		_, err := store.ReconcileSource(url, FetchOptions{Timeout: time.Duration(index+1) * time.Second}, nil)
 		require.NoError(t, err)
 	}
 

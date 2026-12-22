@@ -106,6 +106,30 @@ func (s *HTTPStore) RestageSource(source *StagedSource) (*StagedSource, error) {
 	return s.stageSourceLocked(source.url, &source.spec), nil
 }
 
+// Credentials returns the declared credential, which the descriptor leaves out.
+func (s *StagedSource) Credentials() *AuthConfig {
+	if s == nil {
+		return nil
+	}
+	return s.spec.auth
+}
+
+// UsesCredentials reports whether the declaration carries auth's credential,
+// which its descriptor leaves out.
+func (s *StagedSource) UsesCredentials(auth *AuthConfig) bool {
+	if s == nil {
+		return false
+	}
+	normalized, err := normalizeAuth(auth)
+	if err != nil {
+		return false
+	}
+	if normalized.Type == "" && len(normalized.Headers) == 0 {
+		return s.spec.auth == nil
+	}
+	return sameAuthConfig(s.spec.auth, &normalized)
+}
+
 // Critical reports whether the declaration fails the render when it has no content.
 func (s *StagedSource) Critical() bool {
 	return s != nil && s.spec.options.Critical

@@ -144,17 +144,20 @@ func normalizeAuth(auth *AuthConfig) (AuthConfig, error) {
 	return normalized, nil
 }
 
+// canonicalIdentityAuth keeps the authentication scheme and header names but no
+// credential, so a rotated credential keeps the source and its accepted content.
 func canonicalIdentityAuth(auth *AuthConfig) *AuthConfig {
-	if auth == nil || len(auth.Headers) == 0 {
-		return auth
+	if auth == nil {
+		return nil
 	}
-
-	canonical := *auth
-	canonical.Headers = make(map[string]string, len(auth.Headers))
-	for name, value := range auth.Headers {
-		canonical.Headers[http.CanonicalHeaderKey(name)] = value
+	identity := &AuthConfig{Type: auth.Type}
+	if len(auth.Headers) > 0 {
+		identity.Headers = make(map[string]string, len(auth.Headers))
+		for name := range auth.Headers {
+			identity.Headers[http.CanonicalHeaderKey(name)] = ""
+		}
 	}
-	return &canonical
+	return identity
 }
 
 func describeIdentity(value any) (SourceDescriptor, error) {
