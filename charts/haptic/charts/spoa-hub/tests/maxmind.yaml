@@ -336,3 +336,24 @@ validationTests:
       - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
     assertions:
       - {type: contains, target: rendering_error, pattern: 'maxmind plugin needs about 66 MiB in the spoa-hub sidecar with a lookup cache of 0 entries and 1 MiB of databases locked in memory, above its 65 MiB memory limit'}
+
+  test-spoa-hub-maxmind-databases-from-one-archive:
+    _helm_skip_test: *maxmindSkip
+    description: "Several databases declared from one tar.gz archive with their own members each reach the plugin."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub: *maxmindHub
+      maxmind:
+        databases:
+          vpn: {url: "https://geo.example.test/ip.tar.gz", unpack: tar.gz, member: vpn.mmdb}
+          proxy: {url: "https://geo.example.test/ip.tar.gz", unpack: tar.gz, member: proxy.mmdb}
+        lookups:
+          - {name: vpn, database: vpn, path: [vpn], outputVar: geo_vpn}
+          - {name: proxy, database: proxy, path: [proxy], outputVar: geo_proxy}
+    httpResources:
+      - {url: "https://geo.example.test/ip.tar.gz", content: "asn database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'databases\."vpn"\]\npath = "/var/lib/haptic/blobs/a274d926'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'databases\."proxy"\]\npath = "/var/lib/haptic/blobs/a274d926'}
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'output_var = "geo_proxy"'}

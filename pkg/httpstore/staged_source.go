@@ -85,6 +85,7 @@ func (s *HTTPStore) StageSource(
 	if err != nil {
 		return nil, err
 	}
+	s.registerArchiveMember(url, spec.options, spec.auth)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := s.publicationErrorLocked(); err != nil {

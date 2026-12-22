@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -138,6 +139,29 @@ func CleanMember(member string) string {
 		}
 		member = trimmed
 	}
+}
+
+// memberFragment names the member in a member source's URL fragment, which
+// HTTP requests never carry.
+const memberFragment = "haptic-blob-member="
+
+// MemberURL is the source URL of one tar.gz archive member: the archive URL
+// with the member in its fragment. Members of one archive are separate sources
+// that share its download.
+func MemberURL(archiveURL, member string) string {
+	return ArchiveURL(archiveURL) + "#" + memberFragment + url.QueryEscape(CleanMember(member))
+}
+
+// ArchiveURL returns the URL a source downloads: its URL without the fragment.
+func ArchiveURL(sourceURL string) string {
+	base, _, _ := strings.Cut(sourceURL, "#")
+	return base
+}
+
+// IngestResult is one member's outcome of a multi-member ingest.
+type IngestResult struct {
+	Ref Ref
+	Err error
 }
 
 // Ref identifies one blob version.

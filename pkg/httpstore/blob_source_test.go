@@ -15,6 +15,8 @@
 package httpstore
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -59,6 +61,38 @@ func (s *memorySink) Ingest(_ context.Context, body io.Reader, _ blob.Spec) (blo
 	ref := blob.Describe(data)
 	s.blobs[ref.Digest] = data
 	return ref, nil
+}
+
+// IngestMembers reads the body once and keeps each spec's tar.gz member.
+func (s *memorySink) IngestMembers(_ context.Context, body io.Reader, specs []blob.Spec) []blob.IngestResult {
+	results := make([]blob.IngestResult, len(specs))
+	members := map[string][]byte{}
+	decompressed, err := gzip.NewReader(body)
+	if err == nil {
+		entries := tar.NewReader(decompressed)
+		for {
+			header, nextErr := entries.Next()
+			if nextErr != nil {
+				break
+			}
+			data, _ := io.ReadAll(entries)
+			members[blob.CleanMember(header.Name)] = data
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ingests++
+	for index, spec := range specs {
+		data, found := members[blob.CleanMember(spec.Member)]
+		if !found {
+			results[index].Err = fmt.Errorf("%w: archive has no member %q", blob.ErrRefused, spec.Member)
+			continue
+		}
+		ref := blob.Describe(data)
+		s.blobs[ref.Digest] = data
+		results[index].Ref = ref
+	}
+	return results
 }
 
 func (s *memorySink) count() int {

@@ -59,24 +59,14 @@ func (s *HTTPStore) fetchWithRetry(
 	lastModified string,
 ) (content, newEtag, newLastModified string, err error) {
 	opts = opts.WithDefaults()
+	if s.isArchiveMember(&opts) {
+		return s.fetchArchiveMember(ctx, url, opts, auth, etag, lastModified)
+	}
 
 	var lastErr error
 	for attempt := 0; attempt <= opts.Retries; attempt++ {
-		if attempt > 0 {
-			// Wait before retry with exponential backoff
-			// Cap the exponent to prevent overflow (max ~32x multiplier)
-			exp := min(attempt-1, 5)
-			delay := opts.RetryDelay * time.Duration(1<<exp)
-			s.logger.Log(context.Background(), levelTrace, "retrying HTTP fetch",
-				"url", RedactURL(url),
-				"attempt", attempt+1,
-				"delay", delay.String())
-
-			select {
-			case <-time.After(delay):
-			case <-ctx.Done():
-				return "", "", "", ctx.Err()
-			}
+		if err := s.waitBeforeRetry(ctx, url, &opts, attempt); err != nil {
+			return "", "", "", err
 		}
 
 		content, newEtag, newLastModified, err = s.doFetch(ctx, url, opts, auth, etag, lastModified)
@@ -108,6 +98,27 @@ func (s *HTTPStore) fetchWithRetry(
 	return "", "", "", err
 }
 
+// waitBeforeRetry waits before attempt with exponential backoff; the first
+// attempt doesn't wait.
+func (s *HTTPStore) waitBeforeRetry(ctx context.Context, url string, opts *FetchOptions, attempt int) error {
+	if attempt == 0 {
+		return nil
+	}
+	// Cap the exponent to prevent overflow (max ~32x multiplier)
+	exp := min(attempt-1, 5)
+	delay := opts.RetryDelay * time.Duration(1<<exp)
+	s.logger.Log(context.Background(), levelTrace, "retrying HTTP fetch",
+		"url", RedactURL(url),
+		"attempt", attempt+1,
+		"delay", delay.String())
+	select {
+	case <-time.After(delay):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // doFetch performs a single HTTP GET request and returns the response content
 // along with cache headers (ETag, Last-Modified) for conditional requests.
 func (s *HTTPStore) doFetch(
@@ -117,6 +128,21 @@ func (s *HTTPStore) doFetch(
 	auth *AuthConfig,
 	etag string,
 	lastModified string,
+) (content, etagResult, lastModifiedResult string, err error) {
+	return s.doFetchWith(ctx, url, opts, auth, etag, lastModified, func(ctx context.Context, body io.Reader) (string, error) {
+		return s.readBody(ctx, body, &opts)
+	})
+}
+
+// doFetchWith is doFetch with read consuming an accepted response's body.
+func (s *HTTPStore) doFetchWith(
+	ctx context.Context,
+	url string,
+	opts FetchOptions,
+	auth *AuthConfig,
+	etag string,
+	lastModified string,
+	read func(context.Context, io.Reader) (string, error),
 ) (content, etagResult, lastModifiedResult string, err error) {
 	if err := s.requireBlobSink(&opts); err != nil {
 		return "", "", "", err
@@ -161,7 +187,7 @@ func (s *HTTPStore) doFetch(
 	lastModifiedResult = resp.Header.Get("Last-Modified")
 
 	if resp.StatusCode == http.StatusOK || opts.AcceptStatus.Contains(resp.StatusCode) {
-		content, err = s.readBody(reqCtx, resp.Body, &opts)
+		content, err = read(reqCtx, resp.Body)
 		if err != nil {
 			return "", "", "", err
 		}

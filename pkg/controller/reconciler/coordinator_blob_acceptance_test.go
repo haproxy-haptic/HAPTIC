@@ -15,6 +15,9 @@
 package reconciler
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"io"
 	"log/slog"
 	"net/http"
@@ -215,4 +218,53 @@ func TestRefusedBlobCredentialKeepsTheAcceptedBlob(t *testing.T) {
 	h.reconcile("later change")
 	assert.Equal(t, "db="+ref.Path()+"?\n", h.deployedFor("later change").config,
 		"the refused credential leaves the accepted blob in place")
+}
+
+// Members of one archive declared in one render share its download; a member
+// missing from the archive is left out alone.
+func TestArchiveMembersDeclaredInOneRenderShareOneDownload(t *testing.T) {
+	members := map[string]string{"a.mmdb": "database a", "b.mmdb": "database b", "c.mmdb": "database c"}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		var archive bytes.Buffer
+		compressed := gzip.NewWriter(&archive)
+		writer := tar.NewWriter(compressed)
+		for _, name := range []string{"a.mmdb", "b.mmdb", "c.mmdb"} {
+			_ = writer.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(members[name])), Typeflag: tar.TypeReg})
+			_, _ = writer.Write([]byte(members[name]))
+		}
+		_ = writer.Close()
+		_ = compressed.Close()
+		_, _ = w.Write(archive.Bytes())
+	}))
+	t.Cleanup(server.Close)
+	cfg := acceptanceConfig()
+	cfg.TemplateSnippets = map[string]config.TemplateSnippet{
+		"routes": {
+			Name: "routes", Requires: []string{"routes"},
+			Incremental: &config.IncrementalTemplate{Source: "routes"},
+			Template:    `{{ item | dig_string("", "spec", "suffix") }}`,
+		},
+	}
+	cfg.HAProxyConfig = config.HAProxyConfig{Template: `
+{%- for _, member := range []string{"a.mmdb", "b.mmdb", "c.mmdb", "missing.mmdb"} -%}
+{%- var db, _ = blob.Fetch("` + server.URL + `/db.tar.gz", map[string]any{"retries": 1, "timeout": "1s", "unpack": "tar.gz", "member": member}) -%}
+{{ member }}={{ db.path }}
+{% end -%}
+{{ render "routes" }}`}
+	h := newAcceptanceHarnessWithConfig(t, server.URL, cfg)
+	store, err := blobstore.New(t.TempDir(), blob.DefaultMaxSize, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	require.NoError(t, err)
+	h.component.EnableBlobs(store)
+
+	h.reconcile("start")
+	h.deployedFor("start")
+	accepted := h.deployedFor("http_content_accepted").config
+
+	for _, name := range []string{"a.mmdb", "b.mmdb", "c.mmdb"} {
+		assert.Contains(t, accepted, name+"="+blob.Describe([]byte(members[name])).Path(), "each member is its own blob")
+	}
+	assert.Contains(t, accepted, "missing.mmdb=\n", "a member missing from the archive is left out alone")
+	assert.Equal(t, int32(1), requests.Load(), "the members share one download")
 }

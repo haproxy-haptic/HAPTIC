@@ -154,6 +154,62 @@ func TestIngestUnpacks(t *testing.T) {
 	}
 }
 
+func TestIngestMembersKeepsEachMemberFromOnePass(t *testing.T) {
+	asn, city := []byte("asn database"), []byte("city database")
+	body := tarGz(t, map[string][]byte{
+		"./._asn.mmdb": []byte("resource fork"), "./asn.mmdb": asn, "./city.mmdb": city, "./proxy.mmdb": []byte("unused"),
+	}, "./._asn.mmdb", "./asn.mmdb", "./city.mmdb", "./proxy.mmdb")
+	store, _ := newTestStore(t, 1<<20)
+	reader := &countingBody{reader: bytes.NewReader(body)}
+
+	results := store.IngestMembers(t.Context(), reader, []blob.Spec{
+		{Unpack: blob.UnpackTarGz, Member: "city.mmdb"},
+		{Unpack: blob.UnpackTarGz, Member: "missing.mmdb"},
+		{Unpack: blob.UnpackTarGz, Member: "asn.mmdb", SHA256: blob.Describe(asn).Digest},
+		{Unpack: blob.UnpackTarGz, Member: "proxy.mmdb", SHA256: blob.Describe(asn).Digest},
+	})
+
+	require.Len(t, results, 4)
+	require.NoError(t, results[0].Err)
+	assert.Equal(t, blob.Describe(city), results[0].Ref)
+	require.ErrorIs(t, results[1].Err, blob.ErrRefused, "a missing member is refused alone")
+	assert.ErrorContains(t, results[1].Err, `no member "missing.mmdb"`)
+	require.NoError(t, results[2].Err)
+	assert.Equal(t, asn, readBlob(t, store, results[2].Ref.Digest))
+	require.ErrorIs(t, results[3].Err, blob.ErrRefused, "a pin mismatch refuses only its member")
+	assert.Equal(t, int64(len(body)), reader.read, "the body is read once")
+	assertNoTemporaryFiles(t, store)
+}
+
+func TestIngestMembersAppliesEachMembersSizeLimit(t *testing.T) {
+	first, second := bytes.Repeat([]byte("a"), 2048), bytes.Repeat([]byte("b"), 16)
+	body := tarGz(t, map[string][]byte{"first": first, "second": second}, "first", "second")
+	store, _ := newTestStore(t, 1<<20)
+
+	results := store.IngestMembers(t.Context(), bytes.NewReader(body), []blob.Spec{
+		{Unpack: blob.UnpackTarGz, Member: "first", MaxSize: 1024},
+		{Unpack: blob.UnpackTarGz, Member: "second", MaxSize: 1024},
+		{Unpack: blob.UnpackTarGz, Member: "second", MaxSize: 8192},
+	})
+
+	assert.ErrorContains(t, results[0].Err, "size limit of 1024 bytes", "a member larger than its maxSize is refused")
+	assert.ErrorContains(t, results[1].Err, "size limit of 1024 bytes",
+		"maxSize counts the archive up to the member's end, as for a single member")
+	require.NoError(t, results[2].Err)
+	assert.Equal(t, blob.Describe(second), results[2].Ref)
+}
+
+type countingBody struct {
+	reader io.Reader
+	read   int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.reader.Read(p)
+	b.read += int64(n)
+	return n, err
+}
+
 func TestIngestRefusesContentARetryCannotFix(t *testing.T) {
 	data := bytes.Repeat([]byte("x"), 64)
 	tests := []struct {
