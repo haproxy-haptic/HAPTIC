@@ -165,9 +165,12 @@ templateSnippets:
         {%- end -%}
       {%- end -%}
 
-  # The databases and lookups under the plugin's [plugins.params], and the
-  # memory they cost: the plugin reads each database into memory, and a reload
-  # holds the old and the new version.
+  # The databases, the lookup cache and the lookups under the plugin's
+  # [plugins.params], and the memory the plugin cannot give back. The plugin
+  # maps each database, so its pages are reclaimable page cache and don't count
+  # unless lockDatabases locks them: then twice, because a reload locks a
+  # changed database's new version before the old instance unlocks the old one.
+  # The lookup cache counts at a budget of 256 bytes per entry.
   util-maxmind-params:
     template: |-
       {%- macro MaxmindParams(memoryLimitMiB int) string %}
@@ -176,10 +179,32 @@ templateSnippets:
         {%- var gf = shared.Get("globalFeatures").(map[string]any) %}
         {%- var paths, _ = gf["maxmindDatabases"].(map[string]string) %}
         {%- var lookups, _ = gf["maxmindLookups"].([]any) %}
-        {%- var databaseBytes, _ = gf["maxmindDatabaseBytes"].(int) %}
-        {%- var requiredMiB = 64 + 2*((databaseBytes + (1<<20) - 1) >> 20) %}
+        {%- var cacheSize = toint(extraContext | dig("maxmind", "cacheSize") | fallback(0)) %}
+        {%- if cacheSize < 0 %}
+          {%- fail("extraContext.maxmind.cacheSize is " + tostring(cacheSize) + ", so the maxmind plugin would refuse to start. Set it to 0 (no cache) or a positive number of entries.") %}
+        {%- end %}
+        {%- var lockDatabases = (extraContext | dig("maxmind", "lockDatabases") | fallback(false)) == true %}
+        {%- var requiredMiB = 64 + (cacheSize*256 + (1<<20) - 1) >> 20 %}
+        {%- var lockedMiB = 0 %}
+        {%- if lockDatabases %}
+          {%- var databaseBytes, _ = gf["maxmindDatabaseBytes"].(int) %}
+          {%- lockedMiB = (databaseBytes + (1<<20) - 1) >> 20 %}
+          {%- requiredMiB += 2 * lockedMiB %}
+        {%- end %}
         {%- if memoryLimitMiB > 0 && len(paths) > 0 && requiredMiB > memoryLimitMiB %}
-          {%- fail("The maxmind databases need about " + tostring(requiredMiB) + " MiB in the spoa-hub sidecar, above its " + tostring(memoryLimitMiB) + " MiB memory limit, so it would be OOM-killed on reload. Raise spoaHub.resources.limits.memory to at least " + tostring(requiredMiB) + "Mi.") %}
+          {%- var locked = "" %}
+          {%- var lower = " or lower extraContext.maxmind.cacheSize." %}
+          {%- if lockDatabases %}
+            {%- locked = " and " + tostring(lockedMiB) + " MiB of databases locked in memory" %}
+            {%- lower = ", lower extraContext.maxmind.cacheSize, or unset lockDatabases." %}
+          {%- end %}
+          {%- fail("The maxmind plugin needs about " + tostring(requiredMiB) + " MiB in the spoa-hub sidecar with a lookup cache of " + tostring(cacheSize) + " entries" + locked + ", above its " + tostring(memoryLimitMiB) + " MiB memory limit, so it would be OOM-killed. Raise spoaHub.resources.limits.memory to at least " + tostring(requiredMiB) + "Mi" + lower) %}
+        {%- end %}
+        {%- if cacheSize > 0 && len(paths) > 0 %}
+      cache_size = {{ cacheSize }}
+        {%- end %}
+        {%- if lockDatabases && len(paths) > 0 %}
+      lock_databases = true
         {%- end %}
         {%- for _, name := range keys(paths) %}
 
@@ -203,14 +228,43 @@ templateSnippets:
         {%- end %}
       {%- end macro %}
 
-  # Looks up the client address once per request while a lookup is usable; the
-  # results are txn.hub.maxmind.<outputVar>. Early, so later rules can use them.
+  # Looks up the client address while a lookup is usable; the results are
+  # txn.hub.maxmind.<outputVar>. Early, so later rules can use them. The address
+  # can't change within a connection, so when every lookup reads it (input "ip",
+  # bound to src) only the first request of a connection is looked up: once the
+  # plugin answered, its results move to sess.hub.maxmind.* and later requests
+  # restore them. looked_up is kept apart from the results, so a connection whose
+  # lookups found nothing isn't looked up again, and one whose dispatch failed is.
   frontend-spoe-filters-010-maxmind:
     template: |
       {%- var _ = render "util-maxmind-databases" %}
       {%- var gf = shared.Get("globalFeatures").(map[string]any) %}
       {%- var message = tostring(gf["maxmindMessage"]) %}
       {%- var messages = toStringSlice(extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{})) %}
-      {%- if len(gf["maxmindLookups"].([]any)) > 0 && messages contains message %}
+      {%- var lookups = gf["maxmindLookups"].([]any) %}
+      {%- var perConnection = true %}
+      {%- for _, lookup := range lookups %}
+        {%- if (lookup | dig_string("ip", "input")) != "ip" %}
+          {%- perConnection = false %}
+        {%- end %}
+      {%- end %}
+      {%- if len(lookups) > 0 && messages contains message %}
+        {%- if !perConnection %}
       http-request send-spoe-group spoa-hub-{{ message }} {{ message }}-group
+        {%- else %}
+      http-request send-spoe-group spoa-hub-{{ message }} {{ message }}-group unless { var(sess.hub.maxmind.looked_up) -m found }
+          {%- for _, lookup := range lookups %}
+            {%- var output = lookup | dig_string("", "outputVar") %}
+            {%- for _, name := range []string{output, output + "_status"} %}
+      http-request set-var(sess.hub.maxmind.{{ name }}) var(txn.hub.maxmind.{{ name }}) if { var(txn.hub.maxmind.__status) -m str ok }
+            {%- end %}
+          {%- end %}
+      http-request set-var(sess.hub.maxmind.looked_up) bool(true) if { var(txn.hub.maxmind.__status) -m str ok }
+          {%- for _, lookup := range lookups %}
+            {%- var output = lookup | dig_string("", "outputVar") %}
+            {%- for _, name := range []string{output, output + "_status"} %}
+      http-request set-var(txn.hub.maxmind.{{ name }}) var(sess.hub.maxmind.{{ name }}) unless { var(txn.hub.maxmind.__status) -m found }
+            {%- end %}
+          {%- end %}
+        {%- end %}
       {%- end %}

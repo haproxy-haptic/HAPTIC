@@ -23,6 +23,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 #### Added
 
 - `extraContext.maxmind.databases.<name>.auth` downloads a database with a bearer token or a username and password from a Secret in the release namespace. The credential never leaves the Secret and isn't sent to a redirect target on another origin.
+- `extraContext.maxmind.lockDatabases` locks the GeoIP databases in the spoa-hub's memory, so no lookup reads from disk. Locked databases count twice against `spoaHub.resources.limits.memory`, since a reload locks a new version before it releases the old one, and locking needs a `RLIMIT_MEMLOCK` from the container runtime. A refused lock leaves the databases serving unlocked.
+- `extraContext.maxmind.cacheSize` enables the maxmind plugin's LRU cache of lookup results (default `0`, off). Each entry counts 256 bytes against `spoaHub.resources.limits.memory`.
+
+#### Changed
+
+- GeoIP lookups run once per connection: the first request of a connection sends the client address to the maxmind plugin, and later requests and HTTP/2 streams of that connection reuse the results from session variables. `txn.hub.maxmind.<outputVar>` and its `_status` stay the interface. A new database version reaches an existing connection only when the client reconnects. While any lookup sets an `input` other than `ip`, every request is still looked up.
+- The agent drops a blob's pages from the page cache after writing it, so the memory of a GeoIP database is charged to the spoa-hub that reads it, not to the agent.
+- The bundled maxmind plugin is v0.7.0. It memory-maps the GeoIP databases instead of copying them into the spoa-hub's memory, so their pages are reclaimable page cache. The chart no longer counts database sizes against the spoa-hub memory limit: it requires 64 MiB plus the lookup cache, where it used to require 64 MiB plus twice the databases. Memory above that keeps the databases cached; a lookup on a page the kernel dropped reads it from disk.
+
+#### Fixed
+
+- A new GeoIP database version now takes effect when the spoa-hub reloads the maxmind plugin. The plugin used to keep serving the version it first loaded until the HAProxy pod restarted.
 
 ## [0.15.2] - 2026-12-17
 

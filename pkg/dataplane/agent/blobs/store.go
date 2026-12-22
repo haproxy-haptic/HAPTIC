@@ -131,6 +131,9 @@ func (s *Store) fill(tmp *os.File, digest string, r io.Reader) (int64, error) {
 	if copyErr == nil {
 		copyErr = errors.Join(tmp.Chmod(filePerm), tmp.Sync())
 	}
+	if copyErr == nil {
+		copyErr = dropCache(tmp)
+	}
 	if err := errors.Join(copyErr, tmp.Close()); err != nil {
 		return 0, fmt.Errorf("put blob %s: %w", digest, err)
 	}

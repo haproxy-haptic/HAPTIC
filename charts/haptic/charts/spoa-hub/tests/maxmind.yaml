@@ -60,7 +60,8 @@ validationTests:
         description: Array indexes travel as strings, which the plugin reads as indexes
       - type: contains
         target: haproxy.cfg
-        pattern: 'http-request send-spoe-group spoa-hub-geoip-enrich geoip-enrich-group'
+        pattern: 'http-request send-spoe-group spoa-hub-geoip-enrich geoip-enrich-group unless \{ var\(sess\.hub\.maxmind\.looked_up\) -m found \}'
+        description: The client address is fixed for a connection, so only its first request is looked up
 
   test-spoa-hub-maxmind-pending-database-leaves-its-lookups-out:
     _helm_skip_test: *maxmindSkip
@@ -94,20 +95,70 @@ validationTests:
       - {type: not_contains, target: file:spoa-hub-config.toml, pattern: 'name = "maxmind"'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'send-spoe-group spoa-hub-geoip-enrich'}
 
-  test-spoa-hub-maxmind-databases-over-memory-limit:
+  test-spoa-hub-maxmind-mapped-databases-do-not-count-against-memory:
     _helm_skip_test: *maxmindSkip
-    description: "A reload holds two copies of each database, so databases that would not fit the spoa-hub memory limit fail the render instead of the sidecar being OOM-killed."
+    description: "The plugin maps the databases, so their reclaimable pages don't count against the spoa-hub memory limit; without a lookup cache 64 MiB is enough."
     extraContext:
       haproxyVersion: "3.2"
       spoaHub:
         <<: *maxmindHub
-        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 65}
+        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 64}
       maxmind: *maxmindDatabases
     httpResources:
       - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
       - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
     assertions:
-      - {type: contains, target: rendering_error, pattern: 'maxmind databases need about 66 MiB in the spoa-hub sidecar, above its 65 MiB memory limit'}
+      - type: haproxy_valid
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: 'databases\."city"'}
+      - {type: not_contains, target: file:spoa-hub-config.toml, pattern: 'cache_size'}
+
+  test-spoa-hub-maxmind-cache-size-reaches-the-plugin:
+    _helm_skip_test: *maxmindSkip
+    description: "extraContext.maxmind.cacheSize becomes the plugin's cache_size."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub: *maxmindHub
+      maxmind:
+        <<: *maxmindDatabases
+        cacheSize: 100000
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: '\ncache_size = 100000\n'}
+
+  test-spoa-hub-maxmind-cache-over-memory-limit:
+    _helm_skip_test: *maxmindSkip
+    description: "A lookup cache that would not fit the spoa-hub memory limit next to the plugin's 64 MiB fails the render instead of the sidecar being OOM-killed."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub:
+        <<: *maxmindHub
+        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 112}
+      maxmind:
+        <<: *maxmindDatabases
+        cacheSize: 200000
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'maxmind plugin needs about 113 MiB in the spoa-hub sidecar with a lookup cache of 200000 entries, above its 112 MiB memory limit'}
+
+  test-spoa-hub-maxmind-negative-cache-size:
+    _helm_skip_test: *maxmindSkip
+    description: "A negative cacheSize fails the render; the plugin would refuse it."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub: *maxmindHub
+      maxmind:
+        <<: *maxmindDatabases
+        cacheSize: -1
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext.maxmind.cacheSize is -1'}
 
   test-spoa-hub-maxmind-authenticated-databases-reach-the-plugin:
     _helm_skip_test: *maxmindSkip
@@ -195,3 +246,93 @@ validationTests:
       - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
     assertions:
       - {type: contains, target: rendering_error, pattern: 'maxmind.databases.asn.auth.type must be bearer or basic, got .header.'}
+
+  test-spoa-hub-maxmind-results-kept-per-connection:
+    _helm_skip_test: *maxmindSkip
+    description: "A connection's first request saves every result in session variables once the plugin answered; later requests restore txn.hub.maxmind.* from them instead of dispatching."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub: *maxmindHub
+      maxmind: *maxmindDatabases
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(sess\.hub\.maxmind\.geo_country\) var\(txn\.hub\.maxmind\.geo_country\) if \{ var\(txn\.hub\.maxmind\.__status\) -m str ok \}'
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(sess\.hub\.maxmind\.geo_country_status\) var\(txn\.hub\.maxmind\.geo_country_status\) if \{ var\(txn\.hub\.maxmind\.__status\) -m str ok \}'
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(sess\.hub\.maxmind\.looked_up\) bool\(true\) if \{ var\(txn\.hub\.maxmind\.__status\) -m str ok \}'
+        description: Recorded apart from the results, so a connection whose lookups found nothing is not looked up again, and one whose dispatch failed is
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(txn\.hub\.maxmind\.geo_asn\) var\(sess\.hub\.maxmind\.geo_asn\) unless \{ var\(txn\.hub\.maxmind\.__status\) -m found \}'
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(txn\.hub\.maxmind\.geo_asn_status\) var\(sess\.hub\.maxmind\.geo_asn_status\) unless \{ var\(txn\.hub\.maxmind\.__status\) -m found \}'
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'send-spoe-group spoa-hub-geoip-enrich'
+          - 'set-var\(sess\.hub\.maxmind\.geo_country\)'
+          - 'set-var\(sess\.hub\.maxmind\.looked_up\)'
+          - 'set-var\(txn\.hub\.maxmind\.geo_country\)'
+
+  test-spoa-hub-maxmind-per-request-input-dispatches-every-request:
+    _helm_skip_test: *maxmindSkip
+    description: "A lookup whose input is not the client address can change between a connection's requests, so the message is dispatched on every request and nothing is kept per connection."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub: *maxmindHub
+      maxmind:
+        databases:
+          city: {url: "https://geo.example.test/city.mmdb.gz", unpack: gzip}
+        lookups:
+          - {name: country, database: city, path: [country, iso_code], outputVar: geo_country}
+          - {name: forwarded, database: city, input: forwarded_ip, path: [country, iso_code], outputVar: geo_forwarded}
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request send-spoe-group spoa-hub-geoip-enrich geoip-enrich-group\n'
+      - {type: not_contains, target: haproxy.cfg, pattern: 'sess\.hub\.maxmind'}
+
+  test-spoa-hub-maxmind-lock-databases-reaches-the-plugin:
+    _helm_skip_test: *maxmindSkip
+    description: "extraContext.maxmind.lockDatabases becomes the plugin's lock_databases."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub: *maxmindHub
+      maxmind:
+        <<: *maxmindDatabases
+        lockDatabases: true
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: file:spoa-hub-config.toml, pattern: '\nlock_databases = true\n'}
+
+  test-spoa-hub-maxmind-locked-databases-over-memory-limit:
+    _helm_skip_test: *maxmindSkip
+    description: "Locked pages can't be reclaimed, and a reload locks a changed database's new version while the old one is still locked, so locked databases count twice against the spoa-hub memory limit."
+    extraContext:
+      haproxyVersion: "3.2"
+      spoaHub:
+        <<: *maxmindHub
+        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 65}
+      maxmind:
+        <<: *maxmindDatabases
+        lockDatabases: true
+    httpResources:
+      - {url: "https://geo.example.test/city.mmdb.gz", content: "city database fixture"}
+      - {url: "https://geo.example.test/asn.mmdb", content: "asn database fixture"}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'maxmind plugin needs about 66 MiB in the spoa-hub sidecar with a lookup cache of 0 entries and 1 MiB of databases locked in memory, above its 65 MiB memory limit'}

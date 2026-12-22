@@ -60,7 +60,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 | `api-gateway`    | `v0.1.2`      |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.3`   |
-| `maxmind`         | `v0.5.2`          |
+| `maxmind`         | `v0.7.0`          |
 | `mirror`          | `v0.6.3`           |
 | `rate-limit`      | `v0.6.3`       |
 | `sso-auth`        | `v0.4.4`         |
@@ -82,7 +82,7 @@ HAProxy replicas available during an upgrade.
 - **waf** — runs HTTP request inspection against the Open Worldwide Application Security Project (OWASP) Core Rule Set v4. HAPTIC wires the request phase only — there's no response-body inspection stage, so response compression doesn't interact with the WAF.
 - **external-auth** — implements nginx-style `auth_request` semantics: makes an HTTP subrequest to an upstream auth service and returns allow/deny plus identity headers to HAProxy.
 - **fingerprinting** — computes JA3, JA3N, and JA4 TLS fingerprints from the ClientHello.
-- **maxmind** — performs in-memory MaxMind MMDB lookups: City, Country, Autonomous System Number (ASN), and so on. HAPTIC [delivers the databases](#geolocation-lookups).
+- **maxmind** — performs memory-mapped MaxMind MMDB lookups: City, Country, Autonomous System Number (ASN), and so on. HAPTIC [delivers the databases](#geolocation-lookups).
 - **mirror** — mirrors HTTP requests to a secondary backend for traffic shadowing; used by the gateway library to implement the Gateway API `HTTPRouteFilter` of type `RequestMirror`.
 - **rate-limit** — enforces a shared request budget across HAProxy replicas. It uses the [managed Valkey store or your existing store](#managed-shared-rate-limit-store); choose how requests behave during store or plugin failures there.
 - **sso-auth** — handles OpenID Connect (OIDC) and Security Assertion Markup Language (SAML) 2.0 single sign-on flows with encrypted session cookies.
@@ -410,9 +410,9 @@ For a 260 MB database, `maxSize: 314572800`, `blobs.maxSize: 300Mi` and
 
 ### 2. Use the results
 
-Every request is looked up once, and each result is available as
-`txn.hub.maxmind.<outputVar>`, with `txn.hub.maxmind.<outputVar>_status` set to
-`ok`, `not_found`, or `error`. Add a snippet that uses them:
+Every request gets each result as `txn.hub.maxmind.<outputVar>`, with
+`txn.hub.maxmind.<outputVar>_status` set to `ok`, `not_found`, or `error`. Add a
+snippet that uses them:
 
 ```yaml
 # values.yaml
@@ -431,13 +431,53 @@ produce a country code.
 
 ### Budget the memory
 
-The hub keeps each database in memory and holds the old and the new version
-while it switches to a new one. Budget `spoaHub.resources.limits.memory` at
-64 MiB plus twice the size of your databases, plus what other plugins need: a
-130 MB City database needs about 324 MiB, which the default `384Mi` holds when
-it's the only plugin. HAPTIC refuses a configuration whose databases don't fit,
-and the hub keeps the previous version. The controller's validator doesn't load
-databases.
+The plugin memory-maps each database from the `blobs` volume and reads it into
+the page cache when it loads, so lookups start without disk reads. Page cache
+counts toward the spoa-hub container's memory, but the kernel reclaims it
+instead of OOM-killing the container: when the container reaches
+`spoaHub.resources.limits.memory`, it drops the database pages lookups haven't
+touched recently and keeps the hot part. A lookup that lands on a dropped page
+reads it from disk inside the SPOE call, which takes milliseconds instead of
+microseconds, often more than the plugin's `spoaHub.plugins.maxmind.timeoutMs`
+(10 ms by default), and the request then passes without the variables of that
+lookup. While the hub switches to a new version, both versions are mapped, and
+the old one's pages are freed when it's dropped.
+
+HAPTIC therefore counts only what the plugin can't give back: 64 MiB, plus 256
+bytes per entry of the optional lookup cache, plus what other plugins need. It
+refuses a configuration that doesn't fit, and the hub keeps the previous
+version. Above that, give the limit room for the part of the databases your
+traffic touches; room for all of them keeps every lookup in memory. With a
+130 MB City database as the only plugin's data, the default `384Mi` keeps the
+whole database cached.
+
+`extraContext.maxmind.cacheSize` caches that many lookup results, one per lookup
+and client address, and answers a repeated lookup without reading the database.
+It helps when a few clients make most requests:
+
+```yaml
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        maxmind:
+          cacheSize: 100000  # about 25 MiB of the memory limit
+```
+
+Each new database version starts with an empty cache. The controller's
+validator doesn't load databases.
+
+To keep every lookup off the disk, set `extraContext.maxmind.lockDatabases: true`.
+The plugin then locks the databases in memory (`mlock`), so the kernel can't
+drop their pages, and HAPTIC counts them twice against the memory limit: while
+the hub switches to a new version, the old and the new one are both locked.
+Locking needs a `RLIMIT_MEMLOCK` that covers twice the databases. Kubernetes
+can't set that limit for a container, and a capability doesn't help the
+non-root hub, so it comes from the container runtime on the node, for example
+`LimitMEMLOCK=infinity` in the service unit that starts `containerd`. Where the lock is refused,
+the databases serve unlocked, the hub logs a warning, and
+`plugin_maxmind_lock_failures_total` counts the refusal;
+`plugin_maxmind_locked_bytes` reports the locked bytes.
 
 ### When a database changes or can't be downloaded
 
@@ -447,6 +487,16 @@ download fails, the pods keep the version they have. Until a database's first
 version has been downloaded, HAPTIC leaves its lookups out, and requests pass
 without those variables. `haptic_blob_fetch_errors_total` counts failed
 downloads.
+
+The client address can't change within a connection, so HAPTIC looks it up on
+the first request of each connection and keeps the results for the connection's
+later requests and HTTP/2 streams. A connection whose lookups found nothing
+isn't looked up again; one whose lookup failed, for example by timing out, is.
+As a result, a new database version reaches a connection only when the client
+reconnects, and a long-lived connection keeps the results of the version it
+started with. A lookup with an `input` other than `ip` can change from one
+request to the next, so while any lookup sets one, HAPTIC looks up every
+request.
 
 While an HAProxy pod runs an agent from a release without blob delivery, for
 example during an upgrade, HAPTIC delivers no database and leaves the lookups

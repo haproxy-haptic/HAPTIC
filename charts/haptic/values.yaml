@@ -1369,6 +1369,15 @@ controller:
           # iso_code]), and `outputVar`. `input` names the SPOE argument and
           # defaults to `ip`, the client address.
           lookups: []  # @schema item: object; itemProperties: {name: {type: string}, database: {type: string}, path: {type: array, items: {type: [string, integer]}}, outputVar: {type: string}, input: {type: string}}; itemRequired: [name, database, path, outputVar]
+          # Lookup results the plugin keeps in an LRU cache, one per lookup and
+          # client address; 0 disables it. Each entry counts 256 bytes against
+          # spoaHub.resources.limits.memory.
+          cacheSize: 0  # @schema type: integer; minimum: 0
+          # Lock the databases in memory, so no lookup reads from disk. Needs a
+          # RLIMIT_MEMLOCK from the container runtime that covers twice the
+          # databases; they then count twice against
+          # spoaHub.resources.limits.memory.
+          lockDatabases: false
 
         # OIDC sign-in (haproxy-haptic.org/sso-auth). Each Ingress names a
         # provider Secret in its own namespace; the SPOA hub fetches that
