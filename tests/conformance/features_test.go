@@ -11,13 +11,14 @@
 package conformance
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apiextensionsv1 "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	conformancetests "sigs.k8s.io/gateway-api/conformance/tests"
 	"sigs.k8s.io/gateway-api/pkg/features"
 )
@@ -25,14 +26,11 @@ import (
 func TestMixedTLSConformanceFeatures(t *testing.T) {
 	for _, channel := range []string{"standard", "experimental"} {
 		t.Run(channel, func(t *testing.T) {
-			scheme := runtime.NewScheme()
-			require.NoError(t, apiextensionsv1.AddToScheme(scheme))
 			crd := &apiextensionsv1.CustomResourceDefinition{ObjectMeta: metav1.ObjectMeta{
 				Name:        "httproutes.gateway.networking.k8s.io",
 				Annotations: map[string]string{"gateway.networking.k8s.io/channel": channel},
 			}}
-			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(crd).Build()
-			supported := supportedConformanceFeatures(t, c)
+			supported := supportedConformanceFeatures(t, crdClient{crd: crd})
 			prerequisites := conformancetests.TLSRouteMixedTerminationSameNamespace.Features
 			require.Contains(t, prerequisites, features.SupportTLSRouteModeMixed)
 			require.Subset(t, supported.UnsortedList(), prerequisites)
@@ -57,4 +55,21 @@ func TestRetryCodesFeature(t *testing.T) {
 		_, err := retryCodesFeature(features.AllFeatures.UnsortedList())
 		require.NoError(t, err)
 	})
+}
+
+// crdClient serves Get for one CustomResourceDefinition, the only read
+// supportedConformanceFeatures makes. Any other call panics on the nil
+// embedded client.
+type crdClient struct {
+	client.Client
+	crd *apiextensionsv1.CustomResourceDefinition
+}
+
+func (c crdClient) Get(_ context.Context, key client.ObjectKey, obj client.Object, _ ...client.GetOption) error {
+	out, ok := obj.(*apiextensionsv1.CustomResourceDefinition)
+	if !ok || key.Name != c.crd.Name {
+		return apierrors.NewNotFound(apiextensionsv1.Resource("customresourcedefinitions"), key.Name)
+	}
+	c.crd.DeepCopyInto(out)
+	return nil
 }

@@ -851,7 +851,7 @@ func NewWebhookService(namespace, serviceName string) *corev1.Service {
 				{
 					Name:       "webhook",
 					Port:       443,
-					TargetPort: intstr.FromInt(9443),
+					TargetPort: intstr.FromInt32(9443),
 					Protocol:   corev1.ProtocolTCP,
 				},
 			},
@@ -1043,7 +1043,7 @@ func NewBlocklistService(namespace string) *corev1.Service {
 			Ports: []corev1.ServicePort{
 				{
 					Port:       80,
-					TargetPort: intstr.FromInt(80),
+					TargetPort: intstr.FromInt32(80),
 					Protocol:   corev1.ProtocolTCP,
 				},
 			},
@@ -1125,7 +1125,7 @@ func NewDebugService(namespace, deploymentName string, debugPort int32) *corev1.
 				{
 					Name:       "debug",
 					Port:       debugPort,
-					TargetPort: intstr.FromInt(int(debugPort)),
+					TargetPort: intstr.FromInt32(debugPort),
 					Protocol:   corev1.ProtocolTCP,
 				},
 			},
@@ -1150,7 +1150,7 @@ func NewMetricsService(namespace, deploymentName string, metricsPort int32) *cor
 				{
 					Name:       "metrics",
 					Port:       metricsPort,
-					TargetPort: intstr.FromInt(int(metricsPort)),
+					TargetPort: intstr.FromInt32(metricsPort),
 					Protocol:   corev1.ProtocolTCP,
 				},
 			},

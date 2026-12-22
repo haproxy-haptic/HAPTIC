@@ -18,7 +18,7 @@ import (
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/crdwatch"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/validator"
 
-	apiextensionsclientset "k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset"
+	apiextensionsclientset "k8s.io/apiextensions-api/pkg/client/clientset/clientset"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"

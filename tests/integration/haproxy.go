@@ -228,7 +228,7 @@ func haproxyPod(name, namespace string, cfg *HAProxyConfig) *corev1.Pod {
 					StartupProbe: &corev1.Probe{
 						ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{
 							Path: api.PathReadyz,
-							Port: intstr.FromInt(int(cfg.AgentPort)),
+							Port: intstr.FromInt32(cfg.AgentPort),
 						}},
 						PeriodSeconds:    2,
 						FailureThreshold: 60,
@@ -236,7 +236,7 @@ func haproxyPod(name, namespace string, cfg *HAProxyConfig) *corev1.Pod {
 					LivenessProbe: &corev1.Probe{
 						ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{
 							Path: api.PathHealthz,
-							Port: intstr.FromInt(int(cfg.AgentPort)),
+							Port: intstr.FromInt32(cfg.AgentPort),
 						}},
 						PeriodSeconds:    5,
 						FailureThreshold: 3,

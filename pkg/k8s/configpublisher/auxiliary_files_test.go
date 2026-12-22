@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	haproxyv1alpha1 "github.com/haproxy-haptic/HAPTIC/pkg/apis/haproxytemplate/v1alpha1"
+	validatecontent "k8s.io/apimachinery/pkg/api/validate/content"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // runtimeConfigOwnerRefs and runtimeConfigLabels are pure helpers shared by all
@@ -158,7 +158,7 @@ func TestRuntimeConfigLabels_LongOwnerUsesValidStableValue(t *testing.T) {
 	})
 	value := got[runtimeConfigLabelKey]
 	assert.NotEqual(t, longOwner, value)
-	assert.Empty(t, validation.IsValidLabelValue(value))
+	assert.Empty(t, validatecontent.IsLabelValue(value))
 	assert.Equal(t, value, runtimeConfigLabelValue(longOwner))
 }
 
