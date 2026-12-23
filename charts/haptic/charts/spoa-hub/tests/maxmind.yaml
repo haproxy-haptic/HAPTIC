@@ -21,6 +21,10 @@ _fx:
     plugins:
       - {name: maxmind, library: libmaxmind_plugin.so, messages: ["geoip-enrich"], timeoutMs: 10, dependsOn: [], params: ""}
   maxmindDatabases: &maxmindDatabases
+    # off unless a test turns them on: the deployment's extraContext lies beneath a test's own, so a deployment's
+    # cache or locking would otherwise reach the memory checks of every test here
+    cacheSize: 0
+    lockDatabases: false
     databases:
       city: {url: "https://geo.example.test/city.mmdb.gz", unpack: gzip}
       asn: {url: "https://geo.example.test/asn.mmdb"}

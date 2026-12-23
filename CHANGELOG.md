@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Fixed
+
+- The bundled GeoIP validation tests pass in a deployment that sets `extraContext.maxmind.cacheSize` or `lockDatabases`. The deployment's values used to reach the tests' 64 MiB memory checks, so the controller refused the configuration.
+
 ## [0.16.0] - 2026-12-23
 
 ### Added
