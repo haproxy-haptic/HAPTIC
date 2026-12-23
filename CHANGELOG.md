@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Fixed
+
+- The plugins' derived concurrency ceiling (`maxConcurrency` of `waf` and `api-gateway`) no longer counts the sidecar memory the maxmind plugin holds. The databases' `maxSize` (or `blobs.maxSize` without one) and the lookup cache (256 bytes per `cacheSize` entry) come off the memory before the 8 MiB per call. Raising the hub's memory for GeoIP databases used to raise the ceiling as if it were room for more concurrent calls.
+
 ## [0.16.1] - 2026-12-23
 
 ### Helm chart

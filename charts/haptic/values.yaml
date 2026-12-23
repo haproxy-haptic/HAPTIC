@@ -2491,8 +2491,9 @@ spoaHub:
       # Admission concurrency (ADR-0002). Bound work exactly as for Coraza:
       # adaptive by default so the right concurrency is found from live latency
       # with no manual tuning, and maxConcurrency is the ceiling — derived from
-      # the sidecar's memory so it self-scales across small and large
-      # deployments. Set adaptiveConcurrency: false for a fixed cap.
+      # the sidecar's memory (less what the maxmind plugin holds) so it
+      # self-scales across small and large deployments. Set
+      # adaptiveConcurrency: false for a fixed cap.
       adaptiveConcurrency: true
       maxConcurrency: '{{ include "haptic.spoaHub.adaptiveCeiling" . }}'  # @schema type: [integer, string]
       maxQueue: 0  # @schema type: [integer, string]
@@ -2524,7 +2525,8 @@ spoaHub:
       # the controller's CEILING (a runaway backstop), derived from the sidecar's
       # MEMORY (concurrency = blocking OS threads, so memory is the binding
       # resource, not cores) so it self-scales: give the sidecar more memory and
-      # the ceiling rises. Set adaptiveConcurrency: false for a fixed cap, or set
+      # the ceiling rises. Memory the maxmind plugin holds (its databases'
+      # maxSize and its lookup cache) does not count. Set adaptiveConcurrency: false for a fixed cap, or set
       # maxConcurrency to a literal to override the derived ceiling.
       # maxQueue: checks above the limit wait for a slot within timeoutMs; 0 rejects them at once.
       adaptiveConcurrency: true
