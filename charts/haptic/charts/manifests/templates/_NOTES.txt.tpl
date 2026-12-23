@@ -62,7 +62,7 @@ Agent mutual TLS:
 {{- end }}
   Persistent renewal failures can expire certificates and stop agent updates.
   Check expiry and recovery procedures:
-    https://haproxy-haptic.org/docs/0.16.1/operations/agent-certificates/#check-expiry
+    https://haproxy-haptic.org/docs/0.16.2/operations/agent-certificates/#check-expiry
 {{- else }}
   Your certificate manager must renew both identities and maintain peer trust.
 {{- end }}
@@ -159,5 +159,5 @@ Next Steps:
 {{- end }}
 
 Documentation:
-  https://haproxy-haptic.org/docs/0.16.1/
+  https://haproxy-haptic.org/docs/0.16.2/
 {{ end }}

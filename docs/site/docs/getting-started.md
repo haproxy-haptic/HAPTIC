@@ -32,7 +32,7 @@ unreleased features.
 
 ```bash
 helm install haptic oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-  --version 0.16.1 \
+  --version 0.16.2 \
   --namespace haptic --create-namespace
 ```
 
