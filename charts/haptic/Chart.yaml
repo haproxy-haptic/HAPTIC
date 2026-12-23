@@ -117,7 +117,7 @@ annotations:
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
     - kind: fixed
-      description: The bundled GeoIP validation tests pass in a deployment with a lookup cache or locked databases
+      description: The plugins' derived concurrency ceiling leaves out the memory the GeoIP databases and lookup cache hold
   artifacthub.io/containsSecurityUpdates: "false"
 
   # Links
