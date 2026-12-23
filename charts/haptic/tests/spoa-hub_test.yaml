@@ -249,6 +249,75 @@ tests:
           path: spec.templatingSettings.extraContext.spoaHub.plugins[?(@.name=="waf")].library
           value: libwaf_rust_plugin.so
 
+  # The adaptive ceiling budgets ~8 MiB per in-flight plugin call from the
+  # hub's memory after a 128 MiB reserve: (512 - 128) / 8 = 48.
+  - it: should derive the plugin ceiling from the hub's memory
+    template: spoa-hub-configmap.yaml
+    set:
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.resources.limits.memory: 512Mi
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'name = "waf"\n(?:[^\n]*\n){3}max_concurrency = 48\n'
+
+  # Memory a deployment gives the hub for GeoIP databases holds database pages
+  # and lookup results, not plugin calls: raising it for databases must not
+  # raise the ceiling. The databases' maxSize (unpacked bytes) and the lookup
+  # cache (256 bytes per entry) come off the budget:
+  # (640 - 128 - 256 - 24) / 8 = 29.
+  - it: should leave the maxmind databases and lookup cache out of the plugin ceiling
+    template: spoa-hub-configmap.yaml
+    set:
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.resources.limits.memory: 640Mi
+      controller.config.templatingSettings.extraContext.maxmind:
+        databases:
+          lean: {url: https://geo.example.com/lean.mmdb.gz, unpack: gzip, maxSize: 268435456}
+        lookups:
+          - {name: country, database: lean, path: [country], outputVar: geo_country}
+        cacheSize: 100000
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'name = "waf"\n(?:[^\n]*\n){3}max_concurrency = 29\n'
+
+  # A database without maxSize may grow to blobs.maxSize (256Mi by default):
+  # two of 128 MiB and one of blobs.maxSize take 512 MiB, so
+  # (1024 - 128 - 512) / 8 = 48.
+  - it: should count a database without maxSize at blobs.maxSize
+    template: spoa-hub-configmap.yaml
+    set:
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.resources.limits.memory: 1Gi
+      controller.config.templatingSettings.extraContext.maxmind:
+        databases:
+          city: {url: https://geo.example.com/city.mmdb, maxSize: 134217728}
+          asn: {url: https://geo.example.com/asn.mmdb, maxSize: 134217728}
+          isp: {url: https://geo.example.com/isp.mmdb}
+        lookups:
+          - {name: country, database: city, path: [country], outputVar: geo_country}
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'name = "waf"\n(?:[^\n]*\n){3}max_concurrency = 48\n'
+
+  # A hub whose memory the databases take keeps the floor of 8 calls.
+  - it: should keep the ceiling's floor when the databases take the hub's memory
+    template: spoa-hub-configmap.yaml
+    set:
+      spoaHub.plugins.waf.enabled: true
+      spoaHub.resources.limits.memory: 256Mi
+      controller.config.templatingSettings.extraContext.maxmind:
+        databases:
+          city: {url: https://geo.example.com/city.mmdb, maxSize: 268435456}
+        lookups:
+          - {name: country, database: city, path: [country], outputVar: geo_country}
+    asserts:
+      - matchRegex:
+          path: data["config.toml"]
+          pattern: 'name = "waf"\n(?:[^\n]*\n){3}max_concurrency = 8\n'
+
   # A burst of parallel requests above the adaptive limit must wait for a
   # slot inside Coraza's budget instead of being refused at once as
   # waf_degraded.

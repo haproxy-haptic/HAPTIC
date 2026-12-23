@@ -579,13 +579,34 @@ ceiling is a backstop, not the operating point.
 Formula: reserve ~128MB for the waf ruleset + Go runtime, budget ~8MB per
 concurrent call (thread stack + per-transaction buffers), clamp to [8, 256].
 Reads the sidecar memory limit (the hard OOM boundary), falling back to the
-request. Argument: the root context (`.`).
+request. Memory the maxmind plugin holds is not the plugins' to spend: a
+deployment that raises the hub's memory for its GeoIP databases gets no more
+concurrent calls from it. So the budget leaves out the delivered databases
+(each one's maxSize, unpacked bytes, or blobs.maxSize without one) and the
+lookup cache (256 bytes per cacheSize entry) while the plugin is on.
+Argument: the root context (`.`).
 */}}
 {{- define "haptic.spoaHub.adaptiveCeiling" -}}
 {{- $res := .Values.spoaHub.resources | default dict -}}
 {{- $mem := dig "limits" "memory" (dig "requests" "memory" "" $res) $res -}}
 {{- $memMB := include "haptic.memoryToMB" $mem | int -}}
-{{- $ceiling := div (sub $memMB 128) 8 -}}
+{{- $budget := sub $memMB 128 -}}
+{{- $maxmind := .Values.controller.config.templatingSettings.extraContext.maxmind | default dict -}}
+{{- $databases := get $maxmind "databases" | default dict -}}
+{{- if $databases -}}
+  {{- $bytes := 0 -}}
+  {{- $default := include "haptic.memoryToMB" (dig "maxSize" "" (.Values.blobs | default dict)) | int -}}
+  {{- range $name, $db := $databases -}}
+    {{- if and (kindIs "map" $db) (hasKey $db "maxSize") -}}
+      {{- $bytes = add $bytes (int64 (get $db "maxSize")) -}}
+    {{- else -}}
+      {{- $bytes = add $bytes (mul $default 1048576) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- $bytes = add $bytes (mul (int64 (get $maxmind "cacheSize" | default 0)) 256) -}}
+  {{- $budget = sub $budget (div $bytes 1048576) -}}
+{{- end -}}
+{{- $ceiling := div $budget 8 -}}
 {{- max 8 (min 256 $ceiling) -}}
 {{- end -}}
 
