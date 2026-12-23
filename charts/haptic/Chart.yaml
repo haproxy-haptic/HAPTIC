@@ -5,8 +5,8 @@ type: application
 # The oldest Kubernetes release still maintained upstream. Never below 1.33: the
 # HAProxy pod's helpers are native sidecars, which outlive HAProxy while it drains.
 kubeVersion: ">=1.35.0-0"
-version: 0.15.2
-appVersion: "0.15.2"
+version: 0.16.0
+appVersion: "0.16.0"
 # Template libraries are packaged as conditional subcharts so a release only
 # carries the source of the libraries it enables — disabled subcharts are
 # pruned from the Helm release Secret, keeping it under the 1 MiB limit. The
@@ -90,7 +90,7 @@ annotations:
   # Document all component images (Artifact Hub standard)
   artifacthub.io/images: |
     - name: controller
-      image: ghcr.io/haproxy-haptic/haptic:0.15.2-haproxy3.4
+      image: ghcr.io/haproxy-haptic/haptic:0.16.0-haproxy3.4
       platforms:
         - linux/amd64
         - linux/arm64
@@ -101,12 +101,12 @@ annotations:
         - linux/amd64
         - linux/arm64
     - name: spoa-hub
-      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.15.2
+      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.16.0
       platforms:
         - linux/amd64
         - linux/arm64
     - name: varnish
-      image: ghcr.io/haproxy-haptic/haptic/varnish:0.15.2
+      image: ghcr.io/haproxy-haptic/haptic/varnish:0.16.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -116,16 +116,24 @@ annotations:
 
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
-    - kind: security
-      description: Update HAProxy to 3.0.33, 3.2.29, 3.3.20, 3.4.10 (default), and 3.5.1 for security fixes
+    - kind: added
+      description: Download GeoIP databases and blob.Fetch blobs with a bearer token or username and password from a Secret
+    - kind: added
+      description: Download a tar.gz archive once for all its blob.Fetch members
+    - kind: changed
+      description: Keep the accepted blob or HTTP content while a rotated credential downloads again
+    - kind: changed
+      description: Bundle the maxmind plugin v0.7.0, which memory-maps databases and adds a lookup cache and memory locking
+    - kind: changed
+      description: Look up GeoIP data once per connection
     - kind: fixed
-      description: Share TCPRoute backend weights across ready endpoints
-  artifacthub.io/containsSecurityUpdates: "true"
+      description: A new GeoIP database version takes effect when the spoa-hub reloads the maxmind plugin
+  artifacthub.io/containsSecurityUpdates: "false"
 
   # Links
   artifacthub.io/links: |
     - name: Documentation
-      url: https://haproxy-haptic.org/docs/0.15.2/
+      url: https://haproxy-haptic.org/docs/0.16.0/
     - name: Issue Tracker
       url: https://github.com/haproxy-haptic/HAPTIC/issues
 
