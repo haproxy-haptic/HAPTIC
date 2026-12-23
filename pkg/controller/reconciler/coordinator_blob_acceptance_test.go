@@ -85,8 +85,14 @@ func TestRefusedBlobIsRevokedThroughTheCoordinator(t *testing.T) {
 	assert.False(t, revoked.Restored)
 	assert.Equal(t, "db=\n", h.deployedFor("http_content_revoked").config, "the render without the revoked blob deploys")
 	h.waitForAttempts(attempts)
+	attempts = h.coordinator.ledger.attempted.Load()
+	sequence := h.component.AcceptanceSequence()
 	h.reconcile("same inputs")
 	assert.Equal(t, "db=\n", h.deployedFor("same inputs").config, "the refused output is not accepted again against the same inputs")
+	// The attempt this render requests reads the inputs current when it runs;
+	// changing them first would let it accept the blob against the new ones.
+	h.waitForAttempts(attempts)
+	assert.Equal(t, sequence, h.component.AcceptanceSequence(), "the attempt against the same inputs accepts nothing")
 
 	require.NoError(t, h.routes.Update(h.route(server.URL, "!"), []string{"default", "a"}))
 	h.reconcile("inputs change")
