@@ -10,6 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-24
+
+### Helm chart
+
+#### Fixed
+
+- `haproxy-haptic.org/src-ip-header` and `haproxy.org/src-ip-header` set the client address before any rule reads it. The rate-limit allowlists, source-range access control, the SPOA hub's shared and client rate limits, the WAF and the GeoIP lookup used to judge the address of the proxy in front of HAProxy on such routes. The client connection limit keys on the TCP peer, also after an operator snippet's `set-src`.
+
 ## [0.17.0] - 2026-12-24
 
 ### Helm chart
@@ -24,7 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Fixed
 
-- `haproxy-haptic.org/src-ip-header` and `haproxy.org/src-ip-header` set the client address before any rule reads it. The rate-limit allowlists, source-range access control, the SPOA hub's shared and client rate limits, the WAF and the GeoIP lookup used to judge the address of the proxy in front of HAProxy on such routes. The client connection limit keys on the TCP peer, also after an operator snippet's `set-src`.
 - `DispatchSharedRateLimit` can be called more than once for one request. Each call clears the previous call's hub results before its own exchange, so a second budget whose exchange times out or finds the hub down reads as unavailable instead of inheriting the first call's verdict. The `X-RateLimit-*` headers and the `rate_limit_allowed` and `rate_limit_remaining` log fields report the last dispatched budget.
 
 ## [0.16.2] - 2026-12-23
