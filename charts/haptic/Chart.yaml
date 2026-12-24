@@ -116,13 +116,9 @@ annotations:
 
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
-    - kind: added
-      description: extraContext.clientRateLimits gives classes of clients a fleet-wide budget across all routes, in addition to the route's own
-    - kind: changed
-      description: Per-client limits count an IPv6 client by its /64 (extraContext.clientKey.ipv6PrefixLength) instead of its full address
     - kind: fixed
-      description: DispatchSharedRateLimit can be called more than once per request without inheriting the previous call's verdict
-  artifacthub.io/containsSecurityUpdates: "false"
+      description: src-ip-header sets the client address before the allowlists, access control, shared and client rate limits, WAF and GeoIP read it
+  artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
   artifacthub.io/links: |
