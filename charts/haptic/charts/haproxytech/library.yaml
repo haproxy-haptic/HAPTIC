@@ -2018,10 +2018,11 @@ validationTests:
     extraContext:
       spoaHub:
         enabled: true
-        haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-ratelimit"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
+        haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-ratelimit", "check-request"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
         hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
         plugins:
           - {name: rate-limit, library: librate_limit_plugin.so, messages: ["check-ratelimit"], timeoutMs: 50, dependsOn: [], params: ""}
+          - {name: waf, library: libwaf_plugin.so, messages: ["check-request"], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On"}
       clientRateLimits:
         anonymous: {variable: txn.anonymous, requests: 600, period: 1m}
     fixtures:
