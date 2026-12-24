@@ -857,6 +857,13 @@ controller:
             private-10: {enabled: true, cidr: 10.0.0.0/8}
             private-172: {enabled: true, cidr: 172.16.0.0/12}
             private-192: {enabled: true, cidr: 192.168.0.0/16}
+        # What a per-client limit counts as one client: an IPv4 address, or the
+        # IPv6 prefix of this many bits. Rate limits, connection limits, the
+        # WAF client penalty and client-scope bandwidth limits key on it. One
+        # subscriber gets at least a /64, so a longer prefix gives each of its
+        # addresses its own budget; 128 keys every IPv6 address separately.
+        clientKey:
+          ipv6PrefixLength: 64  # @schema minimum: 1; maximum: 128
         # HTTP/3 over QUIC. Every TLS-terminating HTTPS listener gets a UDP twin
         # on the same port with the same certificates, the HAProxy Service and
         # container get a UDP port, and responses carry an `alt-svc` header that

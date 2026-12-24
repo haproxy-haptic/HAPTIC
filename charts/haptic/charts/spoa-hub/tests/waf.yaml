@@ -1024,6 +1024,10 @@ validationTests:
       - type: haproxy_valid
       - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-waf-penalty-read\](?s:.*?)option var-prefix +hubwpr(?s:.*?)args key=var\(txn\.waf_client_key\) limit=str\(30\) period=str\(300\) mode=str\(meter\) req_id=unique-id hub\.started_us=date\(0,us\)'}
       - {type: contains, target: file:spoe.conf, pattern: '\[spoa-hub-waf-penalty-charge\](?s:.*?)args key=var\(txn\.waf_client_key\) limit=str\(30\) period=str\(300\) mode=str\(meter\) cost=var\(txn\.waf_client_cost\) req_id=unique-id hub\.started_us=date\(0,us\)'}
+      - type: contains
+        target: haproxy.cfg
+        description: The score is kept per client /64 (or IPv4 address) and WAF application.
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.rl_allow\) -m bool \}\n[ \t]+http-request set-var\(txn\.client_key\) src if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.rl_allow\) -m bool \} \{ src ::ffff:0\.0\.0\.0/96 \}\n[ \t]+http-request set-var-fmt\(txn\.waf_client_key\) waf-penalty\|%\[var\(txn\.client_key\)\]\|%\[var\(txn\.waf_app\)\] if \{ var\(txn\.waf_active\) -m bool \} !\{ var\(txn\.rl_allow\) -m bool \}\n'
       - {type: contains, target: haproxy.cfg, pattern: 'filter spoe engine spoa-hub-waf-penalty-read config'}
       - type: contains
         target: haproxy.cfg

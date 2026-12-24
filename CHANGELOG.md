@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Changed
+
+- Per-client limits count an IPv6 client by its `/64` instead of its full address, which changes how existing limits behave. An IPv6 client used to get a fresh budget from each address of its prefix, which made every limit free to evade. This applies to the shared and per-pod rate limits keyed on the client (including the haproxy.org, ingress-nginx and haproxy-ingress compatibility annotations), `clientConnections`, `waf.clientPenalty` and `bandwidth-limit-scope: client`. IPv4 clients and IPv4-mapped IPv6 addresses still key on the full address. `extraContext.clientKey.ipv6PrefixLength` (default `64`, 1 to 128) sets the prefix; `128` restores the previous keying. Allowlists, blocklists and exemptions still match the full address. Budgets that were counted per address start again under the new key after the upgrade.
+
+#### Fixed
+
+- `DispatchSharedRateLimit` can be called more than once for one request. Each call clears the previous call's hub results before its own exchange, so a second budget whose exchange times out or finds the hub down reads as unavailable instead of inheriting the first call's verdict. The `X-RateLimit-*` headers and the `rate_limit_allowed` and `rate_limit_remaining` log fields report the last dispatched budget.
+
 ## [0.16.2] - 2026-12-23
 
 ### Helm chart

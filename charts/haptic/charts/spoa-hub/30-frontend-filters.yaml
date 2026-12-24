@@ -16,32 +16,44 @@ templateSnippets:
   # cache client-leg dispatch scopes itself to cache-enabled routes with it.
   # A request with txn.rl_allow set (an allowlisted client, decided before this
   # block by the route library) is exempt: no dispatch, no verdict, no headers.
+  # A template may dispatch another budget for the same request: set
+  # txn.rl_limit/rl_period/rl_burst/rl_mode/rl_keyspec/rl_budget again and call
+  # it again. Each call first clears the previous exchange's results, so a call
+  # that gets no answer reads as unavailable. X-RateLimit-* headers and the
+  # rate_limit_allowed/remaining log fields report the last dispatched budget;
+  # rate_limit_degraded and rate_limit_error stay set once any call set them.
   util-spoa-rate-limit-dispatch:
     template: |
       {%- import "util-refusal" for Refusal -%}
+      {%- import "util-client-key" for ClientKey -%}
       {% macro DispatchSharedRateLimit(keySpec string, extraCond string, failClosed bool) string %}
       {%- if extraCond != "" %}{%- extraCond = " " + extraCond %}{%- end %}
+      {%- var dispatched = "{ var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str " + keySpec + " }" %}
       http-request unset-var(txn.rl_verdict_class)
-      {# Build <ns>/<name>|<dimension>. Consumer mode uses the identity set by
-          native API-key/JWT backend rules and falls back to source IP when the
-          route has no authenticated identity. #}
-      http-request set-var(txn.rl_dim) src if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} }{{ extraCond }}
+      {%- for _, v := range []string{"rl_dim", "rl_key", "hub.rate_limit.allowed", "hub.rate_limit.degraded", "hub.rate_limit.accounted", "hub.rate_limit.limit", "hub.rate_limit.remaining", "hub.rate_limit.reset", "hub.rate_limit.retry_after", "hub.check_ratelimit_error"} %}
+      http-request unset-var(txn.{{ v }}) if {{ dispatched }}{{ extraCond }}
+      {%- end %}
+      {#- Build <ns>/<name>|<dimension>. Consumer mode uses the identity set by
+          native API-key/JWT backend rules and falls back to the client key when
+          the route has no authenticated identity. #}
+      {{- ClientKey("http-request", "txn.client_key", dispatched + extraCond) }}
+      http-request set-var(txn.rl_dim) var(txn.client_key) if {{ dispatched }}{{ extraCond }}
       {%- if keySpec == "consumer" %}
       http-request set-var(txn.rl_dim) var(txn.haptic_consumer) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str consumer } { var(txn.haptic_consumer) -m found }{{ extraCond }}
       {%- end %}
-      http-request set-var(txn.rl_key) var(txn.rl_budget),concat(|,txn.rl_dim) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} }{{ extraCond }}
-      http-request set-var(txn.rl_rule_invalid) bool(true) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.rl_dim),length gt 0 }{{ extraCond }}
-      http-request set-var(txn.denied_by) str(rate_limit_shared_invalid) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.rl_rule_invalid) -m bool }{{ extraCond }}
-      {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, `{ var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str ` + tostring(keySpec) + ` } { var(txn.rl_rule_invalid) -m bool }` + tostring(extraCond)) }}
-      http-request send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.rl_rule_invalid) -m bool }{{ extraCond }}
-      http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.hub.rate_limit.allowed) -m found }{{ extraCond }}
-      http-request set-var(txn.rate_limit_error) var(txn.hub.check_ratelimit_error) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.check_ratelimit_error) -m found }{{ extraCond }}
-      http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.degraded) -m bool }{{ extraCond }}
+      http-request set-var(txn.rl_key) var(txn.rl_budget),concat(|,txn.rl_dim) if {{ dispatched }}{{ extraCond }}
+      http-request set-var(txn.rl_rule_invalid) bool(true) if {{ dispatched }} !{ var(txn.rl_dim),length gt 0 }{{ extraCond }}
+      http-request set-var(txn.denied_by) str(rate_limit_shared_invalid) if {{ dispatched }} { var(txn.rl_rule_invalid) -m bool }{{ extraCond }}
+      {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, dispatched + ` { var(txn.rl_rule_invalid) -m bool }` + tostring(extraCond)) }}
+      http-request send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if {{ dispatched }} !{ var(txn.rl_rule_invalid) -m bool }{{ extraCond }}
+      http-request set-var(txn.rate_limit_degraded) str(1) if {{ dispatched }} !{ var(txn.hub.rate_limit.allowed) -m found }{{ extraCond }}
+      http-request set-var(txn.rate_limit_error) var(txn.hub.check_ratelimit_error) if {{ dispatched }} { var(txn.hub.check_ratelimit_error) -m found }{{ extraCond }}
+      http-request set-var(txn.rate_limit_degraded) str(1) if {{ dispatched }} { var(txn.hub.rate_limit.degraded) -m bool }{{ extraCond }}
       {%- if failClosed %}
-      http-request set-var(txn.denied_by) str(rate_limit_shared_unavailable) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } !{ var(txn.hub.rate_limit.allowed) -m found }{{ extraCond }}
-      {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, `{ var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str ` + tostring(keySpec) + ` } !{ var(txn.hub.rate_limit.allowed) -m found }` + tostring(extraCond)) }}
+      http-request set-var(txn.denied_by) str(rate_limit_shared_unavailable) if {{ dispatched }} !{ var(txn.hub.rate_limit.allowed) -m found }{{ extraCond }}
+      {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, dispatched + ` !{ var(txn.hub.rate_limit.allowed) -m found }` + tostring(extraCond)) }}
       {%- end %}
-      http-request set-var(txn.rl_verdict_class) str(limited) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.allowed) -m bool }{{ extraCond }}
+      http-request set-var(txn.rl_verdict_class) str(limited) if {{ dispatched }} { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.allowed) -m bool }{{ extraCond }}
       http-request set-var(txn.rl_verdict_class) str(fallback-limited) if { var(txn.rl_verdict_class) -m str limited } { var(txn.hub.rate_limit.degraded) -m bool } { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
       http-request set-var(txn.rl_verdict_class) str(unavailable) if { var(txn.rl_verdict_class) -m str limited } { var(txn.hub.rate_limit.degraded) -m bool } !{ var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
       http-request set-var(txn.rl_verdict_class) str(invalid) if { var(txn.rl_verdict_class) -m str limited } { var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.degraded) -m bool } !{ var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
@@ -51,16 +63,16 @@ templateSnippets:
       {{- Refusal(`deny deny_status 429 hdr Retry-After %[var(txn.hub.rate_limit.retry_after)]`, `{ var(txn.rl_verdict_class) -m str limited fallback-limited }` + tostring(extraCond)) }}
       {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, `{ var(txn.rl_verdict_class) -m str unavailable invalid }` + tostring(extraCond)) }}
       {# http-after-response also covers HAProxy's internally generated 429. #}
-      http-after-response set-header X-RateLimit-Limit %[var(txn.hub.rate_limit.limit)] if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.accounted) -m found }{{ extraCond }}
-      http-after-response set-header X-RateLimit-Remaining %[var(txn.hub.rate_limit.remaining)] if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.accounted) -m found }{{ extraCond }}
-      http-after-response set-header X-RateLimit-Reset %[var(txn.hub.rate_limit.reset)] if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.accounted) -m found }{{ extraCond }}
-      http-after-response set-header X-RateLimit-Limit %[var(txn.hub.rate_limit.limit)] if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
-      http-after-response set-header X-RateLimit-Remaining %[var(txn.hub.rate_limit.remaining)] if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
-      http-after-response set-header X-RateLimit-Reset %[var(txn.hub.rate_limit.reset)] if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str {{ keySpec }} } { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
+      http-after-response set-header X-RateLimit-Limit %[var(txn.hub.rate_limit.limit)] if {{ dispatched }} { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.accounted) -m found }{{ extraCond }}
+      http-after-response set-header X-RateLimit-Remaining %[var(txn.hub.rate_limit.remaining)] if {{ dispatched }} { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.accounted) -m found }{{ extraCond }}
+      http-after-response set-header X-RateLimit-Reset %[var(txn.hub.rate_limit.reset)] if {{ dispatched }} { var(txn.hub.rate_limit.allowed) -m found } !{ var(txn.hub.rate_limit.degraded) -m found } !{ var(txn.hub.rate_limit.accounted) -m found }{{ extraCond }}
+      http-after-response set-header X-RateLimit-Limit %[var(txn.hub.rate_limit.limit)] if {{ dispatched }} { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
+      http-after-response set-header X-RateLimit-Remaining %[var(txn.hub.rate_limit.remaining)] if {{ dispatched }} { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
+      http-after-response set-header X-RateLimit-Reset %[var(txn.hub.rate_limit.reset)] if {{ dispatched }} { var(txn.hub.rate_limit.accounted) -m bool }{{ extraCond }}
       {% end %}
 
   # WAF client penalty (extraContext.waf.clientPenalty): anomaly scores add up
-  # per client IP and WAF application in the rate-limit plugin's shared store
+  # per client (util-client-key) and WAF application in the rate-limit plugin's shared store
   # (mode=meter); a client at scoreLimit is refused before the WAF runs. See
   # docs/site/docs/operations/waf-tuning.md#repeat-offenders.
   util-waf-client-penalty:
@@ -306,6 +318,7 @@ templateSnippets:
   frontend-spoe-filters-050-waf:
     template: |
       {%- import "util-refusal" for Refusal -%}
+      {%- import "util-client-key" for ClientKey -%}
       {%- import "util-waf-client-penalty" for WafClientPenaltyMode -%}
       {%- var messagesAny = extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{}) %}
       {%- var messages = toStringSlice(messagesAny) %}
@@ -350,7 +363,8 @@ templateSnippets:
       {# Before the body wait and the dispatch, so a penalised client costs no
           WAF work. A missing verdict allows: see "Runtime dependency failure"
           in charts/CLAUDE.md. #}
-      http-request set-var-fmt(txn.waf_client_key) waf-penalty|%[src]|%[var(txn.waf_app)] if { var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }
+      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }") }}
+      http-request set-var-fmt(txn.waf_client_key) waf-penalty|%[var(txn.client_key)]|%[var(txn.waf_app)] if { var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }
       http-request send-spoe-group spoa-hub-waf-penalty-read waf-penalty-read-group if { var(txn.waf_client_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.waf_client_key) -m found } !{ var(txn.hubwpr.rate_limit.allowed) -m found }
       http-request set-var(txn.waf_client_penalty_error) var(txn.hubwpr.error) if { var(txn.waf_client_key) -m found } { var(txn.hubwpr.error) -m found }
