@@ -2011,6 +2011,7 @@ validationTests:
       - {type: contains, target: "map:ing-rl-allow-members.map", pattern: '(?m)^192\.168\.1\.5/32\|default/rl-whitelist-ingress 1$'}
       - {type: contains, target: haproxy.cfg, pattern: 'http-request deny deny_status 403 if \{ var\(txn\.vrl_status\) -m str 403 \}'}
   test-haproxytech-src-ip-header-before-src-readers:
+    _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
     description: >-
       set-src from haproxy.org/src-ip-header runs before every rule that reads the
       client address: the rate-limit whitelist, allow-list access control and the

@@ -205,6 +205,7 @@ validationTests:
           - 'http-request track-sc1 var\(txn\.lrl_key\)'
 
   test-haptic-src-ip-header-before-src-readers:
+    _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
     description: >-
       set-src from src-ip-header runs before every rule that reads the client
       address: the rate-limit allowlist, source-range access control, the shared
@@ -247,6 +248,7 @@ validationTests:
           - 'send-spoe-group spoa-hub-check-request '
 
   test-haptic-src-ip-header-connection-limit-keys-on-peer:
+    _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
     description: >-
       The connection limit keys on the TCP peer after set-src: its refusals are
       matched by peer address before the handshake, so a header must not choose
