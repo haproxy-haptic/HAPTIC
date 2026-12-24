@@ -46,7 +46,7 @@ Upgrade with the complete file:
 
 ```bash
 helm upgrade haptic oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-  --version 0.16.2 --namespace haptic \
+  --version 0.17.0 --namespace haptic \
   -f haptic-values.yaml
 ```
 
