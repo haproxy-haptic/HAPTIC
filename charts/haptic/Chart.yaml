@@ -116,8 +116,12 @@ annotations:
 
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
+    - kind: added
+      description: extraContext.clientRateLimits gives classes of clients a fleet-wide budget across all routes, in addition to the route's own
+    - kind: changed
+      description: Per-client limits count an IPv6 client by its /64 (extraContext.clientKey.ipv6PrefixLength) instead of its full address
     - kind: fixed
-      description: The plugins' derived concurrency ceiling leaves out the memory the GeoIP databases and lookup cache hold
+      description: DispatchSharedRateLimit can be called more than once per request without inheriting the previous call's verdict
   artifacthub.io/containsSecurityUpdates: "false"
 
   # Links
