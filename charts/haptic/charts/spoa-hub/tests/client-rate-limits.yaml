@@ -1,0 +1,221 @@
+# SPOA hub library — client rate limit validation tests
+
+_fx:
+  rateLimitHub: &rateLimitHub
+    enabled: true
+    haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-ratelimit"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
+    hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
+    plugins:
+      - {name: rate-limit, library: librate_limit_plugin.so, messages: ["check-ratelimit"], timeoutMs: 50, dependsOn: [], params: ""}
+  limits: &limits
+    restricted: {variable: txn.client_class, values: [restricted, suspicious], requests: 60, period: 1m, burst: 20}
+    anonymous: {variable: txn.anonymous, requests: 600, period: 1m}
+
+validationTests:
+  test-spoa-hub-client-rate-limits-off-by-default:
+    description: Without clientRateLimits the shared limiter renders nothing new.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits: {__replace__: true}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'client_rate_limit|client-rate-limit|rl_route'}
+      - type: contains
+        target: haproxy.cfg
+        description: The source-IP dispatch's last rule ends the SPOA hub block, as before.
+        pattern: '(?m)^[ \t]+http-after-response set-header X-RateLimit-Reset %\[var\(txn\.hub\.rate_limit\.reset\)\] if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} \{ var\(txn\.hub\.rate_limit\.accounted\) -m bool \}\n\n'
+
+  test-spoa-hub-client-rate-limits:
+    description: >-
+      Each limit whose variable selects the request is charged after the route's
+      source-IP budget, in name order, under its own budget, through the shared
+      dispatch; the route's limiter state is restored afterwards.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits: *limits
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^[ \t]+# spoa-hub/client-rate-limits \(extraContext\.clientRateLimits\)$'}
+      - type: contains
+        target: haproxy.cfg
+        description: Without values, the variable being set selects the request.
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.rl_limit\) str\(600\) if \{ var\(txn\.anonymous\) -m found \}\n[ \t]+http-request set-var\(txn\.rl_period\) str\(60\) if \{ var\(txn\.anonymous\) -m found \}\n[ \t]+http-request set-var\(txn\.rl_burst\) str\(600\) if \{ var\(txn\.anonymous\) -m found \}\n[ \t]+http-request set-var\(txn\.rl_mode\) str\(lease\) if \{ var\(txn\.anonymous\) -m found \}\n[ \t]+http-request set-var\(txn\.rl_keyspec\) str\(ip\) if \{ var\(txn\.anonymous\) -m found \}\n[ \t]+http-request set-var\(txn\.rl_budget\) str\(client-rate-limit:anonymous\) if \{ var\(txn\.anonymous\) -m found \}\n'
+      - type: contains
+        target: haproxy.cfg
+        description: With values, the variable must equal one of them.
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.rl_limit\) str\(60\) if \{ var\(txn\.client_class\) -m str restricted suspicious \}\n[ \t]+http-request set-var\(txn\.rl_period\) str\(60\) if [^\n]+\n[ \t]+http-request set-var\(txn\.rl_burst\) str\(20\) if [^\n]+\n[ \t]+http-request set-var\(txn\.rl_mode\) str\(lease\) if [^\n]+\n[ \t]+http-request set-var\(txn\.rl_keyspec\) str\(ip\) if [^\n]+\n[ \t]+http-request set-var\(txn\.rl_budget\) str\(client-rate-limit:restricted\) if \{ var\(txn\.client_class\) -m str restricted suspicious \}\n'
+      - type: contains
+        target: haproxy.cfg
+        description: The limit is dispatched like a route budget, for selected clients the route doesn't allowlist.
+        pattern: 'http-request send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} !\{ var\(txn\.rl_rule_invalid\) -m bool \} \{ var\(txn\.client_class\) -m str restricted suspicious \}\n'
+      - type: contains
+        target: haproxy.cfg
+        description: A refusal answers 429 with the hub's Retry-After and names the limit.
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_rate_limit\) str\(restricted\) if \{ var\(txn\.client_class\) -m str restricted suspicious \}\n(?:[ \t]+http-request [^\n]+\n)+?[ \t]+http-request deny deny_status 429 hdr Retry-After %\[var\(txn\.hub\.rate_limit\.retry_after\)\] if \{ var\(txn\.rl_verdict_class\) -m str limited fallback-limited \} \{ var\(txn\.client_class\) -m str restricted suspicious \}\n(?:[ \t]+http-[^\n]+\n)+?[ \t]+http-request unset-var\(txn\.client_rate_limit\)\n'
+      - type: match_order
+        target: haproxy.cfg
+        description: The route's budget first, then the limits in name order, then the route's state back.
+        patterns:
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} !\{ var\(txn\.rl_rule_invalid\) -m bool \}\n'
+          - 'http-request set-var\(txn\.rl_route\.rl_limit\) var\(txn\.rl_limit\) if \{ var\(txn\.rl_limit\) -m found \}\n'
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.anonymous\) -m found \}\n'
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.client_class\) -m str restricted suspicious \}\n'
+          - 'http-request set-var\(txn\.rl_limit\) var\(txn\.rl_route\.rl_limit\) if \{ var\(txn\.rl_route\.rl_limit\) -m found \}\n'
+      - type: contains
+        target: haproxy.cfg
+        description: The route's limiter settings and its verdict are restored, so its X-RateLimit-* headers and log fields describe its own budget.
+        pattern: '(?m)^[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.remaining\)\n[ \t]+http-request set-var\(txn\.hub\.rate_limit\.remaining\) var\(txn\.rl_route\.hub\.rate_limit\.remaining\) if \{ var\(txn\.rl_route\.hub\.rate_limit\.remaining\) -m found \}\n'
+      - {type: contains, target: haproxy.cfg, pattern: '%\(client_rate_limit\)\[var\(txn\.client_rate_limit\)\]'}
+      - {type: not_contains, target: file:spoe.conf, pattern: 'client-rate-limit'}
+
+  test-spoa-hub-client-rate-limits-gcra-and-period:
+    description: algorithm gcra charges a limit in exact mode; a sub-second period is kept as a fraction.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        exact: {variable: txn.client_class, requests: 2, period: 500ms, burst: 4, algorithm: gcra}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.rl_period\) str\(0\.5\) if \{ var\(txn\.client_class\) -m found \}'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.rl_burst\) str\(4\) if \{ var\(txn\.client_class\) -m found \}'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.rl_mode\) str\(exact\) if \{ var\(txn\.client_class\) -m found \}'}
+
+  test-spoa-hub-client-rate-limits-fail-closed:
+    description: With rateLimit.shared.failClosed a limit without a verdict refuses like a route budget.
+    extraContext:
+      spoaHub: *rateLimitHub
+      rateLimit: {shared: {failClosed: true}}
+      clientRateLimits:
+        restricted: {variable: txn.client_class, values: [restricted], requests: 60, period: 1m}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request set-var\(txn\.denied_by\) str\(rate_limit_shared_unavailable\) if [^\n]* !\{ var\(txn\.hub\.rate_limit\.allowed\) -m found \} \{ var\(txn\.client_class\) -m str restricted \}\n'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-request deny deny_status 429 hdr Retry-After 1 if [^\n]* !\{ var\(txn\.hub\.rate_limit\.allowed\) -m found \} \{ var\(txn\.client_class\) -m str restricted \}\n'}
+
+  test-spoa-hub-client-rate-limits-inert-without-rate-limit-plugin:
+    description: Without the rate-limit plugin's message the limits render nothing, so a test bringing its own plugin list still renders.
+    extraContext:
+      spoaHub:
+        enabled: true
+        haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["mirror"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
+        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
+        plugins:
+          - {name: mirror, library: libmirror_plugin.so, messages: ["mirror"], timeoutMs: 50, dependsOn: [], params: ""}
+      clientRateLimits: *limits
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'client_rate_limit|client-rate-limit|rl_route'}
+
+  test-spoa-hub-client-rate-limits-not-a-map-rejected:
+    description: clientRateLimits must be keyed by name.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits: [{variable: txn.client_class, requests: 60}]
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits must be a map keyed by limit name\.'}
+
+  test-spoa-hub-client-rate-limits-invalid-name-rejected:
+    description: A name that isn't a lowercase DNS label fails the render.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        Restricted_Clients: {variable: txn.client_class, requests: 60}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "extraContext\\.clientRateLimits name 'Restricted_Clients' isn't a lowercase DNS label\\. Use letters, digits and '-', such as restricted-clients\\."}
+
+  test-spoa-hub-client-rate-limits-unknown-field-rejected:
+    description: A field the limit doesn't know fails the render instead of being ignored.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 60, key: consumer}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits\.restricted\.key is not a setting\. Use variable, values, requests, period, burst or algorithm\.'}
+
+  test-spoa-hub-client-rate-limits-invalid-variable-rejected:
+    description: The variable must be a transaction variable.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: sess.client_class, requests: 60}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "extraContext\\.clientRateLimits\\.restricted\\.variable 'sess\\.client_class' isn't a transaction variable\\. Name one an earlier template sets, such as txn\\.client_class\\."}
+
+  test-spoa-hub-client-rate-limits-missing-variable-rejected:
+    description: A limit without a variable would select nothing, so it fails the render.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {requests: 60}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "extraContext\\.clientRateLimits\\.restricted\\.variable '' isn't a transaction variable\\."}
+
+  test-spoa-hub-client-rate-limits-invalid-value-rejected:
+    description: A value that could break out of the ACL fails the render.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, values: ["restricted }"], requests: 60}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: "extraContext\\.clientRateLimits\\.restricted\\.values entry 'restricted \\}' isn't a plain word\\. Use letters, digits, '\\.', '_', ':', '/' and '-', not starting with '-'\\."}
+
+  test-spoa-hub-client-rate-limits-empty-values-rejected:
+    description: An empty values list would select no client, so it fails the render.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, values: [], requests: 60}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits\.restricted\.values is empty, so the limit selects no client\. List at least one value, or remove values to select every client that has the variable\.'}
+
+  test-spoa-hub-client-rate-limits-invalid-requests-rejected:
+    description: requests must be a positive integer, validated like a route's shared rate limit.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 0}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits\.restricted: rateLimit requests and burst must be positive integers\.'}
+
+  test-spoa-hub-client-rate-limits-invalid-burst-rejected:
+    description: burst must be a positive integer.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 60, burst: -5}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits\.restricted: rateLimit requests and burst must be positive integers\.'}
+
+  test-spoa-hub-client-rate-limits-invalid-period-rejected:
+    description: period must be a positive duration.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 60, period: 0s}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits\.restricted: rateLimit period must be positive\.'}
+
+  test-spoa-hub-client-rate-limits-refill-horizon-rejected:
+    description: A budget the shared store can't retain fails the render.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 1, period: 1h, burst: 2}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'extraContext\.clientRateLimits\.restricted: rateLimit refill horizon exceeds 3600 seconds\.'}

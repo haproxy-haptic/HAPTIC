@@ -68,7 +68,8 @@ that feature is in use: `waf_action`, `waf_rule_id` and `waf_score`;
 `rate_limit_allowed` and `rate_limit_remaining`; `cache` (`HIT`/`MISS`/`STALE`) and
 `app_backend`; `auth_status` and `consumer`; `schema_outcome`; `tls_version`,
 `tls_group`, `tls_sni` and `tls_resumed`; `mtls_verify` and `mtls_cn`; `gw_route`;
-`captured_headers`; `client_ip_peer`; `client_connections` (`detect` or `deny`).
+`captured_headers`; `client_ip_peer`; `client_connections` (`detect` or `deny`);
+`client_rate_limit` (the [client rate limit](spoa-hub.md#client-rate-limits) that refused the request).
 
 `tls_group` names the key exchange group that the client and HAProxy negotiated,
 as the SSL library reports it, for TLS 1.2 and 1.3 alike: for example `X25519`,

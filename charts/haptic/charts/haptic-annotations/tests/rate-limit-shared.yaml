@@ -417,6 +417,104 @@ validationTests:
         target: rendering_error
         pattern: "Ingress default/rl-long-horizon has a shared rate-limit refill horizon above 3600 seconds"
 
+  test-haptic-rate-limit-shared-client-rate-limit:
+    _helm_skip_test: '{{ if not .Values.rateLimit.shared.enabled }}true{{ end }}'
+    description: >-
+      A client rate limit is charged in addition to the route's source-IP budget:
+      after it and before the WAF, and the route's limiter state is back before
+      the consumer dispatch reads it.
+    extraContext:
+      clientRateLimits:
+        restricted: {variable: txn.client_class, values: [restricted], requests: 60, period: 1m, burst: 20}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: rl-capped
+            annotations:
+              haproxy-haptic.org/rate-limit-requests: "100"
+              haproxy-haptic.org/rate-limit-period: "1m"
+              haproxy-haptic.org/rate-limit-burst: "50"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: rl-capped.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: map:rate-limit.map, pattern: "default/rl-capped 100 60 50 lease ip"}
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} !\{ var\(txn\.rl_rule_invalid\) -m bool \}\n'
+          - 'set-var\(txn\.rl_budget\) str\(client-rate-limit:restricted\) if \{ var\(txn\.client_class\) -m str restricted \}'
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.client_class\) -m str restricted \}\n'
+          - 'http-request set-var\(txn\.rl_keyspec\) var\(txn\.rl_route\.rl_keyspec\) if \{ var\(txn\.rl_route\.rl_keyspec\) -m found \}'
+          - '# haptic/shared-rate-limit consumer'
+
+  test-haptic-rate-limit-shared-client-rate-limit-before-waf:
+    _helm_skip_test: '{{ if or (not .Values.rateLimit.shared.enabled) (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
+    description: a capped client is refused before Coraza spends WAF CPU on it
+    extraContext:
+      waf:
+        ingressPermissions: {allowPolicySelection: true, allowEnforcementOverride: true}
+        policies: {defaultPolicy: "", inline: {baseline: {}}, configMapRefs: { __replace__: true }}
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 60, period: 1m}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: rl-cap-waf
+            annotations:
+              haproxy-haptic.org/waf-policy: baseline
+              haproxy-haptic.org/waf-mode: deny
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: rl-cap-waf.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'deny deny_status 429 hdr Retry-After %\[var\(txn\.hub\.rate_limit\.retry_after\)\] if \{ var\(txn\.rl_verdict_class\) -m str limited fallback-limited \} \{ var\(txn\.client_class\) -m found \}'
+          - "send-spoe-group spoa-hub-check-request check-request-group"
+
+  test-haptic-rate-limit-shared-client-rate-limit-allowlist:
+    _helm_skip_test: '{{ if not .Values.rateLimit.shared.enabled }}true{{ end }}'
+    description: A client the route allowlists for rate limits is exempt from client rate limits too.
+    extraContext:
+      clientRateLimits:
+        restricted: {variable: txn.client_class, requests: 60, period: 1m}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: rl-cap-allow
+            annotations:
+              haproxy-haptic.org/rate-limit-requests: "10"
+              haproxy-haptic.org/rate-limit-allowlist: "10.0.0.0/8"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: rl-cap-allow.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'http-request set-var\(txn\.rl_allow\) bool\(true\)'
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} !\{ var\(txn\.rl_rule_invalid\) -m bool \} \{ var\(txn\.client_class\) -m found \}\n'
+
   test-haptic-rate-limit-shared-requires-opt-in:
     _helm_skip_test: '{{ if .Values.rateLimit.shared.enabled }}true{{ end }}'
     description: rate-limit-requests fails loudly when the shared rate-limit feature is not enabled

@@ -380,6 +380,12 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --test test-alternative-forwarded-headers-proxy-listeners-trusted || FULL_RC=$?
 fi
 
+if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
+    echo -e "${YELLOW}Validating a client rate limit on an operator snippet's variable...${NC}" >&2
+    HAPTIC_TEMPLATE_VALUES="$PROJECT_ROOT/tests/fixtures/client-rate-limits/values.yaml" \
+        "$0" --test test-client-rate-limits-operator-class-variable || FULL_RC=$?
+fi
+
 if ! single_test_requested "$@"; then
     # Access-log coverage invariant: every frontend the chart renders must carry a
     # log-format, or that frontend silently falls back to `option httplog` from
@@ -551,6 +557,9 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --test test-haptic-rate-limit-shared-invalid-requests \
         --test test-haptic-rate-limit-shared-invalid-period-zero \
         --test test-haptic-rate-limit-shared-refill-horizon-too-long \
+        --test test-haptic-rate-limit-shared-client-rate-limit \
+        --test test-haptic-rate-limit-shared-client-rate-limit-before-waf \
+        --test test-haptic-rate-limit-shared-client-rate-limit-allowlist \
         "$@" || FULL_RC=$?
 fi
 
@@ -728,6 +737,10 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         "Client connection Helm guard: reject limits without the shared rate-limit store" \
         "Set rateLimit.shared.enabled=true." \
         --set controller.config.templatingSettings.extraContext.clientConnections.mode=deny
+    run_helm_failure_guard \
+        "Client rate limit Helm guard: reject limits without the shared rate-limit store" \
+        "Set rateLimit.shared.enabled=true." \
+        --set-json 'controller.config.templatingSettings.extraContext.clientRateLimits={"restricted":{"variable":"txn.client_class","requests":60}}'
     run_helm_success_guard \
         "Access-log Helm guard: accept the full accessLog values surface" \
         --set-json 'controller.config.templatingSettings.extraContext.accessLog={"maxLineBytes":32768,"fields":{"tenant":"req.hdr(X-Tenant)","region":"str(prod-eu)"}}'
@@ -1082,7 +1095,8 @@ fi
 # Ingresses in the deployment render, so each test's spoaHub context must keep
 # the waf plugin it brings (#554).
 # waf.clientPenalty rides along as the opt-in that applies to those same routes,
-# and clientConnections as the other opt-in on the shared rate-limit store.
+# and clientConnections and clientRateLimits as the other opt-ins on the shared
+# rate-limit store.
 if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     WAF_DEFAULT_CONFIG=$(mktemp /tmp/haptic-waf-default-config-XXXXXX.yaml)
     trap 'rm -f "$TEMP_CONFIG" "$RATE_LIMIT_CONFIG" "$PROXY_PROTOCOL_CONFIG" "$WAF_DEFAULT_CONFIG"' EXIT
@@ -1095,6 +1109,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --set controller.config.templatingSettings.extraContext.waf.policies.inline.baseline.requestBody.mode=none \
         --set controller.config.templatingSettings.extraContext.waf.clientPenalty.mode=deny \
         --set controller.config.templatingSettings.extraContext.clientConnections.mode=deny \
+        --set-json 'controller.config.templatingSettings.extraContext.clientRateLimits={"restricted":{"variable":"txn.client_class","values":["restricted"],"requests":60,"period":"1m"},"anonymous":{"variable":"txn.anonymous","requests":600,"period":"1m"}}' \
         --set rateLimit.shared.enabled=true \
         | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' \
         > "$WAF_DEFAULT_CONFIG"; then

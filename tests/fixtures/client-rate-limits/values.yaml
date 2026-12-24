@@ -1,0 +1,44 @@
+# An operator snippet classifies clients and a client rate limit selects on its variable; scripts/test-templates.sh validates it.
+rateLimit:
+  shared:
+    enabled: true
+controller:
+  config:
+    templateSnippets:
+      frontend-filters-080-client-class:
+        template: |
+          http-request set-var(txn.client_class) str(restricted) if { src 192.0.2.0/24 198.51.100.0/24 }
+          http-request set-var(txn.client_class) str(anonymous) if !{ var(txn.client_class) -m found } !{ req.hdr(Authorization) -m found }
+    validationTests:
+      test-client-rate-limits-operator-class-variable:
+        extraContext:
+          clientRateLimits:
+            restricted: {variable: txn.client_class, values: [restricted], requests: 60, period: 1m, burst: 20}
+        fixtures:
+          ingresses:
+            - apiVersion: networking.k8s.io/v1
+              kind: Ingress
+              metadata:
+                namespace: default
+                name: capped
+                annotations:
+                  haproxy-haptic.org/rate-limit-requests: "100"
+                  haproxy-haptic.org/rate-limit-period: "1m"
+              spec:
+                ingressClassName: haptic
+                rules:
+                  - host: capped.example.com
+                    http:
+                      paths:
+                        - path: /
+                          pathType: Prefix
+                          backend: {service: {name: echo, port: {number: 80}}}
+        assertions:
+          - type: haproxy_valid
+          - type: match_order
+            target: haproxy.cfg
+            patterns:
+              - 'http-request set-var\(txn\.client_class\) str\(restricted\) if \{ src 192\.0\.2\.0/24 198\.51\.100\.0/24 \}'
+              - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.rl_keyspec\) -m str ip \} !\{ var\(txn\.rl_rule_invalid\) -m bool \}\n'
+              - 'set-var\(txn\.rl_budget\) str\(client-rate-limit:restricted\) if \{ var\(txn\.client_class\) -m str restricted \}'
+              - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.client_class\) -m str restricted \}\n'
