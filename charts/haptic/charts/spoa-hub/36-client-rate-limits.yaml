@@ -1,0 +1,114 @@
+# SPOA hub library — client rate limits (extraContext.clientRateLimits).
+# See docs/site/docs/operations/spoa-hub.md#client-rate-limits.
+
+templateSnippets:
+  # Parses the limits once per render into gf["clientRateLimits"], in name
+  # order. Guarded on the shared key: shared.ComputeIfAbsent recovers panics and
+  # would swallow fail().
+  util-client-rate-limits:
+    template: |
+      {%- import "util-policy-rate-limit" for PolicyRateLimit -%}
+      {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
+      {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
+      {%- if gf["clientRateLimits"] == nil -%}
+        {%%
+          var where = "extraContext.clientRateLimits"
+          var settings = extraContext | dig("clientRateLimits") | fallback(map[string]any{})
+          var configured, isMap = settings.(map[string]any)
+          if !isMap {
+            fail(where + " must be a map keyed by limit name.")
+          }
+          var fields = []string{"variable", "values", "requests", "period", "burst", "algorithm"}
+          var limits = []any{}
+          for _, name := range keys(configured) {
+            if !regex_search(name, `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`) {
+              fail(where + " name '" + name + "' isn't a lowercase DNS label. Use letters, digits and '-', such as restricted-clients.")
+            }
+            var at = where + "." + name
+            var entry, entryIsMap = configured[name].(map[string]any)
+            if !entryIsMap {
+              fail(at + " must be a map with a variable and requests.")
+            }
+            for _, field := range keys(entry) {
+              if !(fields contains field) {
+                fail(at + "." + field + " is not a setting. Use variable, values, requests, period, burst or algorithm.")
+              }
+            }
+            var variable = entry | dig_string("", "variable")
+            if !regex_search(variable, `^txn\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$`) {
+              fail(at + ".variable '" + variable + "' isn't a transaction variable. Name one an earlier template sets, such as txn.client_class.")
+            }
+            var selector = "{ var(" + variable + ") -m found }"
+            if entry["values"] != nil {
+              var values, isList = entry["values"].([]any)
+              if !isList {
+                fail(at + ".values must be a list.")
+              }
+              if len(values) == 0 {
+                fail(at + ".values is empty, so the limit selects no client. List at least one value, or remove values to select every client that has the variable.")
+              }
+              var words = []string{}
+              for _, value := range values {
+                var word = tostring(value)
+                if !regex_search(word, `^[A-Za-z0-9_.:/][A-Za-z0-9_.:/-]*$`) {
+                  fail(at + ".values entry '" + word + "' isn't a plain word. Use letters, digits, '.', '_', ':', '/' and '-', not starting with '-'.")
+                }
+                words = append(words, word)
+              }
+              selector = "{ var(" + variable + ") -m str " + join(words, " ") + " }"
+            }
+            var rule = map[string]any{}
+            PolicyRateLimit(entry, rule)
+            if rule["error"] != "" {
+              fail(at + ": " + tostring(rule["error"]))
+            }
+            var packed = split(tostring(rule["value"]), " ")
+            limits = append(limits, map[string]any{"name": name, "selector": selector, "requests": packed[0], "period": packed[1], "burst": packed[2], "mode": packed[3]})
+          }
+          gf["clientRateLimits"] = limits
+        %%}
+      {%- end -%}
+
+  # After the route's source-IP budget (025), before the WAF (050). Puts the
+  # route's limiter state back: the consumer dispatch (863) and headers read it.
+  frontend-spoe-filters-030-client-rate-limits:
+    template: |-
+      {%- import "util-spoa-rate-limit-dispatch" for DispatchSharedRateLimit -%}
+      {%- var _ = render "util-client-rate-limits" -%}
+      {%- var limits = shared.Get("globalFeatures").(map[string]any)["clientRateLimits"].([]any) -%}
+      {%- var messages = toStringSlice(extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{})) -%}
+      {%- if messages contains "check-ratelimit" && len(limits) > 0 -%}
+      {%- var failClosed = tostring(extraContext | dig("rateLimit", "shared", "failClosed") | fallback(false)) == "true" -%}
+      {%- var routeState = []string{"rl_limit", "rl_period", "rl_burst", "rl_mode", "rl_keyspec", "rl_budget", "hub.rate_limit.allowed", "hub.rate_limit.degraded", "hub.rate_limit.accounted", "hub.rate_limit.limit", "hub.rate_limit.remaining", "hub.rate_limit.reset", "hub.rate_limit.retry_after", "hub.check_ratelimit_error"} -%}
+      # spoa-hub/client-rate-limits (extraContext.clientRateLimits)
+      {%- for _, v := range routeState %}
+      http-request set-var(txn.rl_route.{{ v }}) var(txn.{{ v }}) if { var(txn.{{ v }}) -m found }
+      {%- end %}
+      {%- for _, item := range limits %}
+      {%- var limit = item.(map[string]any) %}
+      {%- var selector = tostring(limit["selector"]) %}
+      # client rate limit {{ limit["name"] }}
+      http-request set-var(txn.client_rate_limit) str({{ limit["name"] }}) if {{ selector }}
+      http-request set-var(txn.rl_limit) str({{ limit["requests"] }}) if {{ selector }}
+      http-request set-var(txn.rl_period) str({{ limit["period"] }}) if {{ selector }}
+      http-request set-var(txn.rl_burst) str({{ limit["burst"] }}) if {{ selector }}
+      http-request set-var(txn.rl_mode) str({{ limit["mode"] }}) if {{ selector }}
+      http-request set-var(txn.rl_keyspec) str(ip) if {{ selector }}
+      http-request set-var(txn.rl_budget) str(client-rate-limit:{{ limit["name"] }}) if {{ selector }}
+      {{- DispatchSharedRateLimit("ip", selector, failClosed) -}}
+      http-request unset-var(txn.client_rate_limit)
+      {%- end %}
+      {%- for _, v := range routeState %}
+      http-request unset-var(txn.{{ v }})
+      http-request set-var(txn.{{ v }}) var(txn.rl_route.{{ v }}) if { var(txn.rl_route.{{ v }}) -m found }
+      {%- end %}
+      {%- end -%}
+
+  log-fields-310-client-rate-limits:
+    template: |-
+      {%- var _ = render "util-client-rate-limits" %}
+      {%- var limits = shared.Get("globalFeatures").(map[string]any)["clientRateLimits"].([]any) %}
+      {%- var messages = toStringSlice(extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{})) %}
+      {%- if messages contains "check-ratelimit" && len(limits) > 0 %}
+      %(client_rate_limit)[var(txn.client_rate_limit)]
+      {%- end %}

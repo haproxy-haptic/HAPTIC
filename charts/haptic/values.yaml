@@ -857,6 +857,20 @@ controller:
             private-10: {enabled: true, cidr: 10.0.0.0/8}
             private-172: {enabled: true, cidr: 172.16.0.0/12}
             private-192: {enabled: true, cidr: 192.168.0.0/16}
+        # Fleet-wide request budgets for classes of clients, across all routes,
+        # keyed by a name of your choice. A limit applies to requests whose
+        # transaction variable (set by an earlier template) is set, or equals one
+        # of values, and is charged per client after the route's own budget; the
+        # stricter of the two refuses with 429. Charged in name order. Needs
+        # rateLimit.shared.enabled. See
+        # https://haproxy-haptic.org/docs/latest/operations/spoa-hub/#client-rate-limits
+        #   clientRateLimits:
+        #     restricted:
+        #       variable: txn.client_class
+        #       values: [restricted]
+        #       requests: 60
+        #       period: 1m
+        #       burst: 20
         # What a per-client limit counts as one client: an IPv4 address, or the
         # IPv6 prefix of this many bits. Rate limits, connection limits, the
         # WAF client penalty and client-scope bandwidth limits key on it. One

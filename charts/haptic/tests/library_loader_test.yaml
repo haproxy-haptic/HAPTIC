@@ -628,9 +628,15 @@ tests:
       - exists:
           path: spec.templateSnippets["util-policy-waf-catalog"]
       - exists:
-          path: spec.templateSnippets["util-policy-rate-limit"]
-      - exists:
           path: spec.templateSnippets["util-policy-cache"]
+
+  - it: keeps the shared rate-limit rule parser in base for route policies and client rate limits
+    documentSelector:
+      path: metadata.name
+      value: haptic-config-base
+    asserts:
+      - exists:
+          path: spec.templateSnippets["util-policy-rate-limit"]
 
   - it: validates policy references while watching immutable credential and catalog sources
     documentSelector:

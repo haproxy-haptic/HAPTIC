@@ -147,6 +147,14 @@ controller:
                 connectTimeout: 5s  # @schema type: [string, integer]
                 serverTimeout: 10s  # @schema type: [string, integer]
                 serverOptions: ""
+        clientRateLimits:  # @schema mergeProperties
+          example:
+            variable: txn.client_class  # @schema required: true; pattern: ^txn\.[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$
+            values: [restricted]  # @schema item: string; itemPattern: ^[A-Za-z0-9_.:/][A-Za-z0-9_.:/-]*$; minItems: 1
+            requests: 60  # @schema required: true; minimum: 1
+            period: 1m  # @schema pattern: ^[0-9]+(ms|s|m|h|d)$
+            burst: 20  # @schema minimum: 1
+            algorithm: token-bucket  # @schema enum: [token-bucket, gcra]
         ipBlocklists:
           lists:  # @schema mergeProperties
             example:

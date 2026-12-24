@@ -287,6 +287,108 @@ spoaHub:
 
 `timeoutMs` bounds the rate-limit plugin call inside the hub; the chart derives that message's outer HAProxy deadline from it. `storeOperationTimeoutMs` is the important request-latency bound for exact `gcra` mode because that mode performs a synchronous store operation per request. Set it from measured in-cluster Valkey/Sentinel round-trip time plus a small margin; raising it improves tolerance for slow cross-zone or external stores, but also delays the switch to local fallback when the store is unhealthy. Keep the default token-bucket mode for DoS-facing edge limits.
 
+## Client rate limits
+
+A client rate limit is a fleet-wide budget for a class of clients across all
+routes: for example clients on a reputation list, from a country, or without
+credentials. Each client in the class gets its own budget, charged in addition
+to the budget of the route it calls. The stricter of the two refuses with `429`,
+so a client in a class never gets more than the route allows anyone.
+
+Use a route budget (`haproxy-haptic.org/rate-limit-requests` or a route
+policy's `rateLimit`) for what one API may take. Use a client rate limit when
+the ceiling depends on who the client is, whatever route it calls. A client
+rate limit doesn't classify clients itself: it selects requests by a
+transaction variable that one of your templates, or a bundled one, sets before
+it.
+
+This example limits clients from two address ranges to 60 requests a minute and
+clients without an `Authorization` header to 600:
+
+```yaml
+# values.yaml
+rateLimit:
+  shared:
+    enabled: true
+controller:
+  config:
+    templateSnippets:
+      frontend-filters-080-client-class:
+        template: |
+          http-request set-var(txn.client_class) str(restricted) if { src 192.0.2.0/24 198.51.100.0/24 }
+          http-request set-var(txn.client_class) str(anonymous) if !{ var(txn.client_class) -m found } !{ req.hdr(Authorization) -m found }
+    templatingSettings:
+      extraContext:
+        clientRateLimits:
+          restricted:
+            variable: txn.client_class
+            values: [restricted]
+            requests: 60
+            period: 1m
+            burst: 20
+          anonymous:
+            variable: txn.client_class
+            values: [anonymous]
+            requests: 600
+            period: 1m
+```
+
+Each entry is keyed by a name of your choice, a lowercase DNS label:
+
+| Setting | Required | Description |
+|---------|----------|-------------|
+| `variable` | yes | Transaction variable that selects the request, such as `txn.client_class` |
+| `values` | no | The variable must equal one of these words. Without `values`, any request that has the variable set is selected |
+| `requests` | yes | Requests one client may make per `period` |
+| `period` | no | Window of `requests`, such as `1s`, `1m`, or `1h`. Defaults to `1s` |
+| `burst` | no | Requests one client may make at once. Defaults to `requests` |
+| `algorithm` | no | `token-bucket` (default) or `gcra`, as for a route's shared rate limit |
+
+The same checks as for a route's shared rate limit apply, including the
+3600-second limit on `burst × period / requests`. Clients are counted as for
+every per-client limit: by IPv4 address, or by IPv6 prefix of
+[`clientKey.ipv6PrefixLength`](../reference.md#shared-request-rate-limiting)
+bits. Each limit keeps its budgets under its own name in the shared store, so
+renaming a limit gives every client a fresh budget.
+
+### Order of the checks
+
+HAPTIC charges a request in this order, and the first refusal ends it:
+
+1. The route's source-IP budget.
+2. Each client rate limit that selects the request, in name order.
+3. The WAF.
+4. A consumer-keyed route budget, once authentication has established the
+   consumer.
+
+A request refused at one step has already been charged to the budgets before
+it. Set the selecting variable before the limits run: in a `frontend-filters-*`
+snippet numbered below `100`, or a `frontend-spoe-filters-*` snippet numbered
+below `030`. A [geolocation lookup](#geolocation-lookups) result such as
+`txn.hub.maxmind.geo_country` works, because lookups run at `010`. Variables
+that authentication sets, such as the consumer identity, don't exist yet when
+the limits run.
+
+A client that a route's `rate-limit-allowlist` exempts is exempt from client
+rate limits on that route too. When the store or the hub can't answer, a client
+rate limit follows `rateLimit.shared.failClosed` like a route budget.
+
+### What clients and the access log see
+
+A client rate limit's refusal carries its own `Retry-After` and `X-RateLimit-*`
+headers. An allowed request carries only the route budget's `X-RateLimit-*`
+headers, or none when the route has no budget, so a client sees the same
+advertised quota whatever class it's in. The access log records a refusal with
+`denied_by` set to `rate_limit_shared` (or `rate_limit_shared_unavailable` when
+fail-closed) and the limit's name in `client_rate_limit`. `rate_limit_allowed`
+and `rate_limit_remaining` then describe the refusing limit.
+
+If you previously set the shared limiter's internal variables (`txn.rl_limit`,
+`txn.rl_burst` and the others) in a snippet between the rule lookup and the
+source-IP dispatch, remove that snippet. It replaced the route's budget rather
+than adding a ceiling, and the store keys of a client rate limit differ from
+the route's, so the class starts with fresh budgets.
+
 ## Geolocation lookups
 
 The `maxmind` plugin looks up client IP addresses in GeoIP databases in
