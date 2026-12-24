@@ -111,6 +111,8 @@ templateSnippets:
   # Session variables charge a connection once: these rules run for every request
   # on a kept-alive or HTTP/2 connection. A missing verdict follows
   # rateLimit.shared.failClosed (charts/CLAUDE.md, "Runtime dependency failure").
+  # Keyed on fc_src, not a src that set-src rewrote: the pre-handshake check
+  # matches the copied refusal against the TCP peer.
   frontend-filters-098-client-connections:
     template: |-
       {%- import "util-refusal" for Refusal -%}
@@ -120,10 +122,10 @@ templateSnippets:
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any) %}
       {%- if state["mode"] != "off" %}
       {%- var exempt = "" %}
-      {%- if state["exempt"] != "" %}{%- exempt = " !{ src -m ip -M -f " + tostring(state["exempt"]) + " }" %}{%- end %}
+      {%- if state["exempt"] != "" %}{%- exempt = " !{ fc_src -m ip -M -f " + tostring(state["exempt"]) + " }" %}{%- end %}
       {%- var failClosed = tostring(extraContext | dig("rateLimit", "shared", "failClosed") | fallback(false)) == "true" %}
       # spoa-hub/client-connections (extraContext.clientConnections)
-      {{- ClientKey("http-request", "txn.client_key", "!{ var(sess.cc_checked) -m bool }" + exempt) }}
+      {{- ClientKey("http-request", "txn.client_key", "!{ var(sess.cc_checked) -m bool }" + exempt, "fc_src") }}
       http-request set-var-fmt(txn.cc_key) client-connections|%[var(txn.client_key)] if !{ var(sess.cc_checked) -m bool }{{ exempt }}
       http-request set-var(sess.cc_checked) bool(true) if { var(txn.cc_key) -m found }
       http-request send-spoe-group spoa-hub-client-connections client-connections-group if { var(txn.cc_key) -m found }
@@ -162,7 +164,7 @@ templateSnippets:
       {%- if state["mode"] == "deny" %}
       # spoa-hub/client-connections (extraContext.clientConnections)
       {%- for _, phase := range []string{"connection", "session"} %}
-      {{- ClientKey("tcp-request " + phase, "sess.client_key", "") }}
+      {{- ClientKey("tcp-request " + phase, "sess.client_key", "", "src") }}
       tcp-request {{ phase }} reject if { var(sess.client_key),in_table(haptic_client_conn_deny) }
       {%- end %}
       {%- end %}

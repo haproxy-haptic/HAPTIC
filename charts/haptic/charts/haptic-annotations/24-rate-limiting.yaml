@@ -294,7 +294,7 @@ templateSnippets:
       http-request set-var(txn.lrl_window) var(txn.lrl_cfg),field(2,' ') if { var(txn.lrl_cfg) -m found }
       http-request set-var(txn.lrl_threshold) var(txn.lrl_cfg),field(3,' ') if { var(txn.lrl_cfg) -m found }
       http-request set-var(txn.lrl_status) var(txn.lrl_cfg),field(4,' ') if { var(txn.lrl_cfg) -m found }
-      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.lrl_cfg) -m found }") }}
+      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.lrl_cfg) -m found }", "src") }}
       http-request set-var-fmt(txn.lrl_key) %[var(txn.resource_key)]|%[var(txn.client_key)] if { var(txn.lrl_cfg) -m found }
       {%- for _, t := range sort_strings(tables) %}
         {%- var parts = split(tostring(t), "|") %}
@@ -443,7 +443,7 @@ templateSnippets:
       http-request set-var(txn.bw_down) var(txn.bw_cfg),field(1,' ') if { var(txn.bw_cfg) -m found }
       http-request set-var(txn.bw_up) var(txn.bw_cfg),field(2,' ') if { var(txn.bw_cfg) -m found }
       http-request set-var(txn.bw_scope) var(txn.bw_cfg),field(3,' ') if { var(txn.bw_cfg) -m found }
-      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.bw_scope) -m str client }") }}
+      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.bw_scope) -m str client }", "src") }}
       http-request set-var-fmt(txn.bw_key) %[var(txn.resource_key)]|%[var(txn.client_key)] if { var(txn.bw_scope) -m str client }
       http-request set-var(txn.bw_key) var(txn.resource_key) if { var(txn.bw_scope) -m str service }
       http-request set-bandwidth-limit haptic_bw_out limit var(txn.bw_down) if { var(txn.bw_scope) -m str stream } !{ var(txn.bw_down) -m str _ }

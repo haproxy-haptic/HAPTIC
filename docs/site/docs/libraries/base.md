@@ -290,7 +290,7 @@ http-request del-header X-Client-IP
 http-request del-header Client-IP
 # ... frontend-extra-* snippets and routing ...
 http-request del-header X-Forwarded-For
-# ... every other frontend-filters-* rule, including set-src ...
+# ... an Ingress src-ip-header's set-src, then every other frontend-filters-* rule ...
 http-request add-header X-Forwarded-For %[src]
 ```
 
@@ -306,9 +306,15 @@ This policy also applies to an `X-Forwarded-For` written by a `frontend-extra-*`
 snippet. To set that header after the route policy, use a `frontend-filters-*`
 snippet ordered after `010`; `998` still appends the source address according
 to the route mode. A snippet ordered after `998` can set the final header.
+`frontend-filters-011-ingress-src-ip-header` applies an Ingress
+`src-ip-header` next, before every rule that reads the client address: rate-limit
+allowlists, source-address access control, the SPOA hub's rate limits, WAF and
+GeoIP lookups, and the per-pod limiters all judge the address from the header.
+The [client connection limit](../operations/security.md#client-connection-limits)
+still keys on the TCP peer.
 An Ingress `src-ip-header` that names one of the six additional headers above
 reads the sanitized request: it can use a trusted proxy's value or a value set
-by an operator snippet. It doesn't restore a client header that was removed.
+by a `frontend-extra-*` snippet. It doesn't restore a client header that was removed.
 `frontend-filters-998-forwarded-for` appends the client address after any
 `set-src` rewrite. With `extraContext.forwardedHeaders.trustedProxies` set, the
 deletions skip a source listed in `forwarded-trusted-proxies.map`, and such a

@@ -124,7 +124,7 @@ templateSnippets:
       {{- CorsLane("haptic") -}}
 
   # src-ip-header (haproxytech semantics): the trusted client address from a
-  # request header, via the shared map lane (util-src-ip-lane). set-src
+  # request header, via frontend-filters-011-ingress-src-ip-header. set-src
   # rewrites the address every src-based ACL then evaluates, so the name
   # fails closed on a bad value and the lane is keyed by route, never by an
   # exact host.
@@ -144,12 +144,6 @@ templateSnippets:
         {%- var key = ingress.Metadata.Namespace + "/" + ingress.Metadata.Name -%}
         {{- PublishSrcIPHeader(key, ValidateConfigValue(ingress.Metadata.Annotations["haproxy-haptic.org/src-ip-header"], "haproxy-haptic.org/src-ip-header", key, false), "haptic") -}}
       {%- end -%}
-
-  frontend-filters-840-haptic-src-ip-header:
-    requires: [ingresses]
-    template: |-
-      {%- import "util-src-ip-lane" for SrcIPHeaderLane -%}
-      {{- SrcIPHeaderLane("haptic") -}}
 
   # request-capture (haproxytech semantics): capture slots are frontend-wide
   # and positional, so the block emits one `capture request header <name> len

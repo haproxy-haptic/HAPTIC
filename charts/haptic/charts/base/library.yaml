@@ -2527,15 +2527,16 @@ templateSnippets:
         %%}
       {%- end macro -%}
 
-  # ClientKey(directive, variable, cond) sets <variable> to what per-client
-  # limits key on: the IPv4 address, or the client's IPv6 prefix
-  # (extraContext.clientKey.ipv6PrefixLength). IPv6 addresses that embed an IPv4
-  # one (mapped, compatible, 6to4) keep all 128 bits: ipmask() would turn them
-  # into that IPv4 address, or every IPv4 client of a dual-stack proxy into ::.
-  # Recompute it where it's read: set-src may have rewritten src since.
+  # ClientKey(directive, variable, cond, address) sets <variable> to what
+  # per-client limits key on: the IPv4 address, or the IPv6 prefix
+  # (extraContext.clientKey.ipv6PrefixLength), of `address`: src, or fc_src for
+  # the TCP peer. IPv6 addresses that embed an IPv4 one (mapped, compatible,
+  # 6to4) keep all 128 bits: ipmask() would turn them into that IPv4 address,
+  # or every IPv4 client of a dual-stack proxy into ::.
+  # Recompute it where it's read: readers differ in condition and address.
   util-client-key:
     template: |-
-      {%- macro ClientKey(directive string, variable string, cond string) string -%}
+      {%- macro ClientKey(directive string, variable string, cond string, address string) string -%}
       {%%
         var length = tostring(extraContext | dig("clientKey", "ipv6PrefixLength") | fallback(64))
         if !regex_search(length, "^(12[0-8]|1[01][0-9]|[1-9][0-9]?)$") {
@@ -2548,8 +2549,8 @@ templateSnippets:
           andCond = " " + cond
         }
       %%}
-      {{ "\n" }}{{ directive }} set-var({{ variable }}) src,ipmask(32,{{ length }}){{ ifCond }}
-      {{ directive }} set-var({{ variable }}) src if{{ andCond }} { src ::/96 ::ffff:0.0.0.0/96 2002::/16 }
+      {{ "\n" }}{{ directive }} set-var({{ variable }}) {{ address }},ipmask(32,{{ length }}){{ ifCond }}
+      {{ directive }} set-var({{ variable }}) {{ address }} if{{ andCond }} { {{ address }} ::/96 ::ffff:0.0.0.0/96 2002::/16 }
       {%- end macro -%}
 
   util-register-map:

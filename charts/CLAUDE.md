@@ -573,6 +573,7 @@ Snippets use numeric prefixes (e.g., `backends-500-ingress`) to control executio
 | Range | Purpose | Examples |
 |-------|---------|----------|
 | 000-099 | Infrastructure/initialization | `features-050-ssl-initialization` |
+| 011 | Client address from an Ingress `src-ip-header`, before every rule that reads `src`; a rule judging the TCP peer reads `fc_src` | `frontend-filters-011-ingress-src-ip-header` |
 | 096-099 | Source-address access control, before the SPOA hub (100) so a refused client reaches no WAF or auth call | `frontend-filters-096-haptic-access-control` |
 | 100-199 | Feature registration, basic config | `features-100-gateway-tls`, `frontend-filters-100-server-header` |
 | 200-299 | Request limits, security | `frontend-filters-250-request-body-size` |

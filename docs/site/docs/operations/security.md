@@ -511,7 +511,8 @@ true` to refuse instead, with `denied_by: client_connections_unavailable`.
 
 ### Real client addresses
 
-The limit is keyed on the connection's source address, so HAProxy must see the
+The limit is keyed on the connection's source address, which an Ingress
+`src-ip-header` or an operator `set-src` doesn't change, so HAProxy must see the
 client's address:
 
 - With [PROXY protocol](../haproxy-deployment.md#proxy-protocol), HAProxy

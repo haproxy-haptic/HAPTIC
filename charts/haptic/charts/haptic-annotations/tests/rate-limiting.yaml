@@ -3,6 +3,13 @@
 # period/size/status-code + allowlist, precedence, and the bwlim-out download
 # throttle (download-bandwidth-limit / download-bandwidth-limit-after).
 _fx:
+  rateLimitHub: &rateLimitHub
+    enabled: true
+    haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-ratelimit", "check-request"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
+    hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
+    plugins:
+      - {name: rate-limit, library: librate_limit_plugin.so, messages: ["check-ratelimit"], timeoutMs: 50, dependsOn: [], params: ""}
+      - {name: waf, library: libwaf_plugin.so, messages: ["check-request"], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On"}
   httpRoot: &httpRoot
     paths:
       - path: /
@@ -196,6 +203,82 @@ validationTests:
           - 'http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if \{ var\(txn\.lrl_cfg\) -m found \}'
           - 'http-request set-var-fmt\(txn\.lrl_key\) %\[var\(txn\.resource_key\)\]\|%\[var\(txn\.client_key\)\]'
           - 'http-request track-sc1 var\(txn\.lrl_key\)'
+
+  test-haptic-src-ip-header-before-src-readers:
+    _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
+    description: >-
+      set-src from src-ip-header runs before every rule that reads the client
+      address: the rate-limit allowlist, source-range access control, the shared
+      source-IP limit, the client rate limits and the WAF.
+    extraContext:
+      spoaHub: *rateLimitHub
+      rateLimit: {shared: {enabled: true}}
+      waf: {dispatch: {mode: default-on}}
+      clientRateLimits:
+        anonymous: {variable: txn.anonymous, requests: 600, period: 1m}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: behind-proxy
+            annotations:
+              haproxy-haptic.org/src-ip-header: "X-Real-IP"
+              haproxy-haptic.org/rate-limit-requests: "100"
+              haproxy-haptic.org/rate-limit-period: "1m"
+              haproxy-haptic.org/rate-limit-allowlist: "10.0.0.0/8"
+              haproxy-haptic.org/denylist-source-range: "203.0.113.5"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: behind-proxy.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - '(?m)^frontend http_frontend$'
+          - 'http-request set-src hdr\(X-Real-IP\)'
+          - 'http-request set-var\(txn\.rl_allow_block\) src,map_ip\('
+          - 'http-request set-var\(txn\.ac_block\) src,map_ip\('
+          - 'http-request set-var\(txn\.client_key\) src,ipmask\(32,64\)'
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.anonymous\) -m found \}\n'
+          - 'send-spoe-group spoa-hub-check-request '
+
+  test-haptic-src-ip-header-connection-limit-keys-on-peer:
+    _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
+    description: >-
+      The connection limit keys on the TCP peer after set-src: its refusals are
+      matched by peer address before the handshake, so a header must not choose
+      which address they block.
+    extraContext:
+      spoaHub: *rateLimitHub
+      clientConnections: {mode: deny}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: behind-proxy
+            annotations:
+              haproxy-haptic.org/src-ip-header: "CF-Connecting-IP"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: behind-proxy.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - '(?m)^frontend http_frontend$'
+          - 'http-request set-src hdr\(CF-Connecting-IP\)'
+          - 'http-request set-var\(txn\.client_key\) fc_src,ipmask\(32,64\) if !\{ var\(sess\.cc_checked\) -m bool \}'
+          - 'http-request track-sc2 var\(txn\.client_key\) table haptic_client_conn_deny'
 
   test-haptic-bandwidth-limit-scope-client:
     description: >-
