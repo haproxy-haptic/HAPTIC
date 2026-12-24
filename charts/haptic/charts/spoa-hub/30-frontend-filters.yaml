@@ -36,7 +36,7 @@ templateSnippets:
       {#- Build <ns>/<name>|<dimension>. Consumer mode uses the identity set by
           native API-key/JWT backend rules and falls back to the client key when
           the route has no authenticated identity. #}
-      {{- ClientKey("http-request", "txn.client_key", dispatched + extraCond) }}
+      {{- ClientKey("http-request", "txn.client_key", dispatched + extraCond, "src") }}
       http-request set-var(txn.rl_dim) var(txn.client_key) if {{ dispatched }}{{ extraCond }}
       {%- if keySpec == "consumer" %}
       http-request set-var(txn.rl_dim) var(txn.haptic_consumer) if { var(txn.rl_limit) -m found } !{ var(txn.rl_allow) -m bool } { var(txn.rl_keyspec) -m str consumer } { var(txn.haptic_consumer) -m found }{{ extraCond }}
@@ -363,7 +363,7 @@ templateSnippets:
       {# Before the body wait and the dispatch, so a penalised client costs no
           WAF work. A missing verdict allows: see "Runtime dependency failure"
           in charts/CLAUDE.md. #}
-      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }") }}
+      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }", "src") }}
       http-request set-var-fmt(txn.waf_client_key) waf-penalty|%[var(txn.client_key)]|%[var(txn.waf_app)] if { var(txn.waf_active) -m bool } !{ var(txn.rl_allow) -m bool }
       http-request send-spoe-group spoa-hub-waf-penalty-read waf-penalty-read-group if { var(txn.waf_client_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.waf_client_key) -m found } !{ var(txn.hubwpr.rate_limit.allowed) -m found }

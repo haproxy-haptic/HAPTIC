@@ -800,6 +800,11 @@ runs. List the L7 proxy in
 or set the header in an operator snippet; the annotation alone doesn't trust
 these client-supplied headers.
 
+The address from the header applies before every rule that reads the client
+address, including `rate-limit-whitelist`, `allow-list` and `deny-list`. The
+[client connection limit](../operations/security.md#client-connection-limits)
+keeps the TCP peer's address.
+
 ## Advanced backend configuration
 
 ### `haproxy.org/backend-config-snippet`

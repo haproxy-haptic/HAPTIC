@@ -485,13 +485,12 @@ templateSnippets:
 
   # Client address from a trusted request header (set-src) from a per-route
   # map: ing-src-ip-routes.map holds "<route id>" -> "<family>:<Header>".
-  # hdr() takes a literal, so the lane emits one set-src per distinct header
-  # name of the family: a new name reloads once, a route on a known name is a
-  # map edit. Callers validate the name (set-src must fail closed).
+  # hdr() takes a literal, so the lane emits one set-src per distinct published
+  # name: a new name reloads once, a route on a known name is a map edit.
+  # Callers validate the name (set-src must fail closed).
   util-src-ip-publish:
     template: |-
       {%- macro PublishSrcIPHeader(key string, header string, family string) -%}
-        {{- shared.Publish(family, "any", "any") -}}
         {{- shared.Publish("route", key, key + " " + family + ":" + header) -}}
         {{- shared.Publish("name", family + ":" + header, family + ":" + header) -}}
       {%- end macro -%}
@@ -506,40 +505,36 @@ templateSnippets:
       effects: [publishValue]
     template: '{{- "" -}}'
 
-  util-src-ip-lane:
+  # After 010 applies the X-Forwarded-For policy the header may name, before
+  # every rule that reads src. A rule that must judge the TCP peer reads fc_src.
+  frontend-filters-011-ingress-src-ip-header:
+    requires: [ingresses]
     template: |-
       {%- import "util-register-map" for RegisterMap -%}
-      {%- macro SrcIPHeaderLane(family string) -%}
-        {%- if incremental_value_count("ingress-src-ip", family) > 0 -%}
-          {%%
-            var routesVal, _ = shared.ComputeIfAbsent("ingressSrcIPMap", func() any {
-            var lines = func(key string) []string {
-              var rows = []any{}
-              for _, v := range incremental_values("ingress-src-ip", key) {
-                rows = append(rows, tostring(v))
-              }
-              var out = []string{}
-              for _, r := range sort_strings(rows) {
-                out = append(out, tostring(r))
-              }
-              return out
+      {%- if incremental_value_count("ingress-src-ip", "name") > 0 -%}
+        {%%
+          var routesVal, _ = shared.ComputeIfAbsent("ingressSrcIPMap", func() any {
+            var rows = []any{}
+            for _, v := range incremental_values("ingress-src-ip", "route") {
+              rows = append(rows, tostring(v))
             }
-              return RegisterMap("ing-src-ip-routes.map", lines("route"), map[string]any{"ordered": false})
-            })
-            var routes = tostring(routesVal)
-            var names = []any{}
-            for _, v := range incremental_values("ingress-src-ip", "name") {
-              if hasPrefix(tostring(v), family + ":") {
-                names = append(names, tostring(v))
-              }
+            var lines = []string{}
+            for _, r := range sort_strings(rows) {
+              lines = append(lines, tostring(r))
             }
-          %%}
-      # {{ family }}/src-ip-header
-          {%- for _, n := range sort_strings(names) %}
-      http-request set-src hdr({{ tostring(n)[len(family)+1:] }}) if { var(txn.resource_key),map({{ routes }}) -m str "{{ n }}" }
-          {%- end %}
-        {%- end -%}
-      {%- end macro -%}
+            return RegisterMap("ing-src-ip-routes.map", lines, map[string]any{"ordered": false})
+          })
+          var routes = tostring(routesVal)
+          var names = []any{}
+          for _, v := range incremental_values("ingress-src-ip", "name") {
+            names = append(names, tostring(v))
+          }
+        %%}
+      # ingress/src-ip-header
+        {%- for _, n := range sort_strings(names) %}
+      http-request set-src hdr({{ tostring(n)[index(tostring(n), ":")+1:] }}) if { var(txn.resource_key),map({{ routes }}) -m str "{{ n }}" }
+        {%- end %}
+      {%- end -%}
 
   # Upstream Set-Cookie Domain/Path rewriting ("<from> <to>", the ingress-nginx
   # proxy_cookie_* model) from a per-pair lane: the rewrite is a regex with
@@ -878,7 +873,7 @@ templateSnippets:
       http-request set-var(txn.vrl_window) var(txn.vrl_cfg),field(2,' ') if { var(txn.vrl_cfg) -m found }
       http-request set-var(txn.vrl_threshold) var(txn.vrl_cfg),field(3,' ') if { var(txn.vrl_cfg) -m found }
       http-request set-var(txn.vrl_status) var(txn.vrl_cfg),field(4,' ') if { var(txn.vrl_cfg) -m found }
-      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.vrl_cfg) -m found }") }}
+      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.vrl_cfg) -m found }", "src") }}
       http-request set-var-fmt(txn.vrl_key) %[var(txn.resource_key)]|%[var(txn.client_key)] if { var(txn.vrl_cfg) -m found }
       {%- for _, t := range sort_strings(windows) %}
         {%- var parts = split(tostring(t), "|") %}

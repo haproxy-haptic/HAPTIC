@@ -337,8 +337,6 @@ templateSnippets:
   frontend-filters-500-haproxytech-logging:
     requires: [ingresses]
     template: |-
-      {%- import "util-src-ip-lane" for SrcIPHeaderLane -%}
-      {{- SrcIPHeaderLane("haproxytech") -}}
       {%- if incremental_value_count("haproxytech-logging", "any") > 0 -%}
       {%%
         var pairs = []any{}
@@ -2012,6 +2010,52 @@ validationTests:
       - {type: contains, target: "map:ing-rl-allow-members.map", pattern: '(?m)^10\.0\.0\.0/8\|default/rl-whitelist-ingress 1$'}
       - {type: contains, target: "map:ing-rl-allow-members.map", pattern: '(?m)^192\.168\.1\.5/32\|default/rl-whitelist-ingress 1$'}
       - {type: contains, target: haproxy.cfg, pattern: 'http-request deny deny_status 403 if \{ var\(txn\.vrl_status\) -m str 403 \}'}
+  test-haproxytech-src-ip-header-before-src-readers:
+    description: >-
+      set-src from haproxy.org/src-ip-header runs before every rule that reads the
+      client address: the rate-limit whitelist, allow-list access control and the
+      SPOA hub's client rate limits.
+    extraContext:
+      spoaHub:
+        enabled: true
+        haproxy: {socketPath: /run/spoa/hub.sock, modeSpop: true, messages: ["check-ratelimit"], timeoutHello: 2s, timeoutIdle: 5m, timeoutProcessing: 500ms, poolMaxConn: 100, poolPurgeDelay: 30s}
+        hub: {logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30}
+        plugins:
+          - {name: rate-limit, library: librate_limit_plugin.so, messages: ["check-ratelimit"], timeoutMs: 50, dependsOn: [], params: ""}
+      clientRateLimits:
+        anonymous: {variable: txn.anonymous, requests: 600, period: 1m}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: behind-proxy
+            annotations:
+              haproxy.org/src-ip-header: "X-Real-IP"
+              haproxy.org/rate-limit-requests: "10"
+              haproxy.org/rate-limit-whitelist: "10.0.0.0/8"
+              haproxy.org/allow-list: "192.0.2.0/24"
+          spec:
+            ingressClassName: haproxy
+            rules:
+              - host: behind-proxy.example.com
+                http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend: {service: {name: echo, port: {number: 80}}}
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - '(?m)^frontend http_frontend$'
+          - 'http-request set-src hdr\(X-Real-IP\)'
+          - 'http-request set-var\(txn\.vrl_allow_block\) src,map_ip\('
+          - 'http-request set-var\(txn\.ac_block\) src,map_ip\('
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]+ \{ var\(txn\.anonymous\) -m found \}\n'
+
   test-haproxytech-rate-limit-size-zero-fails:
     description: >-
       A zero-magnitude rate-limit-size passes the format check but would reach
