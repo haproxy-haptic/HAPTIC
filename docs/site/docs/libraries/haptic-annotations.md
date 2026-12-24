@@ -96,7 +96,9 @@ Per-source request-rate caps (reload-surviving stick-tables), shared fleet-wide 
 
 Limiters run before cache lookup, so cache hits consume the same budget as origin
 requests. Per-source caps and shared bandwidth limits are keyed by route and
-client and can coexist. Limit values and allowlists live in maps; updates avoid
+client and can coexist. A client is an IPv4 address or an IPv6 `/64`; set
+[`clientKey.ipv6PrefixLength`](../reference.md#shared-request-rate-limiting) to
+change the prefix. Limit values and allowlists live in maps; updates avoid
 a reload unless a new rate window, denial status, or shared-scope rate requires
 a new frontend directive.
 

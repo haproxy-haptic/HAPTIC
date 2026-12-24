@@ -47,6 +47,32 @@ validationTests:
         target: haproxy.cfg
         pattern: "!\\{ var\\(txn\\.hub\\.rate_limit\\.allowed\\) -m found \\}"
       - {type: contains, target: haproxy.cfg, pattern: "http-after-response set-header X-RateLimit-Limit"}
+      - type: contains
+        target: haproxy.cfg
+        description: The ip dimension is the client's /64, or its IPv4 address.
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n[ \t]+http-request set-var\(txn\.client_key\) src if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+http-request set-var\(txn\.rl_dim\) var\(txn\.client_key\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n'
+      - type: contains
+        target: haproxy.cfg
+        description: >-
+          Each dispatch first clears the previous exchange's results, so a second
+          dispatch whose SPOE exchange returns nothing reads as unavailable, not as
+          the first one's verdict.
+        pattern: '(?m)^[ \t]+http-request unset-var\(txn\.rl_dim\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n[ \t]+http-request unset-var\(txn\.rl_key\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.allowed\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.degraded\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.accounted\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.limit\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.remaining\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.reset\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.rate_limit\.retry_after\) if [^\n]*\n[ \t]+http-request unset-var\(txn\.hub\.check_ratelimit_error\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n'
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'http-request unset-var\(txn\.hub\.rate_limit\.allowed\) if [^\n]*-m str ip \}'
+          - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if [^\n]*-m str ip \}'
+      - type: contains
+        target: haproxy.cfg
+        description: A dispatch for another key dimension leaves this route's results alone.
+        pattern: 'http-request unset-var\(txn\.hub\.rate_limit\.allowed\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str consumer \}\n'
+      - type: not_contains
+        target: haproxy.cfg
+        description: >-
+          The rule's parse verdict and the degraded and error signals other
+          rate-limit controls share outlive a dispatch.
+        pattern: 'unset-var\(txn\.(rl_rule_invalid|rate_limit_degraded|rate_limit_error)\)|unset-var\(txn\.hub\.[a-z_.]+\)\n'
 
   test-haptic-rate-limit-shared-error-page:
     _helm_skip_test: '{{ if not .Values.rateLimit.shared.enabled }}true{{ end }}'
@@ -322,7 +348,7 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         description: with no authenticated identity the dispatch keys on the source IP
-        pattern: "http-request set-var\\(txn\\.rl_dim\\) src if \\{ var\\(txn\\.rl_limit\\) -m found \\} !\\{ var\\(txn\\.rl_allow\\) -m bool \\} \\{ var\\(txn\\.rl_keyspec\\) -m str consumer \\}"
+        pattern: "http-request set-var\\(txn\\.rl_dim\\) var\\(txn\\.client_key\\) if \\{ var\\(txn\\.rl_limit\\) -m found \\} !\\{ var\\(txn\\.rl_allow\\) -m bool \\} \\{ var\\(txn\\.rl_keyspec\\) -m str consumer \\}"
       - {type: not_contains, target: haproxy.cfg, pattern: "rate_limit_consumer_unavailable"}
       - {type: not_contains, target: rendering_error, pattern: "combines 'haproxy-haptic.org/cache-enable'"}
 

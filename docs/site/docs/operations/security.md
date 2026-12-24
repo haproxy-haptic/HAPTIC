@@ -562,8 +562,9 @@ controller:
 - Connections are counted on HTTP and HTTPS listeners. TLS passthrough and
   Gateway TCP and TLS listeners refuse addresses that were refused on HTTP or
   HTTPS, but don't count connections themselves.
-- An IPv6 client can use many addresses from its prefix, and each address has
-  its own budget.
+- An IPv6 client is counted by its `/64`, because one subscriber gets at least
+  that many addresses. Set `clientKey.ipv6PrefixLength` to count a shorter or
+  longer prefix as one client. `exempt` still matches the full address.
 
 ## Secrets in templates
 

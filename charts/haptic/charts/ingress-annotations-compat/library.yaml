@@ -706,7 +706,7 @@ templateSnippets:
   # haproxy-ingress limit-rps/-rpm, haproxytech rate-limit-requests — from one
   # frontend lane. Each vendor kept a stick-table in the route's backend, which
   # made that backend structural; the counters now live in shared table proxies
-  # keyed "<route id>|<src>", so a budget is still per route and per client.
+  # keyed "<route id>|<client key>", so a budget is still per route and per client.
   # ing-rl-routes.map: "<route id>" → "<req|conn> <window> <threshold> <status>".
   # A route on a window and status that already exist is a map edit; a new
   # window, table size or status reloads once. sc0 is the slot this lane owns
@@ -859,6 +859,7 @@ templateSnippets:
     requires: [ingresses]
     template: |
       {%- import "util-rate-limit-maps" for RateLimitMaps -%}
+      {%- import "util-client-key" for ClientKey -%}
       {%- if incremental_value_count("ingress-rate-limit", "tables") > 0 -%}
       {%- var maps = map[string]any{} -%}
       {{- RateLimitMaps(maps) -}}
@@ -877,7 +878,8 @@ templateSnippets:
       http-request set-var(txn.vrl_window) var(txn.vrl_cfg),field(2,' ') if { var(txn.vrl_cfg) -m found }
       http-request set-var(txn.vrl_threshold) var(txn.vrl_cfg),field(3,' ') if { var(txn.vrl_cfg) -m found }
       http-request set-var(txn.vrl_status) var(txn.vrl_cfg),field(4,' ') if { var(txn.vrl_cfg) -m found }
-      http-request set-var-fmt(txn.vrl_key) %[var(txn.resource_key)]|%[src] if { var(txn.vrl_cfg) -m found }
+      {{- ClientKey("http-request", "txn.client_key", "{ var(txn.vrl_cfg) -m found }") }}
+      http-request set-var-fmt(txn.vrl_key) %[var(txn.resource_key)]|%[var(txn.client_key)] if { var(txn.vrl_cfg) -m found }
       {%- for _, t := range sort_strings(windows) %}
         {%- var parts = split(tostring(t), "|") %}
       http-request track-sc0 var(txn.vrl_key) table ing_rl_tbl_{{ parts[0] }}_{{ parts[1] }} if { var(txn.vrl_counter) -m str {{ parts[0] }} } { var(txn.vrl_window) -m str {{ parts[1] }} }

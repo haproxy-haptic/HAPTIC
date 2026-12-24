@@ -2482,6 +2482,31 @@ templateSnippets:
       http-request {{ rule }} if {{ cond }}
       {%- end macro -%}
 
+  # ClientKey(directive, variable, cond) sets <variable> to what per-client
+  # limits key on: the IPv4 address, or the client's IPv6 prefix
+  # (extraContext.clientKey.ipv6PrefixLength). IPv6 addresses that embed an IPv4
+  # one (mapped, compatible, 6to4) keep all 128 bits: ipmask() would turn them
+  # into that IPv4 address, or every IPv4 client of a dual-stack proxy into ::.
+  # Recompute it where it's read: set-src may have rewritten src since.
+  util-client-key:
+    template: |-
+      {%- macro ClientKey(directive string, variable string, cond string) string -%}
+      {%%
+        var length = tostring(extraContext | dig("clientKey", "ipv6PrefixLength") | fallback(64))
+        if !regex_search(length, "^(12[0-8]|1[01][0-9]|[1-9][0-9]?)$") {
+          fail("extraContext.clientKey.ipv6PrefixLength is " + length + ", not an integer between 1 and 128. Per-client limits can't key IPv6 clients; set it to a prefix length such as 64.")
+        }
+        var ifCond = ""
+        var andCond = ""
+        if cond != "" {
+          ifCond = " if " + cond
+          andCond = " " + cond
+        }
+      %%}
+      {{ "\n" }}{{ directive }} set-var({{ variable }}) src,ipmask(32,{{ length }}){{ ifCond }}
+      {{ directive }} set-var({{ variable }}) src if{{ andCond }} { src ::/96 ::ffff:0.0.0.0/96 2002::/16 }
+      {%- end macro -%}
+
   util-register-map:
     template: |-
       {#

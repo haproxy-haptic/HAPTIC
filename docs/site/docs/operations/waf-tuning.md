@@ -258,8 +258,8 @@ controller:
             window: 1m
 ```
 
-Every inspected request adds its `waf_score` to a score for the client IP and
-WAF policy. The score drains continuously at `scoreLimit` per `window`. While
+Every inspected request adds its `waf_score` to a score for the client (its
+IPv4 address or IPv6 `/64`, see `clientKey.ipv6PrefixLength`) and WAF policy. The score drains continuously at `scoreLimit` per `window`. While
 the score stays at or above `scoreLimit`, `deny` answers every request from that client
 to routes using that policy with `429` before the WAF runs, and the access log
 records `denied_by: waf_client_penalty`. A penalty lasts at most one `window`

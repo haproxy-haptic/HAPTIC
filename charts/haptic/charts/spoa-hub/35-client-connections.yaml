@@ -114,6 +114,7 @@ templateSnippets:
   frontend-filters-098-client-connections:
     template: |-
       {%- import "util-refusal" for Refusal -%}
+      {%- import "util-client-key" for ClientKey -%}
       {%- if (render "util-spoa-hub-enabled") == "true" %}
       {%- var _ = render "util-client-connections" %}
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any) %}
@@ -122,7 +123,8 @@ templateSnippets:
       {%- if state["exempt"] != "" %}{%- exempt = " !{ src -m ip -M -f " + tostring(state["exempt"]) + " }" %}{%- end %}
       {%- var failClosed = tostring(extraContext | dig("rateLimit", "shared", "failClosed") | fallback(false)) == "true" %}
       # spoa-hub/client-connections (extraContext.clientConnections)
-      http-request set-var-fmt(txn.cc_key) client-connections|%[src] if !{ var(sess.cc_checked) -m bool }{{ exempt }}
+      {{- ClientKey("http-request", "txn.client_key", "!{ var(sess.cc_checked) -m bool }" + exempt) }}
+      http-request set-var-fmt(txn.cc_key) client-connections|%[var(txn.client_key)] if !{ var(sess.cc_checked) -m bool }{{ exempt }}
       http-request set-var(sess.cc_checked) bool(true) if { var(txn.cc_key) -m found }
       http-request send-spoe-group spoa-hub-client-connections client-connections-group if { var(txn.cc_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.cc_key) -m found } !{ var(txn.hubcc.rate_limit.allowed) -m found }
@@ -138,7 +140,7 @@ templateSnippets:
       http-request set-var(txn.client_connections) var(sess.cc_verdict) if { var(sess.cc_verdict) -m found }
       {%- if state["mode"] == "deny" %}
       {#- Only the shared store's refusal is copied; an unavailable verdict is not a decision about the client. #}
-      http-request track-sc2 src table haptic_client_conn_deny if { var(txn.hubcc.rate_limit.allowed) -m found } !{ var(txn.hubcc.rate_limit.allowed) -m bool }
+      http-request track-sc2 var(txn.client_key) table haptic_client_conn_deny if { var(txn.hubcc.rate_limit.allowed) -m found } !{ var(txn.hubcc.rate_limit.allowed) -m bool }
       http-request set-var(txn.denied_by) str(client_connections) if { var(sess.cc_verdict) -m str deny }
       {{- Refusal(`deny deny_status 429 hdr Retry-After ` + tostring(state["denySeconds"]), `{ var(sess.cc_verdict) -m str deny }`) }}
       {%- if failClosed %}
@@ -153,13 +155,16 @@ templateSnippets:
   # connection rule still sees the load balancer's address.
   client-connection-110-client-connections:
     template: |-
+      {%- import "util-client-key" for ClientKey -%}
       {%- if (render "util-spoa-hub-enabled") == "true" %}
       {%- var _ = render "util-client-connections" %}
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any) %}
       {%- if state["mode"] == "deny" %}
       # spoa-hub/client-connections (extraContext.clientConnections)
-      tcp-request connection reject if { src,in_table(haptic_client_conn_deny) }
-      tcp-request session reject if { src,in_table(haptic_client_conn_deny) }
+      {%- for _, phase := range []string{"connection", "session"} %}
+      {{- ClientKey("tcp-request " + phase, "sess.client_key", "") }}
+      tcp-request {{ phase }} reject if { var(sess.client_key),in_table(haptic_client_conn_deny) }
+      {%- end %}
       {%- end %}
       {%- end %}
 
