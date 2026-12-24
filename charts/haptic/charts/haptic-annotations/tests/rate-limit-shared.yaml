@@ -50,7 +50,7 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         description: The ip dimension is the client's /64, or its IPv4 address.
-        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n[ \t]+http-request set-var\(txn\.client_key\) src if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} \{ src ::ffff:0\.0\.0\.0/96 \}\n[ \t]+http-request set-var\(txn\.rl_dim\) var\(txn\.client_key\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n'
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n[ \t]+http-request set-var\(txn\.client_key\) src if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+http-request set-var\(txn\.rl_dim\) var\(txn\.client_key\) if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \}\n'
       - type: contains
         target: haproxy.cfg
         description: >-

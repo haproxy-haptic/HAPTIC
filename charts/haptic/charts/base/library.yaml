@@ -2484,8 +2484,9 @@ templateSnippets:
 
   # ClientKey(directive, variable, cond) sets <variable> to what per-client
   # limits key on: the IPv4 address, or the client's IPv6 prefix
-  # (extraContext.clientKey.ipv6PrefixLength). An IPv4-mapped address keeps all
-  # 128 bits, or every IPv4 client of a dual-stack proxy would share one key.
+  # (extraContext.clientKey.ipv6PrefixLength). IPv6 addresses that embed an IPv4
+  # one (mapped, compatible, 6to4) keep all 128 bits: ipmask() would turn them
+  # into that IPv4 address, or every IPv4 client of a dual-stack proxy into ::.
   # Recompute it where it's read: set-src may have rewritten src since.
   util-client-key:
     template: |-
@@ -2503,7 +2504,7 @@ templateSnippets:
         }
       %%}
       {{ "\n" }}{{ directive }} set-var({{ variable }}) src,ipmask(32,{{ length }}){{ ifCond }}
-      {{ directive }} set-var({{ variable }}) src if{{ andCond }} { src ::ffff:0.0.0.0/96 }
+      {{ directive }} set-var({{ variable }}) src if{{ andCond }} { src ::/96 ::ffff:0.0.0.0/96 2002::/16 }
       {%- end macro -%}
 
   util-register-map:

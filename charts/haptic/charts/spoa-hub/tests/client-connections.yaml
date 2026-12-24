@@ -40,7 +40,7 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         description: The budget is keyed on the client's /64, or its IPv4 address; the exemption still matches the full address.
-        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \}\n[ \t]+http-request set-var\(txn\.client_key\) src if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \} \{ src ::ffff:0\.0\.0\.0/96 \}\n[ \t]+http-request set-var-fmt\(txn\.cc_key\) client-connections\|%\[var\(txn\.client_key\)\] if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \}\n'
+        pattern: '(?m)^[ \t]+http-request set-var\(txn\.client_key\) src,ipmask\(32,64\) if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \}\n[ \t]+http-request set-var\(txn\.client_key\) src if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \} \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+http-request set-var-fmt\(txn\.cc_key\) client-connections\|%\[var\(txn\.client_key\)\] if !\{ var\(sess\.cc_checked\) -m bool \} !\{ src -m ip -M -f \S*/client-connections-exempt\.map \}\n'
       - {type: contains, target: "map:client-connections-exempt.map", pattern: '(?m)^203\.0\.113\.0/24 1$'}
       - {type: not_contains, target: "map:client-connections-exempt.map", pattern: '198\.51\.100'}
       - type: contains
@@ -52,7 +52,7 @@ validationTests:
       - type: contains
         target: haproxy.cfg
         description: The pre-handshake check looks up the same key the copy stored, before and after a PROXY header.
-        pattern: '(?m)^frontend http-tcp\n(?:[ \t][^\n]*\n|\n)*?[ \t]+tcp-request connection set-var\(sess\.client_key\) src,ipmask\(32,64\)\n[ \t]+tcp-request connection set-var\(sess\.client_key\) src if \{ src ::ffff:0\.0\.0\.0/96 \}\n[ \t]+tcp-request connection reject if \{ var\(sess\.client_key\),in_table\(haptic_client_conn_deny\) \}\n[ \t]+tcp-request session set-var\(sess\.client_key\) src,ipmask\(32,64\)\n[ \t]+tcp-request session set-var\(sess\.client_key\) src if \{ src ::ffff:0\.0\.0\.0/96 \}\n[ \t]+tcp-request session reject if \{ var\(sess\.client_key\),in_table\(haptic_client_conn_deny\) \}\n'
+        pattern: '(?m)^frontend http-tcp\n(?:[ \t][^\n]*\n|\n)*?[ \t]+tcp-request connection set-var\(sess\.client_key\) src,ipmask\(32,64\)\n[ \t]+tcp-request connection set-var\(sess\.client_key\) src if \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+tcp-request connection reject if \{ var\(sess\.client_key\),in_table\(haptic_client_conn_deny\) \}\n[ \t]+tcp-request session set-var\(sess\.client_key\) src,ipmask\(32,64\)\n[ \t]+tcp-request session set-var\(sess\.client_key\) src if \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+tcp-request session reject if \{ var\(sess\.client_key\),in_table\(haptic_client_conn_deny\) \}\n'
       - {type: contains, target: haproxy.cfg, pattern: '(?m)^frontend https\n(?:[ \t][^\n]*\n|\n)*?[ \t]+tcp-request connection reject if \{ var\(sess\.client_key\),in_table\(haptic_client_conn_deny\) \}\n'}
       - {type: not_contains, target: haproxy.cfg, pattern: 'src,in_table\(haptic_client_conn_deny\)|track-sc2 src '}
       - {type: contains, target: haproxy.cfg, pattern: '%\(client_connections\)\[var\(txn\.client_connections\)\]'}

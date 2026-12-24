@@ -368,7 +368,7 @@ _migrationCoverage:
         note: "Secret in the Ingress's namespace (data key `authorization`) whose value replaces the request's Authorization header after every client check. Fails closed (503) when the Secret is missing or the value is invalid."
       haproxy-haptic.org/bandwidth-limit-scope:
         status: supported
-        note: "Who shares the bandwidth budget: `stream` (default), `client` (per source IP, `key src`) or `service` (whole backend, `key be_id`). The shared scopes add a backend stick-table, so they exclude the per-source rate-limit caps."
+        note: "Who shares the bandwidth budget: `stream` (default), `client` (per client key: the IPv4 address or IPv6 /64) or `service` (whole backend, `key be_id`). The shared scopes add a backend stick-table, so they exclude the per-source rate-limit caps."
       haproxy-haptic.org/load-balance:
         status: supported
         note: "Parameterized algorithms roundrobin|static-rr|leastconn|first|source|random plus uri|url_param(NAME)|hdr(NAME)|rdp-cookie(NAME); invalid value fails the render."
