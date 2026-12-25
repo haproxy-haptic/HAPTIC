@@ -44,6 +44,7 @@ def prepare(work):
     test, = [d["spec"]["validationTests"][TEST] for d in documents
              if TEST in d.get("spec", {}).get("validationTests", {})]
     test["extraContext"]["clientConnections"] = {"mode": "detect"}
+    test["extraContext"]["clientErrorPenalty"] = {"mode": "detect"}
     source = work / "chart.yaml"
     source.write_text(yaml.safe_dump_all(documents, sort_keys=False))
     dump = run(os.environ.get("CONTROLLER_BIN", str(ROOT / "bin/haptic")), "validate", "--file", str(source),
@@ -53,7 +54,8 @@ def prepare(work):
     (work / "empty.map").write_text("")
     log_format = re.sub(r"map\(/[^,)]*", "map(/probe/empty.map", log_format)
     fields = dict(ERROR_FIELD.findall(log_format))
-    expected = {"waf_error", "rate_limit_error", "client_connections_error", "waf_client_penalty_error"}
+    expected = {"waf_error", "rate_limit_error", "client_connections_error", "waf_client_penalty_error",
+                "client_error_penalty_error"}
     if not expected <= fields.keys():
         raise AssertionError(f"rendered access log lacks {sorted(expected - fields.keys())}")
     # The sink accepts the agent's connection and never answers, so HAProxy

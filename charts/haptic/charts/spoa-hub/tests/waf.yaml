@@ -1087,3 +1087,21 @@ validationTests:
     fixtures: *clientPenaltyFixtures
     assertions:
       - {type: contains, target: rendering_error, pattern: 'extraContext.waf.clientPenalty.mode must be one of: off, detect, deny.'}
+
+  test-waf-client-error-penalty-before-waf:
+    _helm_skip_test: *wafAdaptiveSkip
+    description: "A client held back for its error responses is refused before the WAF penalty and before Coraza inspects the request."
+    extraContext:
+      haproxyVersion: "3.2"
+      waf: {dispatch: {mode: default-on, defaultEnforcement: deny}, clientPenalty: {mode: deny}}
+      clientErrorPenalty: {mode: deny}
+      spoaHub: *clientPenaltyHub
+    fixtures: *clientPenaltyFixtures
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'http-request deny deny_status 429 hdr Retry-After %\[var\(txn\.hubcepr\.rate_limit\.retry_after\)\] if \{ var\(txn\.client_error_penalty\) -m str deny \}\n'
+          - 'send-spoe-group spoa-hub-waf-penalty-read waf-penalty-read-group'
+          - 'send-spoe-group spoa-hub-check-request check-request-group'

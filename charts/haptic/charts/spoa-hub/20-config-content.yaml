@@ -464,6 +464,7 @@ templateSnippets:
       {%- end %}
       {%- end %}
       {{- render "spoe-engine-client-connections" }}
+      {{- render "spoe-engine-client-error-penalty" }}
 
   # Canonical spoe-message check-auth body. Rendered by name from
   # spoe-conf-content's per-message dispatch when "check-auth" is in

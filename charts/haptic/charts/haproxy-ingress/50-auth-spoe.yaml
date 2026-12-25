@@ -921,6 +921,7 @@ templateSnippets:
   frontend-filters-900-haproxy-ingress-basic-auth:
     requires: [ingresses]
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {#
         haproxy-ingress-basic-auth-routes.map: "<ns>/<name>" → "ok <userlist> <realm>" | "missing",
         built from the rows features-*-haproxy-ingress-basic-auth-routes publishes. `auth
@@ -963,6 +964,7 @@ templateSnippets:
       {%- end %}
       {%- for _, p := range sort_strings(pairs) %}
       {%- var pair = strings_splitn(tostring(p), " ", 2) %}
+      {{- RefusalHook("401", "{ var(txn.hi_ba) -m str \"ok " + tostring(p) + "\" } !{ http_auth(" + pair[0] + ") }", "frontend") }}
       http-request auth realm "{{ pair[1] }}" if { var(txn.hi_ba) -m str "ok {{ p }}" } !{ http_auth({{ pair[0] }}) }
       {%- end %}
       {%- end %}

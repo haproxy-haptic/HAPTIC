@@ -853,6 +853,7 @@ templateSnippets:
   frontend-filters-863-ingress-rate-limit:
     requires: [ingresses]
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {%- import "util-rate-limit-maps" for RateLimitMaps -%}
       {%- import "util-client-key" for ClientKey -%}
       {%- if incremental_value_count("ingress-rate-limit", "tables") > 0 -%}
@@ -882,6 +883,7 @@ templateSnippets:
       http-request set-var(txn.denied_by) str(rate_limit_local) if { var(txn.vrl_counter) -m str req } { sc_http_req_rate(0),sub(txn.vrl_threshold) -m int gt 0 } !{ var(txn.vrl_allow) -m bool }
       http-request set-var(txn.denied_by) str(rate_limit_connections) if { var(txn.vrl_counter) -m str conn } { sc_conn_cur(0),sub(txn.vrl_threshold) -m int gt 0 } !{ var(txn.vrl_allow) -m bool }
       {%- for _, s := range sort_strings(statuses) %}
+      {{- RefusalHook(tostring(s), "{ var(txn.vrl_status) -m str " + tostring(s) + " } { var(txn.denied_by) -m str rate_limit_local rate_limit_connections }", "frontend") }}
       http-request deny deny_status {{ s }} if { var(txn.vrl_status) -m str {{ s }} } { var(txn.denied_by) -m str rate_limit_local rate_limit_connections }
       {%- end %}
       {%- end %}

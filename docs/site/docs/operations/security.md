@@ -567,6 +567,118 @@ controller:
   that many addresses. Set `clientKey.ipv6PrefixLength` to count a shorter or
   longer prefix as one client. `exempt` still matches the full address.
 
+## Client error penalty
+
+A client that probes for paths, guesses credentials, or enumerates resources
+collects many error responses. The client error penalty counts each client's
+error responses across all routes and HAProxy pods and holds the client back on
+every route once the count reaches a limit, before the request reaches a rate
+limit, the WAF or a backend.
+
+The count lives in the shared rate-limit store, so the penalty needs the
+[shared rate limiter](spoa-hub.md). Start with `detect`, which refuses nothing:
+
+```yaml
+rateLimit:
+  shared:
+    enabled: true
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        clientErrorPenalty:
+          mode: detect    # off, detect, or deny
+          limit: 100
+          window: 1m
+          statuses: ["400-428", "430-499"]
+```
+
+Each error response with a status in `statuses` adds one to the count of the
+client (its IPv4 address or IPv6 `/64`, see
+[`clientKey.ipv6PrefixLength`](../reference.md#shared-request-rate-limiting)).
+The count drains continuously at `limit` per `window`. While it's at or above
+`limit`:
+
+- `detect` sets the `client_error_penalty` access-log field to `detect`.
+- `deny` answers every request from the client with `429` and a `Retry-After`
+  header, on every route, and the access log records
+  `denied_by: client_error_penalty` and `client_error_penalty: deny`.
+
+A client that collects errors slower than `limit` per `window` is never held
+back. One that goes over is refused until its count drains below `limit` again,
+which takes `window / limit` for each error above it and at most one `window`
+after its last counted error. The penalty's own refusals don't count.
+
+Raise `limit` until legitimate clients no longer show `client_error_penalty`,
+then switch to `deny`. Size the limit for shared addresses: all users behind
+one gateway or forward proxy count as one client.
+
+### Choose the statuses
+
+`statuses` lists codes such as `404` and ranges such as `400-428`, from `400`
+to `599`. The default counts every `4xx` except `429`, so a backend's own rate
+limit doesn't add to the penalty. Narrow the list when an application answers
+legitimate requests with errors, for example an API that returns `404` for
+resources that don't exist yet or `409` and `422` for rejected writes:
+
+```yaml
+clientErrorPenalty:
+  statuses: [401, 403, 404, 405]
+```
+
+Count `5xx` statuses only if a client can trigger them on purpose; a failing
+backend would otherwise hold back its own users.
+
+### What counts
+
+A request counts once, for the error response it gets, whoever produced it:
+
+- Responses from a backend, including a configured default backend.
+- The `404` that HAPTIC returns for a request that matches no route, the most
+  common answer to a scanner probing unknown hosts or a bare IP address.
+- HAPTIC's own refusals, such as source-address and IP-blocklist `403`s, WAF
+  denials and body checks, the `401` of basic, JWT, API-key, and external
+  authentication, route policies such as `allowed-methods`, and request-schema
+  errors. Rate-limit `429`s count only if you list `429`.
+
+These never count:
+
+- The penalty's own `429`s, so a held-back client can't extend its own penalty,
+  even with `429` in `statuses`.
+- Errors HAProxy generates when a backend fails, such as `502`, `503` and
+  `504`, and HAPTIC's `503` for a dependency that's unavailable. They describe
+  the service, not the client.
+- `421 Misdirected Request`, which browsers trigger on purpose when they reuse a
+  connection for another host.
+- Refusals that run before HAPTIC identifies the client: the forwarded-header
+  checks and the rules ahead of the rate-limit allowlist.
+- Basic authentication that a backend section evaluates, as on a route that
+  combines it with an IP allowlist through `satisfy: any`.
+
+In your own templates, a refusal written with the `Refusal` macro counts the
+same way. For another kind of error response, call
+`RefusalHook(status, condition, "frontend")` right before it.
+
+A client that a route's
+[`rate-limit-allowlist`](../libraries/haptic-annotations.md#rate-and-bandwidth-limiting) exempts is neither
+counted nor refused on that route.
+
+### When the store can't answer
+
+If the shared store or the SPOA hub can't answer, the request is allowed and the
+access log sets `rate_limit_degraded`. Set `rateLimit.shared.failClosed: true`
+to refuse it instead, with `429`, `denied_by: client_error_penalty_unavailable`
+and `client_error_penalty: unavailable`. A response whose count the store
+couldn't record also sets `rate_limit_degraded`.
+
+!!! note
+    - A pod learns of errors counted on another pod within the rate-limit
+      plugin's sync interval, 200 ms by default. See the
+      [WAF client penalty](waf-tuning.md#repeat-offenders), which reads its
+      score the same way.
+    - Counting a response waits for the shared store, so a counted error
+      response reaches the client one store round trip later.
+
 ## Secrets in templates
 
 Templates can read Secrets included in your watches. Decode `.data` values with

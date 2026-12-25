@@ -1003,9 +1003,10 @@ templateSnippets:
           fields carry HAProxy's SPOE error code behind a degraded control
           (SPOE.txt "option set-on-error"): 1 timeout, 5 interrupted by
           HAProxy, 256+N SPOP status N from the agent. rate_limit_error is the
-          shared rate limit's alone; the client-connection limit and the WAF
-          client penalty log their own (client_connections_error,
-          waf_client_penalty_error) with their other fields. They are typed
+          shared rate limit's alone; the client-connection limit and both
+          client penalties log their own (client_connections_error,
+          waf_client_penalty_error, client_error_penalty_error) with their
+          other fields. They are typed
           because HAProxy keeps the code in a boolean sample (#867). #}
       %(rate_limit_degraded)[var(txn.rate_limit_degraded)]
       %(rate_limit_error:sint)[var(txn.rate_limit_error)]
@@ -2461,9 +2462,15 @@ templateSnippets:
       {%- end macro -%}
 
   # Refusal(rule, cond) emits `http-request <rule> if <cond>` after the
-  # refusal-pages-* rules, which see rule, cond and refusalStatus.
+  # refusal-hooks-* and refusal-pages-* rules, which see rule, cond and
+  # refusalStatus. RefusalHook(refusalStatus, cond, refusalScope) runs the
+  # refusal-hooks-* alone, ahead of an error response that isn't a Refusal;
+  # refusalScope is the section the rules land in, "frontend" or "backend".
   util-refusal:
     template: |-
+      {%- macro RefusalHook(refusalStatus string, cond string, refusalScope string) string -%}
+      {{- on_own_lines(render_glob "refusal-hooks-*" inherit_context) }}
+      {%- end macro -%}
       {%- macro Refusal(rule string, cond string) string -%}
       {%%
         var refusalStatus = ""
@@ -2478,6 +2485,7 @@ templateSnippets:
           fail("Refusal rule '" + rule + "' names no deny_status or status.")
         }
       %%}
+      {{- RefusalHook(refusalStatus, cond, "frontend") }}
       {{- on_own_lines(render_glob "refusal-pages-*" inherit_context) }}
       http-request {{ rule }} if {{ cond }}
       {%- end macro -%}
@@ -2867,22 +2875,27 @@ templateSnippets:
   util-default-backend:
     template: |
       {%- import "util-backend" for Backend -%}
+      {%- import "util-refusal" for RefusalHook -%}
       {%- var contributed = on_own_lines(render_glob "default-backend-*") -%}
       {%- if trimSpace(contributed) != "" %}
       {{- contributed }}
       {%- else %}
+      {%- var notFound = []any{} %}
+      {%- for _, line := range split(RefusalHook("404", "", "backend"), "\n") %}
+      {%- if strip(line) != "" %}{%- notFound = append(notFound, strip(line)) %}{%- end %}
+      {%- end %}
+      {%- notFound = append(notFound, "http-request return status 404") %}
       {{- Backend(map[string]any{
             "name": "default_backend",
             "guid": "be:default_backend",
-            "body": []any{
+            "body": append([]any{
               "# gRPC-aware fallback: a trailers-only grpc-status 12 (Unimplemented) for",
               "# application/grpc, else a plain 404. content-type is re-added via",
               "# http-after-response (the `return` action strips it). See",
               "# https://haproxy-haptic.org/docs/latest/libraries/base/#grpc-request-handling",
               `http-request return status 200 hdr "grpc-status" "12" hdr "grpc-message" "Unimplemented" if { req.hdr(content-type) -m sub "application/grpc" }`,
               `http-after-response set-header content-type "application/grpc" if { res.hdr(grpc-status) -m found }`,
-              "http-request return status 404",
-            },
+            }, notFound...),
           }) }}
       {%- end %}
 

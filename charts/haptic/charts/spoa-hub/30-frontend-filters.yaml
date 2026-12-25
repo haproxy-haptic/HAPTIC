@@ -224,6 +224,11 @@ templateSnippets:
       {%- if shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any)["mode"] != "off" %}
       filter spoe engine spoa-hub-client-connections config {{ pathResolver.GetPath("spoe.conf", "file") }}
       {%- end %}
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- if shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any)["mode"] != "off" %}
+      filter spoe engine spoa-hub-client-error-penalty-read config {{ pathResolver.GetPath("spoe.conf", "file") }}
+      filter spoe engine spoa-hub-client-error-penalty-charge config {{ pathResolver.GetPath("spoe.conf", "file") }}
+      {%- end %}
       {{- on_own_lines(render_glob "frontend-spoe-filters-*") }}
       {%- end %}
 
@@ -317,7 +322,7 @@ templateSnippets:
   # (i.e. waf is enabled).
   frontend-spoe-filters-050-waf:
     template: |
-      {%- import "util-refusal" for Refusal -%}
+      {%- import "util-refusal" for Refusal, RefusalHook -%}
       {%- import "util-client-key" for ClientKey -%}
       {%- import "util-waf-client-penalty" for WafClientPenaltyMode -%}
       {%- var messagesAny = extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{}) %}
@@ -387,10 +392,13 @@ templateSnippets:
           detect (shadow) mode: a detect policy observes without blocking live
           traffic; truncated/uninspectable bodies simply aren't inspected. #}
       http-request set-var(txn.denied_by) str(waf_body_content_type) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
+      {{- RefusalHook("415", `{ var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }`, "frontend") }}
       http-request return status 415 if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
       http-request set-var(txn.denied_by) str(waf_body_duplicate_content_length) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }
+      {{- RefusalHook("400", `{ var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }`, "frontend") }}
       http-request return status 400 if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr_cnt(Content-Length) gt 1 }
       http-request set-var(txn.denied_by) str(waf_body_chunked) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
+      {{- RefusalHook("411", `{ var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }`, "frontend") }}
       http-request return status 411 if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
       http-request set-var(txn.waf_body_size) req.body_size if { var(txn.waf_body_mode) -m str buffered }
       http-request set-var(txn.denied_by) str(waf_body_too_large) if { var(txn.waf_body_mode) -m str buffered } !{ var(txn.waf_detect_only) -m bool } { var(txn.waf_body_size),sub(txn.waf_max_body) -m int gt 0 }
@@ -456,6 +464,7 @@ templateSnippets:
       http-request set-var(txn.denied_by) str(waf_unavailable) if {{ wafUnavailable }}
       http-request return status 503 if {{ wafUnavailable }}
       http-request set-var(txn.denied_by) str(waf_status_400) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 400 }
+      {{- RefusalHook("400", `{ var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 400 }`, "frontend") }}
       http-request return status 400 if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 400 }
       http-request set-var(txn.denied_by) str(waf_status_413) if { var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 413 }
       {{- Refusal(`return status 413`, `{ var(txn.waf_active) -m bool } { var(txn.hub.waf.status) -m int 413 }`) }}
@@ -587,7 +596,7 @@ templateSnippets:
   # under DoS. Consumer quotas run in the selected backend after native auth.
   frontend-spoe-filters-200-request-validation:
     template: |
-      {%- import "util-refusal" for Refusal -%}
+      {%- import "util-refusal" for Refusal, RefusalHook -%}
       {%- var messagesAny = extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{}) %}
       {%- var messages = toStringSlice(messagesAny) %}
       {%- if messages contains "validate-request" %}
@@ -604,8 +613,10 @@ templateSnippets:
       http-request set-var(txn.req_schema_max_body) var(txn.req_schema_cfg),field(2,' ') if { var(txn.req_schema_cfg) -m found }
       http-request set-var(txn.req_schema_fail_open) var(txn.req_schema_cfg),field(3,' ') if { var(txn.req_schema_cfg) -m found }
       http-request set-var(txn.denied_by) str(schema_duplicate_content_length) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { req.hdr_cnt(Content-Length) gt 1 }
+      {{- RefusalHook("400", `{ var(txn.req_schema_id) -m found } { method POST PUT PATCH } { req.hdr_cnt(Content-Length) gt 1 }`, "frontend") }}
       http-request return status 400 if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { req.hdr_cnt(Content-Length) gt 1 }
       http-request set-var(txn.denied_by) str(schema_no_content_length) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ req.hdr(Content-Length) -m found }
+      {{- RefusalHook("411", `{ var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ req.hdr(Content-Length) -m found }`, "frontend") }}
       http-request return status 411 if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ req.hdr(Content-Length) -m found }
       http-request set-var(txn.req_schema_body_size) req.body_size if { var(txn.req_schema_id) -m found } { method POST PUT PATCH }
       http-request set-var(txn.denied_by) str(schema_body_too_large) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.req_schema_body_size),sub(txn.req_schema_max_body) -m int gt 0 }
@@ -618,12 +629,15 @@ templateSnippets:
       http-request set-var(txn.schema_degraded) str(1) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ var(txn.hub.api_gateway.allowed) -m found }
       {# Missing verdicts fail closed unless the route explicitly opts out. #}
       http-request set-var(txn.denied_by) str(schema_unavailable) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ var(txn.hub.api_gateway.allowed) -m found } !{ var(txn.req_schema_fail_open) -m str true }
+      {{- RefusalHook("422", `{ var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ var(txn.hub.api_gateway.allowed) -m found } !{ var(txn.req_schema_fail_open) -m str true }`, "frontend") }}
       http-request return status 422 if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } !{ var(txn.hub.api_gateway.allowed) -m found } !{ var(txn.req_schema_fail_open) -m str true }
       http-request set-var(txn.denied_by) str(schema_body_too_large) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.outcome) -m str body_too_large }
       {{- Refusal(`return status 413`, `{ var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.outcome) -m str body_too_large }`) }}
       http-request set-var(txn.denied_by) str(schema_unsupported_media_type) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.outcome) -m str unsupported_media_type }
+      {{- RefusalHook("415", `{ var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.outcome) -m str unsupported_media_type }`, "frontend") }}
       http-request return status 415 if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.outcome) -m str unsupported_media_type }
       http-request set-var(txn.denied_by) str(schema_invalid) if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.allowed) -m found } !{ var(txn.hub.api_gateway.allowed) -m bool }
+      {{- RefusalHook("422", `{ var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.allowed) -m found } !{ var(txn.hub.api_gateway.allowed) -m bool }`, "frontend") }}
       http-request return status 422 if { var(txn.req_schema_id) -m found } { method POST PUT PATCH } { var(txn.hub.api_gateway.allowed) -m found } !{ var(txn.hub.api_gateway.allowed) -m bool }
       {%- end %}
 

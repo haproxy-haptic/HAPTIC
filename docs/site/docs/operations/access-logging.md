@@ -59,7 +59,7 @@ and apply them with `helm upgrade`.
 | `resource` | `<namespace>/<name>` of the Ingress, HTTPRoute or custom resource that owns the matched route — the join key back to Kubernetes |
 | `denied_by` | Which gate blocked the request; empty when the backend answered |
 | `cache_degraded`, `rate_limit_degraded`, `waf_degraded`, `schema_degraded` | These mark a dependency-degraded cache, limiter, WAF, or schema-validation path. A strict policy can set both its degraded field and `denied_by`. Empty when the corresponding feature didn't encounter a degraded dependency |
-| `rate_limit_error`, `waf_error`, `client_connections_error`, `waf_client_penalty_error` | HAProxy's SPOE error code (a JSON number) when the shared rate limit, the WAF, the client-connection limit or the WAF client penalty got no verdict from the SPOA hub, one field per control: `1` a timeout, `5` interrupted by HAProxy, `256` plus the status code the SPOA hub reported. A fail-closed `waf_unavailable` with `waf_error` set never reached a plugin, so the hub has no record of it. Empty when the hub answered |
+| `rate_limit_error`, `waf_error`, `client_connections_error`, `waf_client_penalty_error`, `client_error_penalty_error` | HAProxy's SPOE error code (a JSON number) when the shared rate limit, the WAF, the client-connection limit, the WAF client penalty or the client error penalty got no verdict from the SPOA hub, one field per control: `1` a timeout, `5` interrupted by HAProxy, `256` plus the status code the SPOA hub reported. A fail-closed `waf_unavailable` with `waf_error` set never reached a plugin, so the hub has no record of it. Empty when the hub answered |
 | `route` | Matched host and path rule, with prefix matches marked `*`, such as `echo.example.com/api/*`. Present when tracing or the [request metrics](monitoring.md#request-metrics) `path` label needs it |
 | `bytes_in` | Request **body** bytes from the client (`%U`) — no request line or headers, which HAProxy doesn't count. Present only when the `request_size` request metric is enabled, since nothing else reads it |
 
@@ -69,7 +69,8 @@ that feature is in use: `waf_action`, `waf_rule_id` and `waf_score`;
 `app_backend`; `auth_status` and `consumer`; `schema_outcome`; `tls_version`,
 `tls_group`, `tls_sni` and `tls_resumed`; `mtls_verify` and `mtls_cn`; `gw_route`;
 `captured_headers`; `client_ip_peer`; `client_connections` (`detect` or `deny`);
-`client_rate_limit` (the [client rate limit](spoa-hub.md#client-rate-limits) that refused the request).
+`client_rate_limit` (the [client rate limit](spoa-hub.md#client-rate-limits) that refused the request);
+`client_error_penalty` (`detect`, `deny` or `unavailable`, see the [client error penalty](security.md#client-error-penalty)).
 
 `tls_group` names the key exchange group that the client and HAProxy negotiated,
 as the SSL library reports it, for TLS 1.2 and 1.3 alike: for example `X25519`,
@@ -79,7 +80,7 @@ HAProxy 3.2 or later; with 3.0 the field is left out.
 
 Use `denied_by` to identify why HAPTIC rejected a request. Values include
 `rate_limit_local`, `rate_limit_shared`, `rate_limit_shared_unavailable`, `waf`,
-`waf_client_penalty`, `client_connections`,
+`waf_client_penalty`, `client_connections`, `client_error_penalty`,
 `jwt_missing`, `jwt_signature`, `jwt_expired`, `api_key`, `hmac`, `basic_auth`,
 `consumer_groups`, `body_too_large`, `ip_blocklist`, `schema_invalid`,
 [`site_withdrawn`](site-health.md) and the `*_unavailable` fail-closed variants.
