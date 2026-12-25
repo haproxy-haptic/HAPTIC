@@ -1,0 +1,153 @@
+# SPOA hub library — client error penalty (extraContext.clientErrorPenalty).
+# See docs/site/docs/operations/security.md#client-error-penalty.
+
+templateSnippets:
+  # Parses the settings once per render into gf["clientErrorPenalty"]. Guarded on
+  # the shared key: shared.ComputeIfAbsent recovers panics and would swallow fail().
+  # "off" without the rate-limit plugin, so a test bringing its own plugins renders.
+  util-client-error-penalty:
+    template: |
+      {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
+      {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
+      {%- if gf["clientErrorPenalty"] == nil -%}
+        {%%
+          var where = "extraContext.clientErrorPenalty"
+          var configured = extraContext | dig("clientErrorPenalty") | fallback(map[string]any{})
+          var settings, isMap = configured.(map[string]any)
+          if !isMap {
+            fail(where + " must be a map with mode, limit, window and statuses.")
+          }
+          for _, field := range keys(settings) {
+            if !([]string{"mode", "limit", "window", "statuses"} contains field) {
+              fail(where + "." + field + " is not a setting. Use mode, limit, window or statuses.")
+            }
+          }
+          var mode = settings | dig_string("off", "mode")
+          if mode != "off" && mode != "detect" && mode != "deny" {
+            fail(where + ".mode must be one of: off, detect, deny.")
+          }
+          var messages = toStringSlice(extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{}))
+          if !(messages contains "check-ratelimit") {
+            mode = "off"
+          }
+          var state = map[string]any{"mode": mode}
+          if mode != "off" {
+            var limit = settings | dig_string("100", "limit")
+            if !regex_search(limit, "^[1-9][0-9]{0,5}$") {
+              fail(where + ".limit must be an integer between 1 and 999999.")
+            }
+            var window = settings | dig_string("1m", "window")
+            if !regex_search(window, "^[1-9][0-9]{0,4}(s|m|h)$") {
+              fail(where + ".window must be a duration such as 30s, 1m, or 1h.")
+            }
+            var secondsPerUnit = map[string]int{"s": 1, "m": 60, "h": 3600}
+            var statuses, isList = (settings | dig("statuses") | fallback([]any{"400-428", "430-499"})).([]any)
+            if !isList {
+              fail(where + ".statuses must be a list of status codes or ranges, such as [401, 403, 404] or [400-428].")
+            }
+            if len(statuses) == 0 {
+              fail(where + ".statuses is empty, so no response would count. List at least one status, or set mode: off.")
+            }
+            var ranges = []string{}
+            for _, status := range statuses {
+              var entry = tostring(status)
+              var bounds = split(entry, "-")
+              var valid = len(bounds) <= 2
+              for _, bound := range bounds {
+                valid = valid && regex_search(bound, "^[45][0-9][0-9]$")
+              }
+              if valid && len(bounds) == 2 {
+                valid = toint(bounds[0]) <= toint(bounds[1])
+              }
+              if !valid {
+                fail(where + ".statuses entry '" + entry + "' isn't an error status or range. Use a code from 400 to 599, such as 404, or a range such as 400-428.")
+              }
+              ranges = append(ranges, join(bounds, ":"))
+            }
+            state["limit"] = limit
+            state["windowSeconds"] = toint(window[:len(window)-1]) * secondsPerUnit[window[len(window)-1:]]
+            state["statuses"] = "{ status " + join(ranges, " ") + " }"
+          }
+          gf["clientErrorPenalty"] = state
+        %%}
+      {%- end -%}
+
+  # One engine reads, one charges: a scope holds one check-ratelimit message, and
+  # the prefixes keep these verdicts apart from the routes' shared rate limit.
+  spoe-engine-client-error-penalty:
+    template: |-
+      {%- import "util-spoa-processing-timeout" for SpoeProcessingTimeout -%}
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- var state = shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any) %}
+      {%- if state["mode"] != "off" %}
+      {%- for _, engine := range []string{"read", "charge"} %}
+
+      [spoa-hub-client-error-penalty-{{ engine }}]
+
+      spoe-agent spoa-hub-client-error-penalty-{{ engine }}-agent
+          groups client-error-penalty-{{ engine }}-group
+          option var-prefix       {% if engine == "read" %}hubcepr{% else %}hubcepc{% end %}
+          option set-on-error     error
+          option pipelining
+          option async
+          timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
+          timeout idle       {{ extraContext | dig("spoaHub", "haproxy", "timeoutIdle") | fallback("5m") }}
+          timeout processing {{ SpoeProcessingTimeout("check-ratelimit") }}
+          use-backend spoa-hub
+
+      spoe-message check-ratelimit
+          args key=var(txn.cep_key) limit=str({{ state["limit"] }}) period=str({{ state["windowSeconds"] }}) mode=str(meter){% if engine == "charge" %} cost=str(1){% end %} req_id=unique-id hub.started_us=date(0,us)
+
+      spoe-group client-error-penalty-{{ engine }}-group
+          messages check-ratelimit
+      {%- end %}
+      {%- end %}
+
+  # Before the route's source-IP limit (025), so a held-back client spends no budget.
+  # http-after-response can't send SPOE, so HAProxy's own responses never count.
+  # A meter allows on a store failure: failClosed refuses its degraded verdict too.
+  frontend-spoe-filters-015-client-error-penalty:
+    template: |-
+      {%- import "util-refusal" for Refusal -%}
+      {%- import "util-client-key" for ClientKey -%}
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- var state = shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any) %}
+      {%- if state["mode"] != "off" %}
+      {%- var failClosed = tostring(extraContext | dig("rateLimit", "shared", "failClosed") | fallback(false)) == "true" %}
+      {%- var counted = "{ var(txn.cep_key) -m found } " + tostring(state["statuses"]) %}
+      # spoa-hub/client-error-penalty (extraContext.clientErrorPenalty)
+      {{- ClientKey("http-request", "txn.client_key", "!{ var(txn.rl_allow) -m bool }", "src") }}
+      http-request set-var-fmt(txn.cep_key) client-error-penalty|%[var(txn.client_key)] if !{ var(txn.rl_allow) -m bool }
+      http-request send-spoe-group spoa-hub-client-error-penalty-read client-error-penalty-read-group if { var(txn.cep_key) -m found }
+      http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.cep_key) -m found } !{ var(txn.hubcepr.rate_limit.allowed) -m found }
+      http-request set-var(txn.client_error_penalty_error) var(txn.hubcepr.error) if { var(txn.cep_key) -m found } { var(txn.hubcepr.error) -m found }
+      http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.cep_key) -m found } { var(txn.hubcepr.rate_limit.degraded) -m bool }
+      http-request set-var(txn.client_error_penalty) str(detect) if { var(txn.hubcepr.rate_limit.allowed) -m found } !{ var(txn.hubcepr.rate_limit.allowed) -m bool }
+      {%- if state["mode"] == "deny" %}
+      http-request set-var(txn.client_error_penalty) str(deny) if { var(txn.client_error_penalty) -m str detect }
+      {%- if failClosed %}
+      http-request set-var(txn.client_error_penalty) str(unavailable) if { var(txn.cep_key) -m found } !{ var(txn.hubcepr.rate_limit.allowed) -m found }
+      http-request set-var(txn.client_error_penalty) str(unavailable) if { var(txn.cep_key) -m found } { var(txn.hubcepr.rate_limit.degraded) -m bool }
+      {%- end %}
+      http-request set-var(txn.denied_by) str(client_error_penalty) if { var(txn.client_error_penalty) -m str deny }
+      {{- Refusal(`deny deny_status 429 hdr Retry-After %[var(txn.hubcepr.rate_limit.retry_after)]`, `{ var(txn.client_error_penalty) -m str deny }`) }}
+      {%- if failClosed %}
+      http-request set-var(txn.denied_by) str(client_error_penalty_unavailable) if { var(txn.client_error_penalty) -m str unavailable }
+      {{- Refusal(`deny deny_status 429 hdr Retry-After 1`, `{ var(txn.client_error_penalty) -m str unavailable }`) }}
+      {%- end %}
+      {%- end %}
+      http-response send-spoe-group spoa-hub-client-error-penalty-charge client-error-penalty-charge-group if {{ counted }}
+      http-response set-var(txn.rate_limit_degraded) str(1) if {{ counted }} !{ var(txn.hubcepc.rate_limit.allowed) -m found }
+      http-response set-var(txn.rate_limit_degraded) str(1) if {{ counted }} { var(txn.hubcepc.rate_limit.degraded) -m bool }
+      {%- end %}
+
+  log-fields-310-client-error-penalty:
+    template: |-
+      {%- if (render "util-spoa-hub-enabled") == "true" %}
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- var state = shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any) %}
+      {%- if state["mode"] != "off" %}
+      %(client_error_penalty)[var(txn.client_error_penalty)]
+      %(client_error_penalty_error:sint)[var(txn.client_error_penalty_error)]
+      {%- end %}
+      {%- end %}

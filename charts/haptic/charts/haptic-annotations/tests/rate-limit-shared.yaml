@@ -515,6 +515,36 @@ validationTests:
           - 'http-request set-var\(txn\.rl_allow\) bool\(true\)'
           - 'send-spoe-group spoa-hub-check-ratelimit check-ratelimit-group if \{ var\(txn\.rl_limit\) -m found \} !\{ var\(txn\.rl_allow\) -m bool \} \{ var\(txn\.rl_keyspec\) -m str ip \} !\{ var\(txn\.rl_rule_invalid\) -m bool \} \{ var\(txn\.client_class\) -m found \}\n'
 
+  test-haptic-rate-limit-shared-client-error-penalty-allowlist:
+    _helm_skip_test: '{{ if not .Values.rateLimit.shared.enabled }}true{{ end }}'
+    description: A client the route allowlists for rate limits is neither counted nor refused by the client error penalty.
+    extraContext:
+      clientErrorPenalty: {mode: deny}
+    fixtures:
+      ingresses:
+        - apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            namespace: default
+            name: rl-errors-allow
+            annotations:
+              haproxy-haptic.org/rate-limit-requests: "10"
+              haproxy-haptic.org/rate-limit-allowlist: "10.0.0.0/8"
+          spec:
+            ingressClassName: haptic
+            rules:
+              - host: rl-errors-allow.example.com
+                http: *httpRoot
+    assertions:
+      - type: haproxy_valid
+      - type: match_order
+        target: haproxy.cfg
+        patterns:
+          - 'http-request set-var\(txn\.rl_allow\) bool\(true\)'
+          - 'http-request set-var-fmt\(txn\.cep_key\) client-error-penalty\|%\[var\(txn\.client_key\)\] if !\{ var\(txn\.rl_allow\) -m bool \}\n'
+          - 'http-request send-spoe-group spoa-hub-client-error-penalty-read client-error-penalty-read-group if \{ var\(txn\.cep_key\) -m found \}\n'
+          - 'http-response send-spoe-group spoa-hub-client-error-penalty-charge client-error-penalty-charge-group if \{ var\(txn\.cep_key\) -m found \}'
+
   test-haptic-rate-limit-shared-requires-opt-in:
     _helm_skip_test: '{{ if .Values.rateLimit.shared.enabled }}true{{ end }}'
     description: rate-limit-requests fails loudly when the shared rate-limit feature is not enabled

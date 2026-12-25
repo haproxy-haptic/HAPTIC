@@ -355,10 +355,12 @@ renaming a limit gives every client a fresh budget.
 
 HAPTIC charges a request in this order, and the first refusal ends it:
 
-1. The route's source-IP budget.
-2. Each client rate limit that selects the request, in name order.
-3. The WAF.
-4. A consumer-keyed route budget, once authentication has established the
+1. The [client error penalty](security.md#client-error-penalty). It counts
+   responses, so it charges nothing here.
+2. The route's source-IP budget.
+3. Each client rate limit that selects the request, in name order.
+4. The WAF.
+5. A consumer-keyed route budget, once authentication has established the
    consumer.
 
 A request refused at one step has already been charged to the budgets before

@@ -560,6 +560,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --test test-haptic-rate-limit-shared-client-rate-limit \
         --test test-haptic-rate-limit-shared-client-rate-limit-before-waf \
         --test test-haptic-rate-limit-shared-client-rate-limit-allowlist \
+        --test test-haptic-rate-limit-shared-client-error-penalty-allowlist \
         "$@" || FULL_RC=$?
 fi
 
@@ -737,6 +738,10 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         "Client connection Helm guard: reject limits without the shared rate-limit store" \
         "Set rateLimit.shared.enabled=true." \
         --set controller.config.templatingSettings.extraContext.clientConnections.mode=deny
+    run_helm_failure_guard \
+        "Client error penalty Helm guard: reject the penalty without the shared rate-limit store" \
+        "Set rateLimit.shared.enabled=true." \
+        --set controller.config.templatingSettings.extraContext.clientErrorPenalty.mode=detect
     run_helm_failure_guard \
         "Client rate limit Helm guard: reject limits without the shared rate-limit store" \
         "Set rateLimit.shared.enabled=true." \
@@ -1095,8 +1100,8 @@ fi
 # Ingresses in the deployment render, so each test's spoaHub context must keep
 # the waf plugin it brings (#554).
 # waf.clientPenalty rides along as the opt-in that applies to those same routes,
-# and clientConnections and clientRateLimits as the other opt-ins on the shared
-# rate-limit store.
+# and clientConnections, clientRateLimits and clientErrorPenalty as the other
+# opt-ins on the shared rate-limit store.
 if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     WAF_DEFAULT_CONFIG=$(mktemp /tmp/haptic-waf-default-config-XXXXXX.yaml)
     trap 'rm -f "$TEMP_CONFIG" "$RATE_LIMIT_CONFIG" "$PROXY_PROTOCOL_CONFIG" "$WAF_DEFAULT_CONFIG"' EXIT
@@ -1109,6 +1114,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --set controller.config.templatingSettings.extraContext.waf.policies.inline.baseline.requestBody.mode=none \
         --set controller.config.templatingSettings.extraContext.waf.clientPenalty.mode=deny \
         --set controller.config.templatingSettings.extraContext.clientConnections.mode=deny \
+        --set controller.config.templatingSettings.extraContext.clientErrorPenalty.mode=deny \
         --set-json 'controller.config.templatingSettings.extraContext.clientRateLimits={"restricted":{"variable":"txn.client_class","values":["restricted"],"requests":60,"period":"1m"},"anonymous":{"variable":"txn.anonymous","requests":600,"period":"1m"}}' \
         --set rateLimit.shared.enabled=true \
         | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' \

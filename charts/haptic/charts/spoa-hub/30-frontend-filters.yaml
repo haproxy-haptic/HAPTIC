@@ -224,6 +224,11 @@ templateSnippets:
       {%- if shared.Get("globalFeatures").(map[string]any)["clientConnections"].(map[string]any)["mode"] != "off" %}
       filter spoe engine spoa-hub-client-connections config {{ pathResolver.GetPath("spoe.conf", "file") }}
       {%- end %}
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- if shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any)["mode"] != "off" %}
+      filter spoe engine spoa-hub-client-error-penalty-read config {{ pathResolver.GetPath("spoe.conf", "file") }}
+      filter spoe engine spoa-hub-client-error-penalty-charge config {{ pathResolver.GetPath("spoe.conf", "file") }}
+      {%- end %}
       {{- on_own_lines(render_glob "frontend-spoe-filters-*") }}
       {%- end %}
 
