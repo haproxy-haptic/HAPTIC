@@ -17,6 +17,7 @@ _fx:
 
 validationTests:
   test-haptic-client-error-penalty-counts-refusals:
+    _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
     description: >-
       HAPTIC's request-time refusals with a counted status charge the client's
       error count right before they answer: a Refusal (source-address 403), a
