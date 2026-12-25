@@ -324,6 +324,7 @@ templateSnippets:
   frontend-filters-900-haptic-basic-auth:
     requires: [ingresses]
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {#
         Annotations:
           - haproxy-haptic.org/auth-type: "basic" (required)
@@ -350,6 +351,7 @@ templateSnippets:
       http-request deny deny_status 503 if { var(txn.ba_cfg) -m str missing nosecret foreign }
       {%- for _, p := range sort_strings(pairs) %}
       {%- var pair = strings_splitn(tostring(p), " ", 2) %}
+      {{- RefusalHook("401", "{ var(txn.ba_cfg) -m str \"ok " + tostring(p) + "\" } !{ http_auth(" + pair[0] + ") }", "frontend") }}
       http-request auth realm "{{ pair[1] }}" if { var(txn.ba_cfg) -m str "ok {{ p }}" } !{ http_auth({{ pair[0] }}) }
       {%- end %}
       {%- end %}

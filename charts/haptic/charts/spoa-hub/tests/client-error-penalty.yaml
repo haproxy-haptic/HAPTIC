@@ -216,3 +216,69 @@ validationTests:
     fixtures: {}
     assertions:
       - {type: contains, target: rendering_error, pattern: "extraContext\\.clientErrorPenalty\\.statuses entry '4xx' isn't an error status or range\\."}
+
+  test-spoa-hub-client-error-penalty-counts-no-route:
+    description: >-
+      A request no route matches gets the built-in 404 from default_backend,
+      which charges it right before answering; a gRPC request gets grpc-status
+      12 with HTTP 200 before that and isn't charged.
+    extraContext:
+      spoaHub: *errorPenaltyHub
+      clientErrorPenalty: {mode: deny}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - type: contains
+        target: haproxy.cfg
+        pattern: '(?m)^backend default_backend from haptic-be-\w+\n(?:[ \t]+[^\n]*\n)*?[ \t]+http-request return status 200 hdr "grpc-status" "12"[^\n]*\n(?:[ \t]+[^\n]*\n)*?[ \t]+filter spoe engine spoa-hub-client-error-penalty-charge config [^\n]+\n[ \t]+http-request send-spoe-group spoa-hub-client-error-penalty-charge client-error-penalty-charge-group if \{ var\(txn\.cep_key\) -m found \}\n[ \t]+http-request return status 404\n'
+
+  test-spoa-hub-client-error-penalty-no-route-to-configured-default-backend:
+    description: >-
+      With a configured default backend, a request no route matches reaches a
+      server, so its error is counted on the response path and not twice.
+    extraContext:
+      spoaHub: *errorPenaltyHub
+      clientErrorPenalty: {mode: deny}
+      defaultBackendService: {namespace: default, name: fallback-svc, port: 80}
+    fixtures:
+      services:
+        - {apiVersion: v1, kind: Service, metadata: {name: fallback-svc, namespace: default}, spec: {ports: [{name: http, port: 80, targetPort: 8080}]}}
+      endpoints:
+        - apiVersion: discovery.k8s.io/v1
+          kind: EndpointSlice
+          metadata: {name: fallback-svc-abc, namespace: default, labels: {kubernetes.io/service-name: fallback-svc}}
+          addressType: IPv4
+          endpoints:
+            - {addresses: ["192.0.2.10"], targetRef: {kind: Pod, name: fallback-pod-1}}
+          ports: [{name: http, port: 8080, protocol: TCP}]
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'charge-group if !\{ var\(txn\.backend_name\) -m found \}'}
+      - {type: contains, target: haproxy.cfg, pattern: 'http-response send-spoe-group spoa-hub-client-error-penalty-charge'}
+
+  test-spoa-hub-client-error-penalty-own-refusal-never-counts:
+    description: >-
+      With 429 listed, the shared rate limit's refusals count, but the
+      penalty's own 429 and its unavailable variant never do, so a held-back
+      client can't extend its own penalty.
+    extraContext:
+      spoaHub: *errorPenaltyHub
+      rateLimit: {shared: {failClosed: true}}
+      clientErrorPenalty: {mode: deny, statuses: ["400-499"]}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'charge-group if \{ var\(txn\.client_error_penalty\)'}
+      - type: contains
+        target: haproxy.cfg
+        pattern: '(?m)^[ \t]+http-request send-spoe-group spoa-hub-client-error-penalty-charge client-error-penalty-charge-group if \{ var\(txn\.rl_verdict_class\) -m str limited fallback-limited \} \{ var\(txn\.cep_key\) -m found \}\n[ \t]+http-request deny deny_status 429 hdr Retry-After %\[var\(txn\.hub\.rate_limit\.retry_after\)\] if \{ var\(txn\.rl_verdict_class\) -m str limited fallback-limited \}\n'
+
+  test-spoa-hub-client-error-penalty-rate-limit-429-not-counted-by-default:
+    description: The default statuses leave out 429, so rate-limit refusals don't feed the penalty.
+    extraContext:
+      spoaHub: *errorPenaltyHub
+      clientErrorPenalty: {mode: deny}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'charge-group if \{ var\(txn\.rl_verdict_class\)'}

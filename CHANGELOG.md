@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Added
 
-- `extraContext.clientErrorPenalty` holds back clients that collect too many error responses from backends, such as scanners probing for paths or credential stuffing, on every route. Each counted response (by default every `4xx` except `429`) adds to the client's count in the shared rate-limit store, which drains at `limit` per `window`; in `deny` mode a client at the limit gets `429` with `Retry-After`, and the `client_error_penalty` access-log field records `detect` or `deny`. Needs `rateLimit.shared.enabled`.
+- `extraContext.clientErrorPenalty` holds back clients that collect too many error responses, such as scanners probing for paths or unknown hosts, or credential stuffing, on every route. Each counted response (by default every `4xx` except `429`), from a backend, from HAPTIC's own refusals or the `404` for a request no route matches, adds to the client's count in the shared rate-limit store, which drains at `limit` per `window`; in `deny` mode a client at the limit gets `429` with `Retry-After`, and the `client_error_penalty` access-log field records `detect` or `deny`. Needs `rateLimit.shared.enabled`.
+- Templates can run rules right before a request-time error response through the `refusal-hooks-*` extension point, which `Refusal` renders and `RefusalHook` renders for other error responses.
 
 ## [0.17.1] - 2026-12-24
 

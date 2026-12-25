@@ -208,6 +208,7 @@ templateSnippets:
   frontend-filters-806-haptic-allowed-methods:
     requires: [ingresses]
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {%- import "util-register-map" for RegisterMap -%}
       {%- if incremental_value_count("haptic-gateway-security", "am") > 0 -%}
       {%%
@@ -233,6 +234,7 @@ templateSnippets:
       # haptic/allowed-methods
       http-request set-var(txn.am_method) method if { var(txn.resource_key),map({{ maps["routes"] }}) -m found }
       http-request set-var(txn.denied_by) str(method_not_allowed) if { var(txn.am_method) -m found } !{ var(txn.resource_key),concat(|,txn.am_method),map({{ maps["methods"] }}) -m found }
+      {{- RefusalHook("405", "{ var(txn.am_method) -m found } !{ var(txn.resource_key),concat(|,txn.am_method),map(" + tostring(maps["methods"]) + ") -m found }", "frontend") }}
       http-request deny deny_status 405 if { var(txn.am_method) -m found } !{ var(txn.resource_key),concat(|,txn.am_method),map({{ maps["methods"] }}) -m found }
       {%- end %}
 
@@ -322,6 +324,7 @@ templateSnippets:
   frontend-filters-808-haptic-require-content-type:
     requires: [ingresses]
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {%- import "util-register-map" for RegisterMap -%}
       {%- if incremental_value_count("haptic-gateway-security", "ct") > 0 -%}
       {%%
@@ -348,6 +351,7 @@ templateSnippets:
       http-request set-var(txn.ct_route) var(txn.resource_key),map({{ maps["routes"] }}) if { method POST PUT PATCH }
       http-request set-var(txn.ct_in) req.hdr(Content-Type) if { var(txn.ct_route) -m found }
       http-request set-var(txn.denied_by) str(content_type) if { var(txn.ct_route) -m found } !{ var(txn.resource_key),concat(|,txn.ct_in),map_beg({{ maps["types"] }}) -m found }
+      {{- RefusalHook("415", "{ var(txn.ct_route) -m found } !{ var(txn.resource_key),concat(|,txn.ct_in),map_beg(" + tostring(maps["types"]) + ") -m found }", "frontend") }}
       http-request return status 415 if { var(txn.ct_route) -m found } !{ var(txn.resource_key),concat(|,txn.ct_in),map_beg({{ maps["types"] }}) -m found }
       {%- end %}
 
@@ -390,6 +394,7 @@ templateSnippets:
   frontend-filters-809-haptic-require-headers:
     requires: [ingresses]
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {%- import "util-register-map" for RegisterMap -%}
       {%- if incremental_value_count("haptic-gateway-security", "rh") > 0 -%}
       {%%
@@ -413,6 +418,7 @@ templateSnippets:
       # haptic/require-headers
       {%- for _, hn := range sort_strings(names) %}
       http-request set-var(txn.denied_by) str(required_header) if { var(txn.resource_key),concat(|{{ hn }}),map({{ routes }}) -m found } !{ req.hdr({{ hn }}) -m found }
+      {{- RefusalHook("400", "{ var(txn.resource_key),concat(|" + tostring(hn) + "),map(" + routes + ") -m found } !{ req.hdr(" + tostring(hn) + ") -m found }", "frontend") }}
       http-request deny deny_status 400 if { var(txn.resource_key),concat(|{{ hn }}),map({{ routes }}) -m found } !{ req.hdr({{ hn }}) -m found }
       {%- end %}
       {%- end %}
@@ -547,7 +553,7 @@ templateSnippets:
   frontend-filters-861-haptic-hmac:
     requires: [ingresses]
     template: |
-      {%- import "util-refusal" for Refusal -%}
+      {%- import "util-refusal" for Refusal, RefusalHook -%}
       {#
         Annotations:
           - haproxy-haptic.org/hmac-secret: "<name>" | "<ingress-ns>/<name>" (required; Secret
@@ -585,6 +591,7 @@ templateSnippets:
       http-request set-var(txn.denied_by) str(hmac_unavailable) if { var(txn.hm_state) -m str missing nosecret foreign }
       http-request deny deny_status 503 if { var(txn.hm_state) -m str missing nosecret foreign }
       http-request set-var(txn.denied_by) str(hmac_no_content_length) if { var(txn.hm_state) -m str ok } { var(txn.hm_signed) -m str body } !{ req.hdr(Content-Length) -m found }
+      {{- RefusalHook("411", "{ var(txn.hm_state) -m str ok } { var(txn.hm_signed) -m str body } !{ req.hdr(Content-Length) -m found }", "frontend") }}
       http-request return status 411 if { var(txn.hm_state) -m str ok } { var(txn.hm_signed) -m str body } !{ req.hdr(Content-Length) -m found }
       http-request set-var(txn.hm_body_size) req.body_size if { var(txn.hm_state) -m str ok } { var(txn.hm_signed) -m str body }
       http-request wait-for-body time {{ bodyWait }} if { var(txn.hm_state) -m str ok } { var(txn.hm_signed) -m str body }

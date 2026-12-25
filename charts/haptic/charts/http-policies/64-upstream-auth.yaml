@@ -25,6 +25,7 @@ templateSnippets:
   # backend another route chose, which would receive this route's credential.
   frontend-filters-994-upstream-auth:
     template: |
+      {%- import "util-refusal" for RefusalHook -%}
       {%- if incremental_value_count("haptic-upstream-auth", "any") > 0 -%}
       {%- var routes, e1 = pathResolver.GetPath("haptic-upstream-auth-routes.map", "map") -%}
       {%- if e1 != nil -%}{{ fail(tostring(e1)) }}{%- end -%}
@@ -35,6 +36,7 @@ templateSnippets:
       http-request deny deny_status 503 if { var(txn.ua_state) -m found } !{ var(txn.ua_state) -m str ok }
       {#- TRACE would echo the injected credential back to the caller. #}
       http-request set-var(txn.denied_by) str(upstream_auth_trace) if { var(txn.ua_state) -m found } METH_TRACE
+      {{- RefusalHook("405", "{ var(txn.ua_state) -m found } METH_TRACE", "frontend") }}
       http-request deny deny_status 405 if { var(txn.ua_state) -m found } METH_TRACE
       {%- end %}
 

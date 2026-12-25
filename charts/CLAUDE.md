@@ -508,6 +508,7 @@ In addition to the snippet-based extension points below, libraries may declare f
 | `status-extra-*` | Status frontend directives (Prometheus exporter, custom endpoints) | base |
 | `status-patches-*` | Status patch registration (side effects only) | gateway, ingress |
 | `refusal-pages-*` | Custom-page rules ahead of a frontend refusal. Rendered by base's `Refusal(rule, cond)` with `rule`, `cond`, and `refusalStatus` inherited; append the page's `content-type` and `file` to `rule`. Every frontend `401`/`403`/`413`/`429` refusal goes through `Refusal` | haptic-annotations, ingress-annotations-compat |
+| `refusal-hooks-*` | Rules ahead of a request-time error response, before its `refusal-pages-*`. Rendered by base's `Refusal(rule, cond)` and by `RefusalHook(refusalStatus, cond, refusalScope)`, which an error response that isn't a `Refusal` (an `auth`, a `return status 4xx`, the default backend's 404) calls first; `refusalStatus`, `cond` and `refusalScope` (`frontend` or `backend`) are inherited. A member emits whole rules conditioned on `cond` | base, spoa-hub |
 
 **Extension Point Variable Passing:**
 

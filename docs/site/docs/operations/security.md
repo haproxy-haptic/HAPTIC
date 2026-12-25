@@ -593,8 +593,8 @@ controller:
           statuses: ["400-428", "430-499"]
 ```
 
-Each response a backend sends with a status in `statuses` adds one to the count
-of the client (its IPv4 address or IPv6 `/64`, see
+Each error response with a status in `statuses` adds one to the count of the
+client (its IPv4 address or IPv6 `/64`, see
 [`clientKey.ipv6PrefixLength`](../reference.md#shared-request-rate-limiting)).
 The count drains continuously at `limit` per `window`. While it's at or above
 `limit`:
@@ -607,7 +607,7 @@ The count drains continuously at `limit` per `window`. While it's at or above
 A client that collects errors slower than `limit` per `window` is never held
 back. One that goes over is refused until its count drains below `limit` again,
 which takes `window / limit` for each error above it and at most one `window`
-after its last counted error. The refusals themselves don't count.
+after its last counted error. The penalty's own refusals don't count.
 
 Raise `limit` until legitimate clients no longer show `client_error_penalty`,
 then switch to `deny`. Size the limit for shared addresses: all users behind
@@ -631,14 +631,33 @@ backend would otherwise hold back its own users.
 
 ### What counts
 
-Only responses from a backend count. HAProxy can't ask the SPOA hub about a
-response it generated itself, so these never count:
+A request counts once, for the error response it gets, whoever produced it:
 
-- HAPTIC's own refusals, such as rate-limit `429`s, WAF denials, and the `401`
-  of basic, JWT, or API-key authentication on the route.
-- The `404` that HAPTIC returns for a request that matches no route.
+- Responses from a backend, including a configured default backend.
+- The `404` that HAPTIC returns for a request that matches no route, the most
+  common answer to a scanner probing unknown hosts or a bare IP address.
+- HAPTIC's own refusals, such as source-address and IP-blocklist `403`s, WAF
+  denials and body checks, the `401` of basic, JWT, API-key, and external
+  authentication, route policies such as `allowed-methods`, and request-schema
+  errors. Rate-limit `429`s count only if you list `429`.
+
+These never count:
+
+- The penalty's own `429`s, so a held-back client can't extend its own penalty,
+  even with `429` in `statuses`.
 - Errors HAProxy generates when a backend fails, such as `502`, `503` and
-  `504`.
+  `504`, and HAPTIC's `503` for a dependency that's unavailable. They describe
+  the service, not the client.
+- `421 Misdirected Request`, which browsers trigger on purpose when they reuse a
+  connection for another host.
+- Refusals that run before HAPTIC identifies the client: the forwarded-header
+  checks and the rules ahead of the rate-limit allowlist.
+- Basic authentication that a backend section evaluates, as on a route that
+  combines it with an IP allowlist through `satisfy: any`.
+
+In your own templates, a refusal written with the `Refusal` macro counts the
+same way. For another kind of error response, call
+`RefusalHook(status, condition, "frontend")` right before it.
 
 A client that a route's
 [`rate-limit-allowlist`](../libraries/haptic-annotations.md#rate-and-bandwidth-limiting) exempts is neither

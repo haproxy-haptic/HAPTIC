@@ -49,6 +49,7 @@ templateSnippets:
               fail(where + ".statuses is empty, so no response would count. List at least one status, or set mode: off.")
             }
             var ranges = []string{}
+            var bounded = []any{}
             for _, status := range statuses {
               var entry = tostring(status)
               var bounds = split(entry, "-")
@@ -63,7 +64,9 @@ templateSnippets:
                 fail(where + ".statuses entry '" + entry + "' isn't an error status or range. Use a code from 400 to 599, such as 404, or a range such as 400-428.")
               }
               ranges = append(ranges, join(bounds, ":"))
+              bounded = append(bounded, []int{toint(bounds[0]), toint(bounds[len(bounds)-1])})
             }
+            state["ranges"] = bounded
             state["limit"] = limit
             state["windowSeconds"] = toint(window[:len(window)-1]) * secondsPerUnit[window[len(window)-1:]]
             state["statuses"] = "{ status " + join(ranges, " ") + " }"
@@ -103,21 +106,57 @@ templateSnippets:
       {%- end %}
       {%- end %}
 
+  # After the rate-limit allowlist (090), before the source-address refusals
+  # (096), so those count too.
+  frontend-filters-095-client-error-penalty-key:
+    template: |-
+      {%- import "util-client-key" for ClientKey -%}
+      {%- if (render "util-spoa-hub-enabled") == "true" %}
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- if shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any)["mode"] != "off" %}
+      # spoa-hub/client-error-penalty (extraContext.clientErrorPenalty)
+      {{- ClientKey("http-request", "txn.client_key", "!{ var(txn.rl_allow) -m bool }", "src") }}
+      http-request set-var-fmt(txn.cep_key) client-error-penalty|%[var(txn.client_key)] if !{ var(txn.rl_allow) -m bool }
+      {%- end %}
+      {%- end %}
+
+  # Charges a request-time error response with a counted status, right before
+  # it. The penalty's own refusals are skipped so they can't extend themselves.
+  # HAProxy has no parentheses, so a condition with an OR is evaluated first.
+  refusal-hooks-100-client-error-penalty:
+    template: |-
+      {%- var _ = render "util-client-error-penalty" %}
+      {%- var state = shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any) %}
+      {%- var counted = false %}
+      {%- if (render "util-spoa-hub-enabled") == "true" && state["mode"] != "off" && regex_search(refusalStatus, "^[1-5][0-9][0-9]$") && !(cond contains "txn.client_error_penalty") %}
+      {%- for _, r := range state["ranges"].([]any) %}
+      {%- var bounds = r.([]int) %}
+      {%- if toint(refusalStatus) >= bounds[0] && toint(refusalStatus) <= bounds[1] %}{%- counted = true %}{%- end %}
+      {%- end %}
+      {%- end %}
+      {%- if counted %}
+      {%- var when = cond %}
+      {%- if refusalScope == "backend" %}
+      filter spoe engine spoa-hub-client-error-penalty-charge config {{ pathResolver.GetPath("spoe.conf", "file") }}
+      {%- end %}
+      {%- if cond contains "||" || regex_search(cond, `(^| )or( |$)`) %}
+      http-request set-var(txn.cep_refused) bool(true) if {{ cond }}
+      {%- when = "{ var(txn.cep_refused) -m bool }" %}
+      {%- end %}
+      http-request send-spoe-group spoa-hub-client-error-penalty-charge client-error-penalty-charge-group if {% if when != "" %}{{ when }} {% end %}{ var(txn.cep_key) -m found }
+      {%- end %}
+
   # Before the route's source-IP limit (025), so a held-back client spends no budget.
-  # http-after-response can't send SPOE, so HAProxy's own responses never count.
+  # Server responses are charged in http-response; HAProxy's own, by refusal-hooks.
   # A meter allows on a store failure: failClosed refuses its degraded verdict too.
   frontend-spoe-filters-015-client-error-penalty:
     template: |-
       {%- import "util-refusal" for Refusal -%}
-      {%- import "util-client-key" for ClientKey -%}
       {%- var _ = render "util-client-error-penalty" %}
       {%- var state = shared.Get("globalFeatures").(map[string]any)["clientErrorPenalty"].(map[string]any) %}
       {%- if state["mode"] != "off" %}
       {%- var failClosed = tostring(extraContext | dig("rateLimit", "shared", "failClosed") | fallback(false)) == "true" %}
       {%- var counted = "{ var(txn.cep_key) -m found } " + tostring(state["statuses"]) %}
-      # spoa-hub/client-error-penalty (extraContext.clientErrorPenalty)
-      {{- ClientKey("http-request", "txn.client_key", "!{ var(txn.rl_allow) -m bool }", "src") }}
-      http-request set-var-fmt(txn.cep_key) client-error-penalty|%[var(txn.client_key)] if !{ var(txn.rl_allow) -m bool }
       http-request send-spoe-group spoa-hub-client-error-penalty-read client-error-penalty-read-group if { var(txn.cep_key) -m found }
       http-request set-var(txn.rate_limit_degraded) str(1) if { var(txn.cep_key) -m found } !{ var(txn.hubcepr.rate_limit.allowed) -m found }
       http-request set-var(txn.client_error_penalty_error) var(txn.hubcepr.error) if { var(txn.cep_key) -m found } { var(txn.hubcepr.error) -m found }

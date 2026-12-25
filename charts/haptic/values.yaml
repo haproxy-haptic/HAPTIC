@@ -859,18 +859,19 @@ controller:
             private-192: {enabled: true, cidr: 192.168.0.0/16}
         # Holds back clients that collect too many error responses, such as
         # scanners probing for paths and credential stuffing, on every route.
-        # Each counted response a backend sends adds one to the client's count
-        # in the shared rate-limit store, which drains at limit per window. In
-        # deny mode, a client at limit gets 429 on every route until its count
-        # drains below it. Start with detect, which only records the
+        # Each counted error response, from a backend or from HAPTIC's own
+        # refusals, adds one to the client's count in the shared rate-limit
+        # store, which drains at limit per window. In deny mode, a client at
+        # limit gets 429 on every route until its count drains below it. Start
+        # with detect, which only records the
         # client_error_penalty access-log field. Needs rateLimit.shared.enabled.
         # See https://haproxy-haptic.org/docs/latest/operations/security/#client-error-penalty
         clientErrorPenalty:
           mode: "off"  # @schema enum: ["off", detect, deny]
           limit: 100  # @schema minimum: 1; maximum: 999999
           window: 1m  # @schema pattern: ^[1-9][0-9]{0,4}(s|m|h)$
-          # Response statuses that count: codes or ranges from 400 to 599.
-          # HAProxy's own responses, including HAPTIC's refusals, never count.
+          # Response statuses that count: codes or ranges from 400 to 599. The
+          # penalty's own 429s never count.
           statuses: ["400-428", "430-499"]  # @schema item: [string, integer]; itemPattern: ^[45][0-9]{2}(-[45][0-9]{2})?$; minItems: 1
         # Fleet-wide request budgets for classes of clients, across all routes,
         # keyed by a name of your choice. A limit applies to requests whose
