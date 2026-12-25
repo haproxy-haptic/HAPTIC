@@ -2317,6 +2317,14 @@ rateLimit:
           memory: 128Mi
         limits:
           memory: 128Mi
+      # Store pod scheduling (Sentinel shares the pods), as in haproxy.podSpec. Empty
+      # keeps the chart default; a set affinity or topologySpreadConstraints replaces it.
+      podSpec:
+        priorityClassName: ""
+        nodeSelector: {}  # @schema skipProperties; additionalProperties: true
+        tolerations: []
+        affinity: {}  # @schema skipProperties; additionalProperties: true
+        topologySpreadConstraints: []
     # Bring-your-own shared store, used with managedStore.enabled=false
     # (setting both is rejected). Supply one HA endpoint: the plugin's circuit
     # breaker spans all configured URLs, so the chart rejects sharding here.

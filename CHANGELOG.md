@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `extraContext.clientErrorPenalty` holds back clients that collect too many error responses, such as scanners probing for paths or unknown hosts, or credential stuffing, on every route. Each counted response (by default every `4xx` except `429`), from a backend, from HAPTIC's own refusals or the `404` for a request no route matches, adds to the client's count in the shared rate-limit store, which drains at `limit` per `window`; in `deny` mode a client at the limit gets `429` with `Retry-After`, and the `client_error_penalty` access-log field records `detect` or `deny`. Needs `rateLimit.shared.enabled`.
 - Templates can run rules right before a request-time error response through the `refusal-hooks-*` extension point, which `Refusal` renders and `RefusalHook` renders for other error responses.
+- `rateLimit.shared.managedStore.podSpec` sets the managed Valkey store's `priorityClassName`, `nodeSelector`, `tolerations`, `affinity` and `topologySpreadConstraints`. An empty field keeps the chart default; a set `affinity` or `topologySpreadConstraints` replaces that field's default.
+
+#### Changed
+
+- The managed rate-limit store spreads its pods across zones (`topology.kubernetes.io/zone`, `ScheduleAnyway`) as well as nodes, so one zone outage no longer takes every Valkey pod and Sentinel. With shared rate limiting on, the upgrade changes the store's pod template and its pods roll one at a time; each replacement is placed by the new spread where the cluster has room.
 
 ## [0.17.1] - 2026-12-24
 

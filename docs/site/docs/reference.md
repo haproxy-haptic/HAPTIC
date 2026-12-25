@@ -156,6 +156,11 @@ when testing another build.
 | `rateLimit.shared.managedStore.podDisruptionBudget` | object | enabled `true`, `maxUnavailable` `1` | PodDisruptionBudget settings for the managed Valkey pods |
 | `rateLimit.shared.managedStore.networkPolicy.enabled` | bool | `true` | Emit a NetworkPolicy that only allows HAProxy/SPOA pods and store-internal Valkey/Sentinel traffic to the managed store |
 | `rateLimit.shared.managedStore.resources` | object | cpu `50m` / memory `128Mi` | Valkey pod resource requests and limits. The chart-managed store is a fixed-size HA Sentinel topology; use bring-your-own Redis/Valkey infrastructure when you need horizontal store scaling |
+| `rateLimit.shared.managedStore.podSpec.priorityClassName` | string | `""` | Priority class for the managed Valkey pods, which also run Sentinel. The PriorityClass must exist |
+| `rateLimit.shared.managedStore.podSpec.nodeSelector` | map | `{}` | Node selector for the managed Valkey pods |
+| `rateLimit.shared.managedStore.podSpec.tolerations` | list | `[]` | Tolerations for the managed Valkey pods |
+| `rateLimit.shared.managedStore.podSpec.affinity` | map | `{}` | Affinity rules for the managed Valkey pods. Empty keeps the default soft anti-affinity of one pod per node; a set value replaces it |
+| `rateLimit.shared.managedStore.podSpec.topologySpreadConstraints` | list | `[]` | Topology spread constraints for the managed Valkey pods. Empty keeps the default soft spread across nodes (`kubernetes.io/hostname`) and zones (`topology.kubernetes.io/zone`); a set value replaces both |
 
 ## Request-body inspection and JSON schema validation
 

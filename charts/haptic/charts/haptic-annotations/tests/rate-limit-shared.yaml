@@ -750,6 +750,97 @@ validationTests:
           - 'name: timeout'
           - 'value: "1"'
 
+  test-haptic-rate-limit-store-default-scheduling:
+    description: >-
+      By default the store's pods spread across zones as well as nodes, softly so a
+      single-zone cluster still schedules all of them, and carry no priority class,
+      node selector or tolerations.
+    extraContext:
+      rateLimit:
+        shared:
+          enabled: true
+          managedStore: {enabled: true, serviceName: haptic-rate-limit-store, namespace: default, replicas: 3}
+    fixtures:
+      ingresses: []
+    assertions:
+      - type: contains
+        target: "k8s:rate-limit-store"
+        pattern: '- maxSkew: 1\n\s+topologyKey: topology\.kubernetes\.io/zone\n\s+whenUnsatisfiable: ScheduleAnyway'
+      - type: contains
+        target: "k8s:rate-limit-store"
+        pattern: '- maxSkew: 1\n\s+topologyKey: kubernetes\.io/hostname\n\s+whenUnsatisfiable: ScheduleAnyway'
+      - {type: contains, target: "k8s:rate-limit-store", pattern: '\n      affinity:\n        podAntiAffinity:\n'}
+      - {type: not_contains, target: "k8s:rate-limit-store", pattern: 'priorityClassName|nodeSelector|tolerations'}
+
+  test-haptic-rate-limit-store-scheduling-settings:
+    description: >-
+      The store's priority class, node selector, tolerations, affinity and topology
+      spread constraints come from managedStore.podSpec. A non-empty affinity or
+      topologySpreadConstraints replaces the chart's default for that field.
+    extraContext:
+      rateLimit:
+        shared:
+          enabled: true
+          managedStore:
+            enabled: true
+            serviceName: haptic-rate-limit-store
+            namespace: default
+            replicas: 3
+            podSpec:
+              priorityClassName: rate-limit-critical
+              nodeSelector: {"node-role/store": "true"}
+              tolerations:
+                - {key: dedicated, operator: Equal, value: store, effect: NoSchedule}
+              affinity:
+                nodeAffinity:
+                  requiredDuringSchedulingIgnoredDuringExecution:
+                    nodeSelectorTerms:
+                      - matchExpressions:
+                          - {key: node-role/busy, operator: DoesNotExist}
+              topologySpreadConstraints:
+                - maxSkew: 1
+                  topologyKey: topology.kubernetes.io/region
+                  whenUnsatisfiable: DoNotSchedule
+                  labelSelector:
+                    matchLabels: {app.kubernetes.io/name: haptic-rate-limit-store}
+    fixtures:
+      ingresses: []
+    assertions:
+      - {type: contains, target: "k8s:rate-limit-store", pattern: '\n      priorityClassName: rate-limit-critical\n'}
+      - {type: contains, target: "k8s:rate-limit-store", pattern: '\n      nodeSelector: \{"node-role/store":"true"\}\n'}
+      - type: contains
+        target: "k8s:rate-limit-store"
+        pattern: '\n      tolerations: \[\{"effect":"NoSchedule","key":"dedicated","operator":"Equal","value":"store"\}\]\n'
+      - type: contains
+        target: "k8s:rate-limit-store"
+        pattern: '\n      affinity: \{"nodeAffinity":\{"requiredDuringSchedulingIgnoredDuringExecution":\{"nodeSelectorTerms":\[\{"matchExpressions":\[\{"key":"node-role/busy","operator":"DoesNotExist"\}\]\}\]\}\}\}\n'
+      - type: contains
+        target: "k8s:rate-limit-store"
+        pattern: '\n      topologySpreadConstraints: \[\{"labelSelector":\{"matchLabels":\{"app\.kubernetes\.io/name":"haptic-rate-limit-store"\}\},"maxSkew":1,"topologyKey":"topology\.kubernetes\.io/region","whenUnsatisfiable":"DoNotSchedule"\}\]\n'
+      - {type: not_contains, target: "k8s:rate-limit-store", pattern: 'podAntiAffinity|topology\.kubernetes\.io/zone|kubernetes\.io/hostname'}
+
+  test-haptic-rate-limit-store-scheduling-keeps-unset-defaults:
+    description: >-
+      Setting one scheduling field leaves the chart's default zone and node spread and
+      node anti-affinity in place.
+    extraContext:
+      rateLimit:
+        shared:
+          enabled: true
+          managedStore:
+            enabled: true
+            serviceName: haptic-rate-limit-store
+            namespace: default
+            replicas: 3
+            podSpec:
+              nodeSelector: {"node-role/store": "true"}
+    fixtures:
+      ingresses: []
+    assertions:
+      - {type: contains, target: "k8s:rate-limit-store", pattern: '\n      nodeSelector: \{"node-role/store":"true"\}\n'}
+      - {type: contains, target: "k8s:rate-limit-store", pattern: 'topologyKey: topology\.kubernetes\.io/zone'}
+      - {type: contains, target: "k8s:rate-limit-store", pattern: '\n      affinity:\n        podAntiAffinity:\n'}
+
   test-haptic-rate-limit-store-sentinel-down-after-too-low-rejected:
     description: >-
       An operator-set downAfterMilliseconds at or below 3333 makes Valkey
