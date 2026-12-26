@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Changed
+
+- The bundled maxmind plugin is v0.8.0. It reports each GeoIP database's build time and the time the spoa-hub loaded it as `plugin_maxmind_database_build_timestamp_seconds{database}` and `plugin_maxmind_database_loaded_timestamp_seconds{database}`, so the age of the served data is `time() - plugin_maxmind_database_build_timestamp_seconds`.
+
 ## [0.18.0] - 2026-12-26
 
 ### Helm chart
