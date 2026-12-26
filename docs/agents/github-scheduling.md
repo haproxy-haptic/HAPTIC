@@ -5,6 +5,9 @@ all changed paths are website sources or listed prose files. Other changes run
 the full matrix in `.github/workflows/ci-speed-proof.yml`. No workflow runs on a schedule. Only the upstream Gateway
 API canary may fail; a missing, skipped, or cancelled job fails the verification
 receipt, which binds all jobs to the same source and run attempt.
+Jobs run their shared steps from the composite actions in `.github/actions/`, which
+keeps the workflow below GitHub's YAML node limit; `make test-github-verification`
+fails when its expanded size nears that limit.
 
 `.github/job-duration-weights.json` records each job's upper-quartile runner
 duration across the successful CI runs in `source_runs`. Re-measure it when suite

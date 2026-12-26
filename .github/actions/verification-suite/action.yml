@@ -1,0 +1,156 @@
+name: Verification suite
+description: Runs the CI_SUITE a verification job describes and retains its evidence.
+runs:
+  using: composite
+  steps:
+  - name: Reuse Go downloads and compilation
+    id: go-cache-unit
+    if: fromJSON(env.CI_SUITE).suite == 'unit-shard' && (fromJSON(env.CI_SUITE).shard == 'rest' || fromJSON(env.CI_SUITE).index
+      == 1)
+    uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}-${{ fromJSON(env.CI_SUITE).shard == 'command' && 'command-race' || fromJSON(env.CI_SUITE).shard }}
+      restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ fromJSON(env.CI_SUITE).shard
+        == 'command' && 'command-race' || fromJSON(env.CI_SUITE).shard }}-
+  - name: Restore shared unit compilation
+    if: fromJSON(env.CI_SUITE).suite == 'unit-shard' && fromJSON(env.CI_SUITE).shard != 'rest' && fromJSON(env.CI_SUITE).index
+      != 1
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}-${{ fromJSON(env.CI_SUITE).shard == 'command' && 'command-race' || fromJSON(env.CI_SUITE).shard }}
+      restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ fromJSON(env.CI_SUITE).shard
+        == 'command' && 'command-race' || fromJSON(env.CI_SUITE).shard }}-
+  - name: Restore and maintain shared Helm compilation
+    id: go-cache-helm
+    if: fromJSON(env.CI_SUITE).suite == 'helm' && fromJSON(env.CI_SUITE).haproxy == '3.4'
+    uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}
+  - name: Restore shared Helm compilation
+    if: (fromJSON(env.CI_SUITE).suite == 'helm' && fromJSON(env.CI_SUITE).haproxy != '3.4') || fromJSON(env.CI_SUITE).suite
+      == 'chart' || fromJSON(env.CI_SUITE).suite == 'chart-minimum'
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}
+  - name: Restore shared Go compilation for checks
+    if: fromJSON(env.CI_SUITE).suite == 'lint' || fromJSON(env.CI_SUITE).suite == 'agent' || fromJSON(env.CI_SUITE).suite
+      == 'test-support'
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}-rest
+  - name: Restore and maintain SPOA plugin downloads
+    if: fromJSON(env.CI_SUITE).suite == 'spoa'
+    uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: .cache/spoa-plugins
+      key: spoa-plugins-${{ hashFiles('versions-spoa.env', 'scripts/prep-spoa-plugins.sh') }}
+      restore-keys: spoa-plugins-
+  - name: Restore SPOA plugin downloads
+    if: fromJSON(env.CI_SUITE).runner == 'ubuntu-24.04-arm' || contains(fromJSON('["defaults", "plain"]'), fromJSON(env.CI_SUITE).suite)
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: .cache/spoa-plugins
+      key: spoa-plugins-${{ hashFiles('versions-spoa.env', 'scripts/prep-spoa-plugins.sh') }}
+      restore-keys: spoa-plugins-
+  - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+    if: fromJSON(env.CI_SUITE).suite == 'snapshot' || fromJSON(env.CI_SUITE).suite == 'spoa'
+    with:
+      image: tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      platforms: arm64,arm
+      cache-image: false
+  - name: Select native compiler cache
+    if: fromJSON(env.CI_SUITE).runner == 'ubuntu-24.04-arm'
+    run: |
+      mkdir -p .pilot
+      printf '%s\n' host-cache > .pilot/compiler-cache-variant
+    shell: bash
+  - name: Install pinned native tools
+    run: bash .github/scripts/install-arm-pilot-tools.sh
+    shell: bash
+    if: fromJSON(env.CI_SUITE).runner == 'ubuntu-24.04-arm'
+  - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+    with:
+      go-version: ${{ env.HAPTIC_NATIVE_GO_VERSION }}
+      cache: true
+      cache-dependency-path: |
+        go.mod
+        go.sum
+        cmd/haptic/default.pgo
+        .pilot/compiler-cache-variant
+    if: fromJSON(env.CI_SUITE).runner == 'ubuntu-24.04-arm'
+  - name: Run native ARM suite
+    if: fromJSON(env.CI_SUITE).runner == 'ubuntu-24.04-arm' && fromJSON(env.CI_SUITE).suite != 'upgrade' && fromJSON(env.CI_SUITE).suite
+      != 'gitops'
+    run: bash .github/scripts/run-arm-pilot.sh
+    shell: bash
+  - name: Run native ARM lifecycle checks
+    if: fromJSON(env.CI_SUITE).suite == 'upgrade' || fromJSON(env.CI_SUITE).suite == 'gitops'
+    run: bash .github/scripts/run-lifecycle-arm.sh
+    shell: bash
+  - name: Run upstream Gateway conformance
+    if: fromJSON(env.CI_SUITE).kind == 'gateway'
+    run: |
+      set -euo pipefail
+      TEST_RUN_PATTERN=$(scripts/shard-conformance-tests.sh "$SHARD_INDEX" 4)
+      export TEST_RUN_PATTERN
+      printf '%s\n' "$TEST_RUN_PATTERN" > .pilot/conformance-selection.txt
+      set +e
+      make test-gateway-conformance 2>&1 | tee .pilot/conformance.log
+      result=${PIPESTATUS[0]}
+      printf '%s\n' "$result" > .pilot/conformance.exit
+      exit "$result"
+    shell: bash
+  - name: Collect conformance failure snapshots
+    if: always() && fromJSON(env.CI_SUITE).kind == 'gateway'
+    env:
+      KUBECONFIG: /tmp/haproxy-e2e-kubeconfig
+    run: |
+      kubectl -n haptic get configmaps -l app.kubernetes.io/component=conformance-snapshot \
+        -o json > .pilot/conformance-snapshots.json
+    shell: bash
+  - name: Collect conformance cluster diagnostics
+    if: always() && fromJSON(env.CI_SUITE).kind == 'gateway'
+    run: python3 -m scripts.ci.github_conformance --diagnostics .pilot/conformance-diagnostics
+    shell: bash
+  - name: Run upstream Ingress conformance
+    if: fromJSON(env.CI_SUITE).kind == 'ingress'
+    run: bash .github/scripts/run-ingress-arm-pilot.sh
+    shell: bash
+  - name: Check controller output
+    if: fromJSON(env.CI_SUITE).kind == 'nightly'
+    run: KUBECONFIG=/tmp/haproxy-e2e-kubeconfig make check-controller-output
+    shell: bash
+  - name: Run existing x64 suite
+    if: fromJSON(env.CI_SUITE).kind == 'x64'
+    env:
+      PILOT_GO_CACHE_SAVES: ${{ (steps.go-cache-unit.conclusion == 'success' && steps.go-cache-unit.outputs.cache-hit != 'true')
+        || (steps.go-cache-helm.conclusion == 'success' && steps.go-cache-helm.outputs.cache-hit != 'true') }}
+    run: bash .github/scripts/run-remaining-pilot.sh
+    shell: bash
+  - name: Run native build and publication checks
+    if: fromJSON(env.CI_SUITE).kind == 'build'
+    run: bash .github/scripts/run-build-pilot.sh
+    shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+  - name: Retain verification evidence
+    if: always()
+    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    with:
+      name: ci-evidence-${{ fromJSON(env.CI_SUITE).name }}
+      path: |-
+        .pilot/
+        debug-logs/
+      include-hidden-files: true
+      retention-days: 1
+      if-no-files-found: error

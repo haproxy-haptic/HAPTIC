@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import yaml
 
 from scripts.ci.github_native_tools import plan, verify
+from scripts.ci.github_workflow import job_steps
 
 
 ROOT = Path(__file__).parents[2]
@@ -63,20 +64,21 @@ class NativeToolTests(unittest.TestCase):
             verify(selected, output=Mock(side_effect=outputs))
 
     def test_workflows_resolve_shared_pins_before_installing_the_compiler(self):
+        checked = set()
         for path in (ROOT / ".github/workflows").glob("*.yml"):
-            if "install-arm-pilot-tools.sh" not in path.read_text():
-                continue
             workflow = yaml.safe_load(path.read_text())
             for name, job in workflow["jobs"].items():
-                steps = job.get("steps", [])
+                steps = job_steps(job, ROOT)
                 installs = [i for i, step in enumerate(steps) if step.get("run") == "bash .github/scripts/install-arm-pilot-tools.sh"]
                 if not installs:
                     continue
+                checked.add((path.name, name))
                 with self.subTest(workflow=path.name, job=name):
                     compilers = [i for i, step in enumerate(steps) if step.get("uses", "").startswith("actions/setup-go@")]
                     self.assertEqual(len(compilers), 1)
                     self.assertLess(installs[0], compilers[0])
                     self.assertEqual(steps[compilers[0]]["with"]["go-version"], "${{ env.HAPTIC_NATIVE_GO_VERSION }}")
+        self.assertIn(("ci-speed-proof.yml", "suite_unit_command_1"), checked)
 
 
 if __name__ == "__main__":

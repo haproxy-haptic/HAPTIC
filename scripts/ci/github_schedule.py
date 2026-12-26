@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from .github import GitHub, jobs_for_run
+from .github_workflow import check_node_budget
 
 JOB_PREFIX = "full / "
 HANDOFF_SECONDS = 4
@@ -157,6 +158,7 @@ def main():
     text = args.workflow.read_text()
     workflow = yaml.safe_load(text)
     selected = schedule(workflow, weights)
+    check_node_budget(workflow, args.workflow.name)
     if args.record:
         args.weights.write_text(json.dumps(weights, indent=2) + "\n")
     args.workflow.write_text(keep_version_comments(text, yaml.safe_dump(workflow, sort_keys=False, width=120)))

@@ -43,8 +43,8 @@ class ScheduleTests(unittest.TestCase):
             lanes({"a": 30, "b": 20}, 2, chains=[["a", "b"]], early=["b"])
 
     def test_pinned_actions_keep_the_version_comment_renovate_tracks(self):
-        for path in (ROOT / ".github/workflows").glob("*.yml"):
-            with self.subTest(workflow=path.name):
+        for path in [*ROOT.glob(".github/workflows/*.yml"), *ROOT.glob(".github/actions/*/action.yml")]:
+            with self.subTest(workflow=str(path.relative_to(ROOT))):
                 self.assertFalse([ref for _, ref, comment in PINNED_ACTION.findall(path.read_text()) if not comment])
         ref = "uses: actions/checkout@" + "1" * 40
         self.assertEqual(keep_version_comments(f"- {ref} # v7.0.1\n", f"  {ref}\n"), f"  {ref} # v7.0.1\n")

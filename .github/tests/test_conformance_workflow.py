@@ -13,6 +13,7 @@ import yaml
 
 from scripts.ci import github_conformance
 from scripts.ci.github_conformance import bundle, diagnostics, execute, plan, sample_startup
+from scripts.ci.github_workflow import job_steps
 
 
 ROOT = Path(__file__).parents[2]
@@ -233,11 +234,11 @@ class ConformanceWorkflowTests(unittest.TestCase):
     def test_conformance_shards_collect_diagnostics_into_the_retained_evidence(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/ci-speed-proof.yml").read_text())
         jobs = [job for job in workflow["jobs"].values()
-                if any("make test-gateway-conformance" in step.get("run", "") for step in job.get("steps", []))]
+                if any("make test-gateway-conformance" in step.get("run", "") for step in job_steps(job, ROOT))]
         self.assertTrue(jobs)
         for job in jobs:
             with self.subTest(job=job["name"]):
-                steps = job["steps"]
+                steps = job_steps(job, ROOT)
                 names = [step.get("name") for step in steps]
                 conformance = next(i for i, step in enumerate(steps)
                                    if "make test-gateway-conformance" in step.get("run", ""))

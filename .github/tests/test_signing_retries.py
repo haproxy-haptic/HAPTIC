@@ -25,7 +25,7 @@ fi
 class SigningRetryTests(unittest.TestCase):
     def test_signing_commands_retry_transient_failures(self):
         paths = [*ROOT.glob("scripts/*.sh"), *ROOT.glob(".github/scripts/*.sh"), *ROOT.glob(".github/scripts/*.py"),
-                 *ROOT.glob(".github/workflows/*.yml")]
+                 *ROOT.glob(".github/workflows/*.yml"), *ROOT.glob(".github/actions/*/action.yml")]
         for path in paths:
             relative = str(path.relative_to(ROOT))
             for line in path.read_text().splitlines():
