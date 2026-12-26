@@ -206,7 +206,7 @@ clients have switched.
     ```bash
     helm upgrade haptic \
       oci://ghcr.io/haproxy-haptic/haptic/charts/haptic \
-      --version 0.17.1 \
+      --version 0.18.0 \
       --namespace haptic --reuse-values \
       --set rateLimit.shared.enabled=true \
       --set rateLimit.shared.managedStore.enabled=true
