@@ -1,0 +1,40 @@
+name: Coverage suite
+description: Runs the coverage CI_SUITE a verification job describes and retains its evidence.
+runs:
+  using: composite
+  steps:
+  - name: Restore and maintain coverage compilation
+    id: go-cache-coverage
+    if: (fromJSON(env.CI_SUITE).suite == 'coverage-shard' && fromJSON(env.CI_SUITE).shard == 'rest') || (fromJSON(env.CI_SUITE).suite
+      == 'integration-coverage' && fromJSON(env.CI_SUITE).haproxy == '3.4')
+    uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-coverage-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}-${{ fromJSON(env.CI_SUITE).suite == 'coverage-shard' && 'unit' || 'integration-race' }}
+  - name: Restore shared coverage compilation
+    if: (fromJSON(env.CI_SUITE).suite == 'coverage-shard' && fromJSON(env.CI_SUITE).shard != 'rest') || (fromJSON(env.CI_SUITE).suite
+      == 'integration-coverage' && fromJSON(env.CI_SUITE).haproxy != '3.4')
+    uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    with:
+      path: ${{ env.PILOT_GO_CACHE_DIR }}
+      key: go-coverage-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', 'cmd/haptic/default.pgo', 'ci/build-pins.yml')
+        }}-${{ fromJSON(env.CI_SUITE).suite == 'coverage-shard' && 'unit' || 'integration-race' }}
+  - name: Run existing x64 suite
+    if: fromJSON(env.CI_SUITE).kind == 'x64'
+    env:
+      PILOT_GO_CACHE_SAVES: ${{ (steps.go-cache-coverage.conclusion == 'success' && steps.go-cache-coverage.outputs.cache-hit
+        != 'true') }}
+    run: bash .github/scripts/run-remaining-pilot.sh
+    shell: bash
+  - name: Retain verification evidence
+    if: always()
+    uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    with:
+      name: ci-evidence-${{ fromJSON(env.CI_SUITE).name }}
+      path: |-
+        .pilot/
+        debug-logs/
+      include-hidden-files: true
+      retention-days: 1
+      if-no-files-found: error
