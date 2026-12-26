@@ -8,6 +8,8 @@ import unittest
 
 import yaml
 
+from scripts.ci.github_workflow import job_steps
+
 
 ROOT = Path(__file__).parents[2]
 SELECT = "bash .github/scripts/spoa-test-image.sh select\n"
@@ -50,7 +52,7 @@ class SPOATestImageTests(unittest.TestCase):
             if "CI_SUITE" not in job.get("env", {}):
                 continue
             suite = json.loads(job["env"]["CI_SUITE"])
-            active = [step for step in job["steps"] if "if" not in step or self.evaluate(step["if"], suite)]
+            active = [step for step in job_steps(job, ROOT) if "if" not in step or self.evaluate(step["if"], suite)]
             caches = [index for index, step in enumerate(active)
                       if step.get("with", {}).get("path") == ".cache/spoa-plugins"]
             builds = [index for index, step in enumerate(active) for script, builds_hub in hub_builders.items()

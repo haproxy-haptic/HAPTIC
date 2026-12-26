@@ -6,6 +6,8 @@ import unittest
 
 import yaml
 
+from scripts.ci.github_workflow import job_steps
+
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARDS = {"cache": "RequireCacheProfile", "rate-limit": "RequireRateLimitProfile",
@@ -32,7 +34,7 @@ class FeatureProfileTests(unittest.TestCase):
             with self.subTest(profile=profile):
                 self.assertEqual([job["name"] for job in matches], [f"e2e-{profile}"])
                 self.assertFalse(matches[0].get("continue-on-error", False))
-                self.assertIn("bash .github/scripts/run-arm-pilot.sh", [step.get("run") for step in matches[0]["steps"]])
+                self.assertIn("bash .github/scripts/run-arm-pilot.sh", [step.get("run") for step in job_steps(matches[0], ROOT)])
                 channel = "experimental" if profile == "api-gateway" else "standard"
                 self.assertEqual(matches[0]["env"]["HAPTIC_E2E_GWAPI_CHANNEL"], channel)
 
