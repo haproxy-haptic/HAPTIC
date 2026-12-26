@@ -685,6 +685,87 @@ tests:
       - hasDocuments:
           count: 0
 
+  - it: should spread the managed rate-limit store across zones by default
+    template: haproxytemplateconfig.yaml
+    documentSelector:
+      path: metadata.name
+      value: haptic-config-http-policies
+    set:
+      rateLimit.shared.enabled: true
+    asserts:
+      - matchRegex:
+          path: spec.k8sResources.rate-limit-store.template
+          pattern: 'topologyKey: topology\.kubernetes\.io/zone\s+whenUnsatisfiable: ScheduleAnyway'
+
+  - it: should leave the managed rate-limit store's scheduling settings empty by default
+    template: haproxytemplateconfig.yaml
+    documentSelector:
+      path: metadata.name
+      value: haptic-config
+    set:
+      rateLimit.shared.enabled: true
+    asserts:
+      - equal:
+          path: spec.templatingSettings.extraContext.rateLimit.shared.managedStore.podSpec
+          value:
+            priorityClassName: ""
+            nodeSelector: {}
+            tolerations: []
+            affinity: {}
+            topologySpreadConstraints: []
+
+  - it: should pass the managed rate-limit store's scheduling settings to the store template
+    template: haproxytemplateconfig.yaml
+    documentSelector:
+      path: metadata.name
+      value: haptic-config
+    set:
+      rateLimit.shared.enabled: true
+      rateLimit.shared.managedStore.podSpec:
+        priorityClassName: rate-limit-critical
+        nodeSelector:
+          node-role/store: "true"
+        tolerations:
+          - key: dedicated
+            operator: Equal
+            value: store
+            effect: NoSchedule
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: node-role/busy
+                      operator: DoesNotExist
+        topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/region
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: haptic-rate-limit-store
+    asserts:
+      - equal:
+          path: spec.templatingSettings.extraContext.rateLimit.shared.managedStore.podSpec.priorityClassName
+          value: rate-limit-critical
+      - equal:
+          path: spec.templatingSettings.extraContext.rateLimit.shared.managedStore.podSpec.nodeSelector
+          value:
+            node-role/store: "true"
+      - equal:
+          path: spec.templatingSettings.extraContext.rateLimit.shared.managedStore.podSpec.tolerations
+          value:
+            - key: dedicated
+              operator: Equal
+              value: store
+              effect: NoSchedule
+      - equal:
+          path: spec.templatingSettings.extraContext.rateLimit.shared.managedStore.podSpec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms[0].matchExpressions[0].key
+          value: node-role/busy
+      - equal:
+          path: spec.templatingSettings.extraContext.rateLimit.shared.managedStore.podSpec.topologySpreadConstraints[0].topologyKey
+          value: topology.kubernetes.io/region
+
   - it: should let spoaHub.enabled=false force the sidecar off even when a plugin is enabled
     template: haproxy-deployment.yaml
     set:

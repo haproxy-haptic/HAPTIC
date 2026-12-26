@@ -248,10 +248,32 @@ HAPTIC renders a fixed-size HA Valkey topology:
 - one `StatefulSet` with three pods by default;
 - one writable Valkey primary and replicas;
 - one Sentinel sidecar per pod for failover;
+- a soft spread of the pods across nodes and zones;
 - a PodDisruptionBudget with `maxUnavailable: 1`;
 - a NetworkPolicy that admits HAProxy/SPOA traffic plus store-internal Valkey/Sentinel traffic.
 
 A rolling update, such as an image change, replaces one pod at a time and moves on only once the new pod is the primary or an in-sync replica. Before the primary exits, it asks Sentinel to promote a replica, so writes pause for the switch rather than for Sentinel's `downAfterMilliseconds`.
+
+With three pods in three zones, a zone outage takes one Valkey pod and one Sentinel, and the remaining two Sentinels still reach the default quorum of 2 to promote a replica. The spread is soft (`ScheduleAnyway`), so a single-zone cluster still runs all three pods; check where they landed with `kubectl get pods -l app.kubernetes.io/name=haptic-rate-limit-store -o wide`.
+
+A store call delays the request that waits on it (a lease borrow, or every request in exact mode), so keep the store off contended nodes. Set its scheduling under `managedStore.podSpec`, with the same fields as `haproxy.podSpec`:
+
+```yaml
+rateLimit:
+  shared:
+    enabled: true
+    managedStore:
+      podSpec:
+        priorityClassName: <priority-class>
+        nodeSelector:
+          <node-label>: "true"
+        tolerations:
+          - key: <taint-key>
+            operator: Exists
+            effect: NoSchedule
+```
+
+An empty field keeps the chart default. A set `affinity` replaces the default one-pod-per-node anti-affinity, and a set `topologySpreadConstraints` replaces both default spreads, so restate any default you want to keep. The store pods carry the labels `app.kubernetes.io/name: haptic-rate-limit-store` and `app.kubernetes.io/instance` set to the store StatefulSet's name for your selectors. A change rolls the store pods one at a time, as described above.
 
 The managed store provides failover at a fixed size. Use your own Redis or
 Valkey infrastructure if you need horizontal store scaling.
