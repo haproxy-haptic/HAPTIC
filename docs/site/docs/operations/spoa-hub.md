@@ -60,7 +60,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 | `api-gateway`    | `v0.1.2`      |
 | `external-auth`   | `v0.6.2`    |
 | `fingerprinting`  | `v0.3.3`   |
-| `maxmind`         | `v0.7.0`          |
+| `maxmind`         | `v0.8.0`          |
 | `mirror`          | `v0.6.3`           |
 | `rate-limit`      | `v0.6.3`       |
 | `sso-auth`        | `v0.4.4`         |
@@ -620,6 +620,13 @@ download fails, the pods keep the version they have. Until a database's first
 version has been downloaded, HAPTIC leaves its lookups out, and requests pass
 without those variables. `haptic_blob_fetch_errors_total` counts failed
 downloads.
+
+`plugin_maxmind_database_build_timestamp_seconds{database}` reports when the
+vendor built the version the hub serves (the database's `build_epoch`), and
+`plugin_maxmind_database_loaded_timestamp_seconds{database}` when the hub loaded
+it; `database` is the key under `extraContext.maxmind.databases`. The age of
+the served data is `time() - plugin_maxmind_database_build_timestamp_seconds`.
+A database you remove keeps its last values until the spoa-hub restarts.
 
 The client address can't change within a connection, so HAPTIC looks it up on
 the first request of each connection and keeps the results for the connection's
