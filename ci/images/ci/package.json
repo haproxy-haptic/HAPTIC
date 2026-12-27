@@ -4,18 +4,18 @@
   "dependencies": {
     "braces": "file:./shims/braces",
     "katex": "0.19.1",
-    "markdownlint-cli2": "0.24.2",
+    "markdownlint-cli2": "0.25.0",
     "picomatch": "file:./shims/picomatch",
     "smol-toml": "1.9.1"
   },
   "overrides": {
     "braces": "$braces",
-    "markdown-it": "15.1.0",
+    "markdown-it": "15.2.1",
     "micromark-extension-math": {
       "katex": "$katex"
     },
     "picomatch": "$picomatch",
     "smol-toml": "$smol-toml",
-    "re2js": "2.11.0"
+    "re2js": "2.13.0"
   }
 }
