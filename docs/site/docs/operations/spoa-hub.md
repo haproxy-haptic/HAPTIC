@@ -64,7 +64,7 @@ The image is published at `ghcr.io/haproxy-haptic/haptic/spoa-hub:<HAPTIC versio
 | `mirror`          | `v0.6.3`           |
 | `rate-limit`      | `v0.6.3`       |
 | `sso-auth`        | `v0.4.4`         |
-| `waf`             | `v0.13.1`              |
+| `waf`             | `v0.13.2`              |
 
 Plugin `.so` files target glibc `2.36` (Debian bookworm).
 

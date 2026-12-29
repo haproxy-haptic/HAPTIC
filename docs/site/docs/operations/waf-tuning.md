@@ -78,6 +78,24 @@ for collection and destination settings.
 `waf_matched_var` names up to five request fields, with the reported rule's
 fields first. It contains field names rather than their values.
 
+Clients choose the names of arguments, JSON and XML keys, form parts, cookies,
+and headers, so a name can itself contain request content. `<withheld>` replaces
+such a name, as in `ARGS:<withheld>`, when either of these applies:
+
+- The argument or cookie has no value, as in `?hunter2` or a form body without
+  `=`.
+- The name isn't a plain identifier like `category`, `filter[name]`, or
+  `json.user.id`. It has other characters, more than three digits in one word,
+  or more than 100 characters.
+
+The sizes of uploaded files are always reported as `FILES_SIZES:<withheld>`, and
+matches in XML bodies as `XML:/*` or `XML://@*`.
+
+If legitimate requests trigger a rule on a withheld name, find the field in your
+application's own requests, or exclude the whole collection from that rule on the
+affected path. A client that sends content as a plain name with a value, such as
+`?alice=1`, still gets that name logged.
+
 ```json
 {"waf_action":"deny","waf_rule_id":942100,"waf_score":5,"waf_rules_hit":3,
  "waf_matched_var":"ARGS_GET:id,REQUEST_LINE","denied_by":"waf"}

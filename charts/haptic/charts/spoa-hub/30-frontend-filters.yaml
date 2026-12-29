@@ -129,7 +129,8 @@ templateSnippets:
 
         waf_matched_var names the request FIELDS the rules matched on — e.g.
         `ARGS_GET:id,REQUEST_LINE`, or `ARGS:id` with the Rust engine — and
-        never their values (waf plugin >= v0.8.0). That is the "on what did it fire" half of triage, which
+        never their values (waf plugin >= v0.8.0), with `<withheld>` for a name
+        that may be request content itself (>= v0.13.2). That is the "on what did it fire" half of triage, which
         otherwise requires Coraza's audit log, and that log writes the client IP,
         every request header and the matched bytes to the sidecar's stdout. Names
         are safe to log where values are not, so this needs no opt-in.
