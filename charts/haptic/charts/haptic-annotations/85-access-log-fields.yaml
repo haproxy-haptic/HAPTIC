@@ -89,18 +89,18 @@ templateSnippets:
       effects: [publishValue]
     template: |-
       {#
-        The real TCP peer, when a forwarding header has replaced the client IP.
+        The connecting client, when a forwarding header has replaced the client IP.
 
         `haproxy-haptic.org/src-ip-header` makes `http-request set-src` rewrite
         the source address, which also changes what the core client_ip field
-        reports. fc_src is the untouched connection source, so the pair is the
+        reports. client_peer is the address from before that, so the pair is the
         only way to see that a client claimed an address it doesn't own — i.e. to
         catch a spoofed forwarding header.
       #}
       {%- var ingress = resources.ingresses.GetSingle(
         dig_string(item, "", "metadata", "namespace"), dig_string(item, "", "metadata", "name")) -%}
       {%- if ingress != nil && ingress.Metadata.Annotations["haproxy-haptic.org/src-ip-header"] != "" -%}
-        {{- shared.Publish("fragments", "global", "\n%(client_ip_peer)[fc_src]") -}}
+        {{- shared.Publish("fragments", "global", "\n%(client_ip_peer)[var(txn.client_peer)]") -}}
       {%- end -%}
 
   log-fields-820-peer-ip:

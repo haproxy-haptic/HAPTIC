@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Fixed
+
+- `extraContext.clientConnections` counts and refuses clients by the address in the PROXY protocol header. Since 0.17.1 it judged the load balancer's address, so with a private load balancer address no client was limited, and with a public one all clients shared one budget. Plain HTTP connections, and HTTPS connections while TLS passthrough is in use, had no address and weren't limited. The `client_ip_peer` access-log field had the same error.
+
 ## [0.19.0] - 2026-12-26
 
 ### Helm chart
