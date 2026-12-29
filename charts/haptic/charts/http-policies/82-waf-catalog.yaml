@@ -146,6 +146,7 @@ templateSnippets:
           var policyContentMode = map[string]string{}
           var policyMaxBody = map[string]string{}
           var policyEnforcement = map[string]string{}
+          var policyBodyEnforcement = map[string]string{}
           var policySource = map[string]string{}
           var policyMutableSource = map[string]string{}
           var trustedBrokenPolicy = map[string]string{}
@@ -208,11 +209,11 @@ templateSnippets:
             var requestBodyAny = policy | dig("requestBody") | fallback(map[string]any{})
             var requestBody, requestBodyOK = requestBodyAny.(map[string]any)
             if !requestBodyOK {
-              return "WAF policy '" + policyName + "' from " + source + " field requestBody must be a map with mode and optional maxBytes fields."
+              return "WAF policy '" + policyName + "' from " + source + " field requestBody must be a map with mode and optional maxBytes and enforcement fields."
             }
             for _, field := range keys(requestBody) {
-              if field != "mode" && field != "maxBytes" {
-                return "WAF policy '" + policyName + "' from " + source + " requestBody contains unknown field '" + field + "'. Valid fields: mode, maxBytes."
+              if field != "mode" && field != "maxBytes" && field != "enforcement" {
+                return "WAF policy '" + policyName + "' from " + source + " requestBody contains unknown field '" + field + "'. Valid fields: mode, maxBytes, enforcement."
               }
             }
             var requestBodyMode = "none"
@@ -242,6 +243,20 @@ templateSnippets:
             }
             if enforcement != "deny" && enforcement != "detect" {
               return "WAF policy '" + policyName + "' from " + source + " has invalid enforcement '" + enforcement + "'. Valid values: deny, detect."
+            }
+
+            var bodyEnforcement = ""
+            if requestBody["enforcement"] != nil {
+              bodyEnforcement = requestBody["enforcement"] | scalarText()
+              if bodyEnforcement != "deny" && bodyEnforcement != "detect" {
+                return "WAF policy '" + policyName + "' from " + source + " has invalid requestBody.enforcement '" + bodyEnforcement + "'. Valid values: deny, detect."
+              }
+              if requestBodyMode == "none" {
+                return "WAF policy '" + policyName + "' from " + source + " sets requestBody.enforcement while requestBody.mode is none. Set mode to any or json, or remove requestBody.enforcement."
+              }
+              if enforcement == "detect" && bodyEnforcement == "deny" {
+                return "WAF policy '" + policyName + "' from " + source + " blocks on request bodies (requestBody.enforcement: deny) but only observes everything else (enforcement: detect). Set enforcement: deny, or remove requestBody.enforcement."
+              }
             }
 
             var policyBodyBytes = defaultMaxBodyBytes
@@ -512,6 +527,7 @@ templateSnippets:
             policyContentMode[storeKey] = contentMode
             policyMaxBody[storeKey] = policyBodyBytes
             policyEnforcement[storeKey] = enforcement
+            policyBodyEnforcement[storeKey] = bodyEnforcement
             policySource[storeKey] = source
             return ""
           }
@@ -694,6 +710,7 @@ templateSnippets:
                 delete(policyContentMode, policyName)
                 delete(policyMaxBody, policyName)
                 delete(policyEnforcement, policyName)
+                delete(policyBodyEnforcement, policyName)
                 delete(trustedRawPolicy, policyName)
                 trustedPolicyCount--
               }
@@ -880,6 +897,8 @@ templateSnippets:
           result["policyContentMode"] = policyContentMode
           result["policyMaxBody"] = policyMaxBody
           result["policyEnforcement"] = policyEnforcement
+          result["policyBodyEnforcement"] = policyBodyEnforcement
+          result["metadataSafety"] = noBodySafety
           result["policySource"] = policySource
           result["policyMutableSource"] = policyMutableSource
           result["trustedBrokenPolicy"] = trustedBrokenPolicy

@@ -343,6 +343,11 @@ templateSnippets:
 
   frontend-filters-093-nginx-ingress-mirror-buffer:
     template: |-
+      {%- import "util-body-waits" for BodyWaits -%}
+      {{- BodyWaits(render "body-waits-093-nginx-ingress-mirror") -}}
+
+  body-waits-093-nginx-ingress-mirror:
+    template: |-
       {{- render "nginx-ingress-mirror-buffer-publications" -}}
       {%- for _, fragment := range incremental_values("nginx-ingress-mirror-buffer", "fragments") -%}
         {{- tostring(fragment) -}}

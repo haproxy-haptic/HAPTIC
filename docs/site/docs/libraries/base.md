@@ -122,6 +122,8 @@ This table is the authoritative registry of every `render_glob` extension point 
 | Host Matching | `frontend-routing-host-match-*` | Before the standard hostname lookups | Set `txn.host_match` to select a routing group; leave it empty to use the standard lookups |
 | Frontend Matchers | `frontend-matchers-advanced-*` | Within frontend routing logic | Advanced request matching (method, headers, query params) |
 | Frontend Filters | `frontend-filters-*` | HTTP frontend, after routing | Request/response filters (header modification, redirects) |
+| Body Wait Deferral | `body-wait-deferral-*` | HTTP frontend, before the first body wait | Rules that set `txn.body_wait_deferred` for requests whose body must not be waited for before a check of their metadata |
+| Body Waits | `body-waits-*` | HTTP frontend, at filter priorities 090-093, and again after the check for deferred requests | Rules that wait for the request body, such as [request buffering](#request-buffering) and mirroring |
 | Forwarded-For Mode | `forwarded-for-mode-*` | HTTP frontend, first in the filter chain | Rules that set `txn.xff_mode` to `replace`, `append`, `ifmissing`, or `ignore` for the requests a library claims; see [forwarded headers](#forwarded-headers) |
 | Frontend Switching | `frontend-switching-*` | HTTP/HTTPS frontend, after filters and before the default backend selection | Conditional `use_backend` rules, including canary splits |
 | Access Log Fields | `log-fields-*` | Inside the per-frontend `log-format` line | Named JSON fields contributed to the [structured access log](../operations/access-logging.md) |
@@ -351,6 +353,8 @@ controller:
 Override it for a single route with the [`haproxy-haptic.org/request-buffering`](haptic-annotations.md#request-buffering) annotation (`on` or `off`), or [`nginx.ingress.kubernetes.io/proxy-request-buffering`](nginx-ingress.md#buffering) with the nginx-ingress library. The override lives in `request-buffering.map`, so changing one route's setting reloads nothing, and it's authoritative: a route set to `off` isn't buffered even when a sibling route on the same frontend enables [request mirroring](haptic-annotations.md#canary-and-traffic-mirroring), which buffers bodies of its own accord. The consequence for a mirrored route that opts out is that its mirror receives an empty body.
 
 HAProxy releases the request as soon as *either* the body is complete or `tune.bufsize` is full, so this is slow-client protection rather than an upload buffer — a 1 GB upload proceeds once the first 16 KiB arrive. When the wait expires with neither condition met, the client gets a `408` and the backend is never contacted.
+
+On a route whose WAF policy [only observes bodies](../operations/waf-policies.md#observe-request-bodies), the wait starts after the WAF has checked the request's metadata.
 
 <a id="streaming-requests-are-never-buffered"></a>
 

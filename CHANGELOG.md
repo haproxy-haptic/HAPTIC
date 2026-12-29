@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Helm chart
 
+#### Added
+
+- A WAF policy with `enforcement: deny` can set `requestBody.enforcement: detect` to observe request bodies while it keeps blocking on the URL, headers and other metadata. The metadata check runs first and without the body, and the new `waf_body_*` access-log fields show what enforced body inspection would have answered. See [observe request bodies](https://haproxy-haptic.org/docs/latest/operations/waf-policies/#observe-request-bodies).
+
 #### Security
 
 - The bundled WAF plugin is v0.13.2. The `waf_matched_var` access-log field no longer contains request content that a client sent as a field name, such as a query string without `=`; it shows `<withheld>` instead, as in `ARGS:<withheld>`. See [classify hits from the access log](https://haproxy-haptic.org/docs/latest/operations/waf-tuning/#classify-hits-from-the-access-log).

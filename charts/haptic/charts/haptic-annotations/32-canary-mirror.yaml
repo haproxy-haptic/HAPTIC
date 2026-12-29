@@ -185,6 +185,11 @@ templateSnippets:
 
   frontend-filters-092-haptic-mirror-buffer:
     template: |-
+      {%- import "util-body-waits" for BodyWaits -%}
+      {{- BodyWaits(render "body-waits-092-haptic-mirror") -}}
+
+  body-waits-092-haptic-mirror:
+    template: |-
       {%- for _, fragment := range incremental_values("features-900-haptic-fragment-092-mirror-buffer", "fragments") -%}{{- tostring(fragment) -}}{%- end -%}
 
   util-haptic-fragment-body-092-mirror-buffer:

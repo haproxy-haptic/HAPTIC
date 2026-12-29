@@ -55,6 +55,7 @@ templateSnippets:
   # appends HAPTIC apps instead of clobbering them.
   util-waf-haptic-waf-scan:
     template: |-
+      {%- import "util-policy-waf-applications" for WafPolicyApplications -%}
       {{- render "util-policy-waf-catalog-scan" -}}
       {%- var _, _ = shared.ComputeIfAbsent("hapticWafIngressPublications", func() any {
         return render "haptic-waf-ingress-publications"
@@ -76,12 +77,7 @@ templateSnippets:
           var defaultPolicy = catalog["defaultPolicy"].(string)
           var policyCatalogConfigured = catalog["policyCatalogConfigured"].(bool)
           var maxBodyBytes = catalog["maxBodyBytes"].(string)
-          var policyConfiguration = to_str_map(catalog["policyConfiguration"])
-          var policySafety = to_str_map(catalog["policySafety"])
-          var policyBodyMode = to_str_map(catalog["policyBodyMode"])
           var policySetupDirectives = to_str_map(catalog["policySetupDirectives"])
-          var policyContentMode = to_str_map(catalog["policyContentMode"])
-          var policyMaxBody = to_str_map(catalog["policyMaxBody"])
           var policyEnforcement = to_str_map(catalog["policyEnforcement"])
           var policySource = to_str_map(catalog["policySource"])
           var trustedBrokenPolicy = to_str_map(catalog["trustedBrokenPolicy"])
@@ -234,14 +230,8 @@ templateSnippets:
                 "reason": routeBrokenReason,
               })
             } else if active {
-              var bodyMode = "none"
-              var contentMode = "any"
-              var ruleMaxBodyBytes = maxBodyBytes
-              if policy != "" {
-                bodyMode = policyBodyMode[policy]
-                contentMode = policyContentMode[policy]
-                ruleMaxBodyBytes = policyMaxBody[policy]
-              }
+              var selected = map[string]any{"appName": "", "bodyMode": "none", "contentMode": "any", "maxBodyBytes": maxBodyBytes}
+              if policy != "" { WafPolicyApplications(catalog, policy, mode, selected) }
 
               // Only the unambiguous gRPC values match. `h2`/`h2-ssl` is how
               // gRPC travels but is equally a bounded HTTP API, so flagging it
@@ -252,7 +242,7 @@ templateSnippets:
               // streaming calls (408) and inspects the unary ones, so there is
               // no fail-open to close and 503-ing the route would cause the
               // outage the misconfiguration does not.
-              if bodyMode == "buffered" {
+              if tostring(selected["bodyMode"]) == "buffered" {
                 var declaredProto = annotations["haproxy-haptic.org/backend-protocol"]
                 var nginxProto = annotations["nginx.ingress.kubernetes.io/backend-protocol"]
                 var isGRPC = declaredProto == "grpc" || declaredProto == "grpcs" || nginxProto == "GRPC" || nginxProto == "GRPCS"
@@ -265,27 +255,18 @@ templateSnippets:
                 }
               }
 
-              var appName = ""
-              if policy != "" {
-                appName = "policy:" + policy
-                if appsByName[appName] == nil {
-                  appsByName[appName] = map[string]any{
-                    "appName": appName,
-                    "source": policySource[policy],
-                    "snippet": policyConfiguration[policy] + policySafety[policy],
-                    "requestBodyMaxBytes": ruleMaxBodyBytes,
-                    "setupDirectives": policySetupDirectives[policy],
-                  }
-                }
+              for _, application := range toSlice(selected["applications"]) {
+                var appName = dig_string(application, "", "appName")
+                if appsByName[appName] == nil { appsByName[appName] = application }
               }
 
               rules = append(rules, map[string]any{
                 "resourceID": resourceID,
                 "mode": mode,
-                "appName": appName,
-                "bodyMode": bodyMode,
-                "contentMode": contentMode,
-                "maxBodyBytes": ruleMaxBodyBytes,
+                "appName": tostring(selected["appName"]),
+                "bodyMode": tostring(selected["bodyMode"]),
+                "contentMode": tostring(selected["contentMode"]),
+                "maxBodyBytes": tostring(selected["maxBodyBytes"]),
               })
             }
           }

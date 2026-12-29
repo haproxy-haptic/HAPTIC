@@ -666,16 +666,16 @@
       {{- $requestBody := dict }}
       {{- if hasKey $policy "requestBody" }}
         {{- if not (kindIs "map" $policy.requestBody) }}
-          {{- fail (printf "waf.policies.inline.%s.requestBody must be a map with mode and optional maxBytes fields." $name) }}
+          {{- fail (printf "waf.policies.inline.%s.requestBody must be a map with mode and optional maxBytes and enforcement fields." $name) }}
         {{- end }}
         {{- $requestBody = $policy.requestBody }}
       {{- end }}
       {{- if not (kindIs "map" $requestBody) }}
-        {{- fail (printf "waf.policies.inline.%s.requestBody must be a map with mode and optional maxBytes fields." $name) }}
+        {{- fail (printf "waf.policies.inline.%s.requestBody must be a map with mode and optional maxBytes and enforcement fields." $name) }}
       {{- end }}
       {{- range $field := keys $requestBody }}
-        {{- if not (has $field (list "mode" "maxBytes")) }}
-          {{- fail (printf "waf.policies.inline.%s.requestBody contains unknown field %q. Valid fields: mode, maxBytes." $name $field) }}
+        {{- if not (has $field (list "mode" "maxBytes" "enforcement")) }}
+          {{- fail (printf "waf.policies.inline.%s.requestBody contains unknown field %q. Valid fields: mode, maxBytes, enforcement." $name $field) }}
         {{- end }}
       {{- end }}
       {{- $requestBodyMode := "none" }}
@@ -690,6 +690,18 @@
       {{- if hasKey $policy "enforcement" }}{{- $enforcement = $policy.enforcement | toString }}{{- end }}
       {{- if not (has $enforcement (list "deny" "detect")) }}
         {{- fail (printf "waf.policies.inline.%s.enforcement must be one of: deny, detect." $name) }}
+      {{- end }}
+      {{- if hasKey $requestBody "enforcement" }}
+        {{- $bodyEnforcement := $requestBody.enforcement | toString }}
+        {{- if not (has $bodyEnforcement (list "deny" "detect")) }}
+          {{- fail (printf "waf.policies.inline.%s.requestBody.enforcement must be one of: deny, detect." $name) }}
+        {{- end }}
+        {{- if eq $requestBodyMode "none" }}
+          {{- fail (printf "waf.policies.inline.%s.requestBody.enforcement requires requestBody.mode to be any or json; mode none does not inspect request bodies." $name) }}
+        {{- end }}
+        {{- if and (eq $bodyEnforcement "deny") (hasKey $policy "enforcement") (eq $enforcement "detect") }}
+          {{- fail (printf "waf.policies.inline.%s blocks on request bodies (requestBody.enforcement: deny) but only observes everything else (enforcement: detect). Set enforcement: deny, or remove requestBody.enforcement." $name) }}
+        {{- end }}
       {{- end }}
       {{- $secLang := ($policy.secLang | default "" | toString) }}
       {{- if contains "\"\"\"" $secLang }}
@@ -718,7 +730,7 @@
              $policy pristine for the outer range. */}}
       {{- $normalized := mergeOverwrite (deepCopy $policy) (dict
           "description" ($policy.description | default "" | toString)
-          "requestBody" (dict "mode" $requestBodyMode "maxBytes" ($policyMaxBodyBytes | toString))
+          "requestBody" (mergeOverwrite (deepCopy $requestBody) (dict "mode" $requestBodyMode "maxBytes" ($policyMaxBodyBytes | toString)))
           "enforcement" $enforcement
           "secLang" $secLang
       ) }}

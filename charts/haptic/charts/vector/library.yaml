@@ -789,6 +789,7 @@ templateSnippets:
             hl = ["resource","req_id","denied_by","gw_route","cache","app_backend",
               "waf_action","waf_rule_id","waf_score","waf_rules_hit","waf_matched_var","waf_rule_ids",
               "waf_client_penalty",
+              "waf_body_verdict","waf_body_rule_id","waf_body_score","waf_body_rules_hit","waf_body_rule_ids","waf_body_matched_var",
               "auth_status","rate_limit_allowed","rate_limit_remaining","schema_outcome",
               "instance_pod","instance_node"]
             # A LIST, not an object: for_each over a VRL object has no

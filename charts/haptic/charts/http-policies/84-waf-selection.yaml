@@ -1,6 +1,46 @@
 templateSnippets:
+  # What a route runs for a policy under its effective mode. A policy that sets
+  # requestBody.enforcement: detect inspects bodies in an application of its own.
+  util-policy-waf-applications:
+    template: |-
+      {%- macro WafPolicyApplications(catalog map[string]any, policy string, mode string, result map[string]any) -%}
+        {%%
+          var maxBody = to_str_map(catalog["policyMaxBody"])[policy]
+          var application = func(appName string, safety string) map[string]any {
+            return map[string]any{
+              "appName": appName,
+              "source": to_str_map(catalog["policySource"])[policy],
+              "setupDirectives": to_str_map(catalog["policySetupDirectives"])[policy],
+              "snippet": to_str_map(catalog["policyConfiguration"])[policy] + safety,
+              "requestBodyMaxBytes": maxBody,
+            }
+          }
+          var appName = "policy:" + policy
+          var bodyMode = to_str_map(catalog["policyBodyMode"])[policy]
+          var full = to_str_map(catalog["policySafety"])[policy]
+          var applications = []any{}
+          if to_str_map(catalog["policyBodyEnforcement"])[policy] != "detect" {
+            applications = append(applications, application(appName, full))
+          } else {
+            applications = append(applications, application(appName + ":body", full))
+            if mode == "deny" {
+              bodyMode = "observed"
+              applications = append(applications, application(appName, tostring(catalog["metadataSafety"])))
+            } else {
+              appName += ":body"
+            }
+          }
+          result["appName"] = appName
+          result["bodyMode"] = bodyMode
+          result["contentMode"] = to_str_map(catalog["policyContentMode"])[policy]
+          result["maxBodyBytes"] = maxBody
+          result["applications"] = applications
+        %%}
+      {%- end macro -%}
+
   util-policy-waf-selection:
     template: |-
+      {%- import "util-policy-waf-applications" for WafPolicyApplications -%}
       {%- macro SelectWafPolicy(catalog map[string]any, scope string, requested string, result map[string]any) -%}
         {%%
           result["error"] = ""
@@ -44,18 +84,8 @@ templateSnippets:
             } else if setup != "" && !strings_contains(tostring(catalog["wafBaseDirectives"]), "Include @owasp_crs") {
               result["error"] = "The WAF policy needs the CRS ruleset. Restore Include @owasp_crs in the Coraza directives."
             } else {
-              var maxBody = to_str_map(catalog["policyMaxBody"])[selected]
-              var appName = "policy:" + selected
               result["mode"] = mode
-              result["appName"] = appName
-              result["bodyMode"] = to_str_map(catalog["policyBodyMode"])[selected]
-              result["contentMode"] = to_str_map(catalog["policyContentMode"])[selected]
-              result["maxBodyBytes"] = maxBody
-              result["application"] = map[string]any{
-                "appName": appName, "source": sources[selected], "setupDirectives": setup,
-                "snippet": to_str_map(catalog["policyConfiguration"])[selected] + to_str_map(catalog["policySafety"])[selected],
-                "requestBodyMaxBytes": maxBody,
-              }
+              WafPolicyApplications(catalog, selected, mode, result)
             }
           }
         %%}

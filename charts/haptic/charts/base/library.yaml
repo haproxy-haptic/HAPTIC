@@ -2163,7 +2163,47 @@ templateSnippets:
       {# Ingress conformance requires a Server header; set it for every backend. #}
       http-after-response set-header Server haptic
 
+  # Body waits run before the other frontend filters. When a verdict must not
+  # depend on the body, a `body-wait-deferral-*` snippet sets
+  # txn.body_wait_deferred on its requests and renders DeferredBodyWaits after
+  # that verdict.
+  util-body-waits:
+    template: |-
+      {%- macro BodyWaitDeferral() string -%}
+        {{- strip(render_glob "body-wait-deferral-*") -}}
+      {%- end macro -%}
+      {%- macro WhenDeferred(rules string, deferred string) string -%}
+        {%- for index, line := range split(rules, "\n") -%}
+          {%- if index > 0 -%}{{- "\n" -}}{%- end -%}
+          {{- line -}}
+          {%- if hasPrefix(strip(line), "http-request wait-for-body ") -%}{{- " " + deferred -}}{%- end -%}
+        {%- end -%}
+      {%- end macro -%}
+      {%- macro BodyWaits(rules string) string -%}
+        {%- if BodyWaitDeferral() == "" -%}
+          {{- rules -}}
+        {%- else -%}
+          {{- WhenDeferred(rules, "!{ var(txn.body_wait_deferred) -m bool }") -}}
+        {%- end -%}
+      {%- end macro -%}
+      {%- macro DeferredBodyWaits() string -%}
+        {{- WhenDeferred(on_own_lines(render_glob "body-waits-*"), "{ var(txn.body_wait_deferred) -m bool }") -}}
+      {%- end macro -%}
+
+  frontend-filters-085-body-wait-deferral:
+    template: |-
+      {%- import "util-body-waits" for BodyWaitDeferral -%}
+      {%- var deferral = BodyWaitDeferral() -%}
+      {%- if deferral != "" %}
+      {{ deferral }}
+      {%- end -%}
+
   frontend-filters-090-request-buffering:
+    template: |-
+      {%- import "util-body-waits" for BodyWaits -%}
+      {{- BodyWaits(render "body-waits-090-request-buffering") -}}
+
+  body-waits-090-request-buffering:
     template: |
       {#
         Resource-agnostic request buffering (slow-client / slow-POST defence).

@@ -65,6 +65,8 @@ and apply them with `helm upgrade`.
 
 Template libraries add fields for the features you configure, each only when
 that feature is in use: `waf_action`, `waf_rule_id` and `waf_score`;
+`waf_body_verdict`, `waf_body_score`, `waf_body_rule_id`, `waf_body_rules_hit`, `waf_body_rule_ids` and `waf_body_matched_var`
+for policies that [only observe bodies](waf-tuning.md#observe-bodies);
 `rate_limit_allowed` and `rate_limit_remaining`; `cache` (`HIT`/`MISS`/`STALE`) and
 `app_backend`; `auth_status` and `consumer`; `schema_outcome`; `tls_version`,
 `tls_group`, `tls_sni` and `tls_resumed`; `mtls_verify` and `mtls_cn`; `gw_route`;
