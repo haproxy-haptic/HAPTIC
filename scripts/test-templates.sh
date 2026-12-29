@@ -1101,7 +1101,7 @@ fi
 # the waf plugin it brings (#554).
 # waf.clientPenalty rides along as the opt-in that applies to those same routes,
 # and clientConnections, clientRateLimits and clientErrorPenalty as the other
-# opt-ins on the shared rate-limit store.
+# opt-ins on the shared rate-limit store. clientOpenConnections needs no store.
 if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
     WAF_DEFAULT_CONFIG=$(mktemp /tmp/haptic-waf-default-config-XXXXXX.yaml)
     trap 'rm -f "$TEMP_CONFIG" "$RATE_LIMIT_CONFIG" "$PROXY_PROTOCOL_CONFIG" "$WAF_DEFAULT_CONFIG"' EXIT
@@ -1115,6 +1115,7 @@ if [[ $FULL_RC -eq 0 ]] && ! single_test_requested "$@"; then
         --set controller.config.templatingSettings.extraContext.waf.clientPenalty.mode=deny \
         --set controller.config.templatingSettings.extraContext.clientConnections.mode=deny \
         --set controller.config.templatingSettings.extraContext.clientErrorPenalty.mode=deny \
+        --set controller.config.templatingSettings.extraContext.clientOpenConnections.mode=deny \
         --set-json 'controller.config.templatingSettings.extraContext.clientRateLimits={"restricted":{"variable":"txn.client_class","values":["restricted"],"requests":60,"period":"1m"},"anonymous":{"variable":"txn.anonymous","requests":600,"period":"1m"}}' \
         --set rateLimit.shared.enabled=true \
         | yq 'select(.kind == "HAProxyTemplateConfig" or .kind == "HAProxyTemplateLibrary")' \

@@ -191,6 +191,13 @@ handshake). Such a copy must expire on its own and must never count anything
 toward the shared budget. Stick tables that serve routing or persistence, such
 as session affinity, are unaffected.
 
+**One exception: `extraContext.clientOpenConnections`.** It counts one client's
+open connections in a per-pod table because it protects the pod's own connection
+slots (`maxconn`), which are per pod too. The shared store can't hold that count:
+HAProxy doesn't tell it when a connection closes. The table has no `peers`, so
+its counts end with the process whose slots they describe. Don't extend the
+exception to a budget that spans pods.
+
 ## Gateway API feature coverage
 
 **Implement all Gateway API features that HAProxy configuration alone can

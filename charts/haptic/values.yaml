@@ -857,6 +857,24 @@ controller:
             private-10: {enabled: true, cidr: 10.0.0.0/8}
             private-172: {enabled: true, cidr: 172.16.0.0/12}
             private-192: {enabled: true, cidr: 192.168.0.0/16}
+        # Limits how many connections one client address holds open on each
+        # HAProxy pod, so one client can't use up the pod's connection slots.
+        # In deny mode, HAProxy closes a client's connections above the limit.
+        # Start with detect, which only records the client_open_connections
+        # access-log field. Needs the real client address (PROXY protocol or
+        # externalTrafficPolicy: Local). See
+        # https://haproxy-haptic.org/docs/latest/operations/security/#open-connections-per-client
+        clientOpenConnections:
+          mode: "off"  # @schema enum: ["off", detect, deny]
+          # Clients behind one shared address share this limit.
+          limit: 200  # @schema minimum: 1; maximum: 999999
+          # Addresses that are never limited, keyed by a name of your choice.
+          exempt:  # @schema mergeProperties
+            loopback-v4: {enabled: true, cidr: 127.0.0.0/8}
+            loopback-v6: {enabled: true, cidr: "::1"}
+            private-10: {enabled: true, cidr: 10.0.0.0/8}
+            private-172: {enabled: true, cidr: 172.16.0.0/12}
+            private-192: {enabled: true, cidr: 192.168.0.0/16}
         # Holds back clients that collect too many error responses, such as
         # scanners probing for paths and credential stuffing, on every route.
         # Each counted error response, from a backend or from HAPTIC's own

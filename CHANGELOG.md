@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Helm chart
 
+#### Added
+
+- `extraContext.clientOpenConnections` caps how many connections one client address holds open on each HAProxy pod, so a client can't use up the pod's connection slots. It's off by default. `detect` logs clients above `limit` in the new `client_open_connections` access-log field, and `deny` closes their extra connections. See [open connections per client](https://haproxy-haptic.org/docs/latest/operations/security/#open-connections-per-client).
+
 #### Fixed
 
 - `extraContext.clientConnections` counts and refuses clients by the address in the PROXY protocol header. Since 0.17.1 it judged the load balancer's address, so with a private load balancer address no client was limited, and with a public one all clients shared one budget. Plain HTTP connections, and HTTPS connections while TLS passthrough is in use, had no address and weren't limited. The `client_ip_peer` access-log field had the same error.
