@@ -558,14 +558,57 @@ controller:
 ### Limits
 
 - HAPTIC can't cap how many connections one client holds open at once across
-  pods: HAProxy doesn't tell the shared store when a connection closes. The
-  rate limit and the timeouts bound it.
+  pods: HAProxy doesn't tell the shared store when a connection closes. Cap them
+  [on each pod](#open-connections-per-client) instead.
 - Connections are counted on HTTP and HTTPS listeners. TLS passthrough and
   Gateway TCP and TLS listeners refuse addresses that were refused on HTTP or
   HTTPS, but don't count connections themselves.
 - An IPv6 client is counted by its `/64`, because one subscriber gets at least
   that many addresses. Set `clientKey.ipv6PrefixLength` to count a shorter or
   longer prefix as one client. `exempt` still matches the full address.
+
+## Open connections per client
+
+Each HAProxy pod accepts a limited number of connections (`maxconn`). A client
+that opens connections slowly stays within the
+[new-connection limit](#client-connection-limits) but can still use them all up,
+the more easily the longer idle connections are kept alive. HAPTIC can cap how
+many connections one client address holds open on a pod.
+
+The cap is off by default. It needs the real client address, as
+[described above](#real-client-addresses), but not the shared rate limiter.
+Start with `detect`, which refuses nothing:
+
+```yaml
+controller:
+  config:
+    templatingSettings:
+      extraContext:
+        clientOpenConnections:
+          mode: detect    # off, detect, or deny
+          limit: 200
+```
+
+In `detect` mode, the access log sets `client_open_connections` to the client's
+number of open connections on every request while it exceeds `limit`. Users
+behind one shared address, such as a company network or a mobile carrier, count
+as one client, so raise `limit` until legitimate traffic doesn't appear there.
+Then set `mode: deny`.
+
+In `deny` mode, HAProxy closes a client's connections above `limit` and accepts
+new ones as soon as others close. Closed connections don't appear in the access
+log. HAProxy counts them in `haproxy_frontend_denied_connections_total` when it
+closes them before the TLS handshake, and otherwise, such as behind PROXY
+protocol, in `haproxy_frontend_denied_sessions_total`.
+
+- The count is per pod, like the connection slots it protects. A client whose
+  connections spread over three pods can hold up to three times `limit`.
+- Connections count on every client-facing listener, including TLS passthrough
+  and Gateway TCP and TLS listeners. Those two have no HTTP request to log, so
+  `detect` can't report their clients.
+- An HTTP/2 connection counts once, however many requests it carries.
+- `exempt` works as for the
+  [new-connection limit](#exempt-client-addresses), with its own entries.
 
 ## Client error penalty
 

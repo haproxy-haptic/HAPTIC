@@ -69,6 +69,7 @@ that feature is in use: `waf_action`, `waf_rule_id` and `waf_score`;
 `app_backend`; `auth_status` and `consumer`; `schema_outcome`; `tls_version`,
 `tls_group`, `tls_sni` and `tls_resumed`; `mtls_verify` and `mtls_cn`; `gw_route`;
 `captured_headers`; `client_ip_peer`; `client_connections` (`detect` or `deny`);
+`client_open_connections` (a JSON number, see [open connections per client](security.md#open-connections-per-client));
 `client_rate_limit` (the [client rate limit](spoa-hub.md#client-rate-limits) that refused the request);
 `client_error_penalty` (`detect`, `deny` or `unavailable`, see the [client error penalty](security.md#client-error-penalty)).
 

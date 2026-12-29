@@ -1852,6 +1852,7 @@ templateSnippets:
   features-011-ip-blocklist:
     template: |-
       {%- import "util-register-map" for RegisterMap -%}
+      {%- import "util-exempt-map" for ExemptMap -%}
       {%%
         _, _ = shared.ComputeIfAbsent("ipBlocklist", func() any {
           var where = "controller.config.templatingSettings.extraContext.ipBlocklists"
@@ -1957,23 +1958,7 @@ templateSnippets:
             files = append(files, RegisterMap("ip-blocklist-" + name + ".map", mapLines(addresses), map[string]any{"ordered": false}))
           }
 
-          var exempted = []string{}
-          var exemptions = entryMaps("exempt")
-          for _, name := range keys(exemptions) {
-            var exemption = enabledEntry("exempt", name, exemptions[name])
-            if exemption == nil {
-              continue
-            }
-            var cidr = toLower(strip(dig_string(exemption, "", "cidr")))
-            if !singleAddress.Match(cidr) {
-              fail(where + ".exempt." + name + ".cidr '" + cidr + "' is not an IP address or CIDR. Use a value such as 10.0.0.0/8.")
-            }
-            exempted = append(exempted, cidr)
-          }
-          var exemptPath = ""
-          if len(exempted) > 0 {
-            exemptPath = RegisterMap("ip-exempt.map", mapLines(exempted), map[string]any{"ordered": false})
-          }
+          var exemptPath = ExemptMap(where, settings | dig("exempt"), "ip-exempt.map")
           return map[string]any{"lists": join(files, " -f "), "exempt": exemptPath}
         })
       %%}
@@ -2006,6 +1991,98 @@ templateSnippets:
       # base/ip-blocklist (extraContext.ipBlocklists)
       tcp-request connection reject if {{ listed }}
       tcp-request session reject if {{ listed }}
+      {%- end %}
+
+  # Parses extraContext.clientOpenConnections once per render. Guarded on the
+  # shared key: shared.ComputeIfAbsent recovers panics and would swallow fail().
+  util-client-open-connections:
+    template: |
+      {%- import "util-exempt-map" for ExemptMap -%}
+      {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
+      {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
+      {%- if gf["clientOpenConnections"] == nil -%}
+        {%%
+          var where = "extraContext.clientOpenConnections"
+          var settings = extraContext | dig("clientOpenConnections") | fallback(map[string]any{})
+          var mode = settings | dig_string("off", "mode")
+          if mode != "off" && mode != "detect" && mode != "deny" {
+            fail(where + ".mode must be one of: off, detect, deny.")
+          }
+          var state = map[string]any{"mode": mode}
+          if mode != "off" {
+            var limit = settings | dig_string("200", "limit")
+            if !regex_search(limit, "^[1-9][0-9]{0,5}$") {
+              fail(where + ".limit must be an integer between 1 and 999999.")
+            }
+            state["limit"] = limit
+            state["exempt"] = ExemptMap(where, settings | dig("exempt"), "client-open-connections-exempt.map")
+          }
+          gf["clientOpenConnections"] = state
+        %%}
+      {%- end -%}
+
+  # Every library's sc0-sc2 are taken, and HAProxy's default is three.
+  global-settings-290-client-open-connections:
+    template: |-
+      {%- var _ = render "util-client-open-connections" -%}
+      {%- if shared.Get("globalFeatures").(map[string]any)["clientOpenConnections"].(map[string]any)["mode"] != "off" %}
+      tune.stick-counters 4
+      {%- end %}
+
+  # The session rules count, because only they see the address behind PROXY
+  # protocol. The connection rule spares a direct client's TLS handshake.
+  # A frontend fed through a Unix socket has no src: its client was counted by
+  # the frontend that accepted the connection.
+  client-connection-120-client-open-connections:
+    template: |-
+      {%- import "util-client-key" for ClientKey -%}
+      {%- var _ = render "util-client-open-connections" -%}
+      {%- var state = shared.Get("globalFeatures").(map[string]any)["clientOpenConnections"].(map[string]any) -%}
+      {%- if state["mode"] != "off" %}
+      {%- var exempt = "" %}
+      {%- if state["exempt"] != "" %}{%- exempt = " !{ src -m ip -M -f " + tostring(state["exempt"]) + " }" %}{%- end %}
+      # base/client-open-connections (extraContext.clientOpenConnections)
+      tcp-request connection set-var(sess.from_network) bool(true) if { src -m found }
+      {%- if state["mode"] == "deny" %}
+      {{- ClientKey("tcp-request connection", "sess.open_conns_key", "", "src") }}
+      tcp-request connection reject if { var(sess.open_conns_key),table_conn_cur(haptic_client_open_conns) ge {{ state["limit"] }} }
+      {%- end %}
+      {{- ClientKey("tcp-request session", "sess.open_conns_key", "", "src") }}
+      tcp-request session track-sc3 var(sess.open_conns_key) table haptic_client_open_conns if { var(sess.from_network) -m bool }{{ exempt }}
+      {%- if state["mode"] == "deny" %}
+      tcp-request session reject if { sc_conn_cur(3,haptic_client_open_conns) gt {{ state["limit"] }} }
+      {%- end %}
+      {%- end %}
+
+  # No peers: a replaced process's connections don't use this one's maxconn.
+  backends-816-client-open-connections:
+    template: |-
+      {%- import "util-backend" for Backend -%}
+      {%- var _ = render "util-client-open-connections" -%}
+      {%- if shared.Get("globalFeatures").(map[string]any)["clientOpenConnections"].(map[string]any)["mode"] != "off" %}
+      {{ "\n" }}{{ Backend(map[string]any{
+           "name": "haptic_client_open_conns",
+           "comments": []any{"# base/client-open-connections: open connections per client on this pod"},
+           "body": []any{"stick-table type ipv6 size 100k expire 10s store conn_cur"},
+         }) }}
+      {%- end %}
+
+  frontend-filters-097-client-open-connections:
+    template: |-
+      {%- import "util-client-key" for ClientKey -%}
+      {%- var _ = render "util-client-open-connections" -%}
+      {%- var state = shared.Get("globalFeatures").(map[string]any)["clientOpenConnections"].(map[string]any) -%}
+      {%- if state["mode"] == "detect" %}
+      # base/client-open-connections (extraContext.clientOpenConnections)
+      {{- ClientKey("http-request", "txn.client_key", "", "var(txn.client_peer)") }}
+      http-request set-var(txn.client_open_connections) var(txn.client_key),table_conn_cur(haptic_client_open_conns) if { var(txn.client_key),table_conn_cur(haptic_client_open_conns) gt {{ state["limit"] }} }
+      {%- end %}
+
+  log-fields-311-client-open-connections:
+    template: |-
+      {%- var _ = render "util-client-open-connections" -%}
+      {%- if shared.Get("globalFeatures").(map[string]any)["clientOpenConnections"].(map[string]any)["mode"] == "detect" %}
+      %(client_open_connections:sint)[var(txn.client_open_connections)]
       {%- end %}
 
   # The client a trusted proxy forwarded: the last X-Forwarded-For entry, or
@@ -2568,6 +2645,48 @@ templateSnippets:
       %%}
       {{ "\n" }}{{ directive }} set-var({{ variable }}) {{ address }},ipmask(32,{{ length }}){{ ifCond }}
       {{ directive }} set-var({{ variable }}) {{ address }} if{{ andCond }} { {{ address }} {{ ipMatch }}::/96 ::ffff:0.0.0.0/96 2002::/16 }
+      {%- end macro -%}
+
+  # ExemptMap(where, configured, mapName) registers the enabled entries of an
+  # exempt setting, {<name>: {enabled, cidr}}, and returns the map's path, or
+  # "" when none is enabled. `where` is the setting's parent, for messages.
+  util-exempt-map:
+    template: |-
+      {%- import "util-register-map" for RegisterMap -%}
+      {%- macro ExemptMap(where string, configured any, mapName string) string -%}
+      {%%
+        var octet = `(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])`
+        var ipv4 = octet + `(?:\.` + octet + `){3}(?:/(?:3[0-2]|[12]?[0-9]))?`
+        var ipv6 = `[0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*(?:/(?:12[0-8]|1[01][0-9]|[1-9]?[0-9]))?`
+        var singleAddress = regexp(`^(?:` + ipv4 + `|` + ipv6 + `)$`)
+        var exemptions = map[string]any{}
+        if configured != nil {
+          var m, isMap = configured.(map[string]any)
+          if !isMap {
+            fail(where + ".exempt must be a map keyed by entry name.")
+          }
+          exemptions = m
+        }
+        var exempted = []any{}
+        for _, name := range keys(exemptions) {
+          var entry, entryIsMap = exemptions[name].(map[string]any)
+          var enabled, enabledIsBool = dig(exemptions[name], "enabled").(bool)
+          if !entryIsMap || !enabledIsBool {
+            fail(where + ".exempt." + name + " must be a map with enabled set to true or false.")
+          }
+          if !enabled {
+            continue
+          }
+          var cidr = toLower(strip(dig_string(entry, "", "cidr")))
+          if !singleAddress.Match(cidr) {
+            fail(where + ".exempt." + name + ".cidr '" + cidr + "' is not an IP address or CIDR. Use a value such as 10.0.0.0/8.")
+          }
+          exempted = append(exempted, cidr + " 1")
+        }
+        if len(exempted) > 0 {
+          show RegisterMap(mapName, toStringSlice(sort_strings(unique(exempted))), map[string]any{"ordered": false})
+        }
+      %%}
       {%- end macro -%}
 
   util-register-map:
@@ -4227,6 +4346,79 @@ validationTests:
       - type: contains
         target: rendering_error
         pattern: 'trustedProxies must be a list of CIDRs'
+
+  test-client-open-connections-off-by-default:
+    description: Without clientOpenConnections nothing is counted.
+    extraContext:
+      clientOpenConnections: {mode: "off"}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: not_contains, target: haproxy.cfg, pattern: 'haptic_client_open_conns|stick-counters|client_open_connections'}
+
+  test-client-open-connections-deny:
+    description: deny mode counts each client's connections and refuses the ones above the limit, before the TLS handshake where the address is known by then.
+    extraContext:
+      clientOpenConnections:
+        mode: deny
+        limit: 20
+        exempt:
+          office: {enabled: true, cidr: 203.0.113.0/24}
+          retired: {enabled: false, cidr: 198.51.100.0/24}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^[ \t]+tune\.stick-counters 4$'}
+      - type: contains
+        target: haproxy.cfg
+        description: The table isn't sent to peers; another process's connections must not count here.
+        pattern: '(?m)^backend haptic_client_open_conns\b[^\n]*(?:\n[ \t][^\n]*)*?\n[ \t]+stick-table type ipv6 size 100k expire 10s store conn_cur$'
+      - type: contains
+        target: haproxy.cfg
+        description: Only a connection that arrives from the network is counted, by the client's key.
+        pattern: '(?m)^frontend https\n(?:[ \t][^\n]*\n|\n)*?[ \t]+tcp-request connection set-var\(sess\.from_network\) bool\(true\) if \{ src -m found \}\n[ \t]+tcp-request connection set-var\(sess\.open_conns_key\) src,ipmask\(32,64\)\n[ \t]+tcp-request connection set-var\(sess\.open_conns_key\) src if \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+tcp-request connection reject if \{ var\(sess\.open_conns_key\),table_conn_cur\(haptic_client_open_conns\) ge 20 \}\n[ \t]+tcp-request session set-var\(sess\.open_conns_key\) src,ipmask\(32,64\)\n[ \t]+tcp-request session set-var\(sess\.open_conns_key\) src if \{ src ::/96 ::ffff:0\.0\.0\.0/96 2002::/16 \}\n[ \t]+tcp-request session track-sc3 var\(sess\.open_conns_key\) table haptic_client_open_conns if \{ var\(sess\.from_network\) -m bool \} !\{ src -m ip -M -f \S*/client-open-connections-exempt\.map \}\n[ \t]+tcp-request session reject if \{ sc_conn_cur\(3,haptic_client_open_conns\) gt 20 \}\n'
+      - {type: contains, target: haproxy.cfg, pattern: '(?m)^frontend http-tcp\n(?:[ \t][^\n]*\n|\n)*?[ \t]+tcp-request session track-sc3 '}
+      - {type: contains, target: "map:client-open-connections-exempt.map", pattern: '(?m)^203\.0\.113\.0/24 1$'}
+      - {type: not_contains, target: "map:client-open-connections-exempt.map", pattern: '198\.51\.100'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'client_open_connections'}
+
+  test-client-open-connections-detect:
+    description: detect mode counts and logs a client above the limit but refuses nothing.
+    extraContext:
+      clientOpenConnections: {mode: detect}
+    fixtures: {}
+    assertions:
+      - type: haproxy_valid
+      - {type: contains, target: haproxy.cfg, pattern: 'tcp-request session track-sc3 var\(sess\.open_conns_key\) table haptic_client_open_conns'}
+      - type: contains
+        target: haproxy.cfg
+        pattern: 'http-request set-var\(txn\.client_open_connections\) var\(txn\.client_key\),table_conn_cur\(haptic_client_open_conns\) if \{ var\(txn\.client_key\),table_conn_cur\(haptic_client_open_conns\) gt 200 \}'
+      - {type: contains, target: haproxy.cfg, pattern: '%\(client_open_connections:sint\)\[var\(txn\.client_open_connections\)\]'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'tcp-request (?:connection|session) reject[^\n]*haptic_client_open_conns'}
+
+  test-client-open-connections-invalid-rejected:
+    description: An unknown mode fails the render.
+    extraContext:
+      clientOpenConnections: {mode: block}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'clientOpenConnections\.mode must be one of: off, detect, deny\.'}
+
+  test-client-open-connections-invalid-limit-rejected:
+    description: A limit that isn't a positive integer fails the render.
+    extraContext:
+      clientOpenConnections: {mode: deny, limit: 0}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'clientOpenConnections\.limit must be an integer between 1 and 999999\.'}
+
+  test-client-open-connections-invalid-exempt-rejected:
+    description: An exempt entry that isn't an address fails the render.
+    extraContext:
+      clientOpenConnections: {mode: deny, exempt: {office: {enabled: true, cidr: office.example.com}}}
+    fixtures: {}
+    assertions:
+      - {type: contains, target: rendering_error, pattern: 'clientOpenConnections\.exempt\.office\.cidr .office\.example\.com. is not an IP address or CIDR'}
 
   test-ip-blocklist-disabled-by-default:
     description: Without ipBlocklists.enabled no list is fetched and no client is refused.

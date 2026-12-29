@@ -311,7 +311,7 @@ to the route mode. A snippet ordered after `998` can set the final header.
 allowlists, source-address access control, the SPOA hub's rate limits, WAF and
 GeoIP lookups, and the per-pod limiters all judge the address from the header.
 The [client connection limit](../operations/security.md#client-connection-limits)
-still keys on the TCP peer.
+still keys on the address from before that.
 An Ingress `src-ip-header` that names one of the six additional headers above
 reads the sanitized request: it can use a trusted proxy's value or a value set
 by a `frontend-extra-*` snippet. It doesn't restore a client header that was removed.
