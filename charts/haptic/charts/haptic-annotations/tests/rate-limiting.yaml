@@ -250,9 +250,9 @@ validationTests:
   test-haptic-src-ip-header-connection-limit-keys-on-peer:
     _helm_skip_test: '{{ if include "haptic.spoaHub.disabled" . }}true{{ end }}'
     description: >-
-      The connection limit keys on the TCP peer after set-src: its refusals are
-      matched by peer address before the handshake, so a header must not choose
-      which address they block.
+      The connection limit keys on the client's address from before set-src: its
+      refusals are matched by that address on every pod, so a header must not
+      choose which address they block.
     extraContext:
       spoaHub: *rateLimitHub
       clientConnections: {mode: deny}
@@ -276,9 +276,12 @@ validationTests:
         target: haproxy.cfg
         patterns:
           - '(?m)^frontend http_frontend$'
+          - 'http-request set-var\(txn\.client_peer\) src'
           - 'http-request set-src hdr\(CF-Connecting-IP\)'
-          - 'http-request set-var\(txn\.client_key\) fc_src,ipmask\(32,64\) if !\{ var\(sess\.cc_checked\) -m bool \}'
+          - 'http-request set-var\(txn\.client_key\) var\(txn\.client_peer\),ipmask\(32,64\) if !\{ var\(sess\.cc_checked\) -m bool \}'
           - 'http-request track-sc2 var\(txn\.client_key\) table haptic_client_conn_deny'
+      - {type: contains, target: haproxy.cfg, pattern: '%\(client_ip_peer\)\[var\(txn\.client_peer\)\]'}
+      - {type: not_contains, target: haproxy.cfg, pattern: 'fc_src'}
 
   test-haptic-bandwidth-limit-scope-client:
     description: >-

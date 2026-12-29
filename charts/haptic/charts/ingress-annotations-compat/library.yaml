@@ -506,7 +506,8 @@ templateSnippets:
     template: '{{- "" -}}'
 
   # After 010 applies the X-Forwarded-For policy the header may name, before
-  # every rule that reads src. A rule that must judge the TCP peer reads fc_src.
+  # every rule that reads src. A rule that must judge the peer reads
+  # var(txn.client_peer).
   frontend-filters-011-ingress-src-ip-header:
     requires: [ingresses]
     template: |-

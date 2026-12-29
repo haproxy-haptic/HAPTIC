@@ -683,7 +683,7 @@ each only when the corresponding annotation or feature is in use:
 |-------|------------------|---------|
 | `consumer` | any resource sets `jwt-secret`, `jwt-jwks-url`, or `api-key-secret` | Authenticated consumer identity — the key a per-consumer rate limit buckets on |
 | `cache`, `app_backend` | the Varnish tier is enabled | Varnish's `HIT`/`MISS`/`STALE` verdict, and the application backend the route resolved to (the core `backend` field reads `varnish_cache` for cached routes) |
-| `client_ip_peer` | any resource sets `src-ip-header` | The real TCP peer, which is how you spot a client claiming an address it doesn't own once `set-src` has rewritten `client_ip` |
+| `client_ip_peer` | any resource sets `src-ip-header` | The client that connected (behind PROXY protocol, the address the load balancer reports), which is how you spot a client claiming an address it doesn't own once `set-src` has rewritten `client_ip` |
 | `captured_headers` | any resource sets `request-capture` | The captured request headers |
 | `mtls_verify`, `mtls_cn` | any resource sets `auth-tls-secret` or `auth-tls-cert-header` | The certificate verification result (0 on success, otherwise an X509 error code) and the client's CN |
 

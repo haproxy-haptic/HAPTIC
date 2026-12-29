@@ -1777,6 +1777,11 @@ templateSnippets:
       http-request del-header X-Client-IP{{ unlessTrusted }}
       http-request del-header Client-IP{{ unlessTrusted }}
 
+  # The client's address before any set-src. Not fc_src: behind PROXY protocol
+  # that is the load balancer, and on the Unix-socket frontends it is unset.
+  frontend-filters-001-client-peer:
+    template: http-request set-var(txn.client_peer) src
+
   # X-Forwarded-For policy needs the route key and must precede SPOE.
   frontend-filters-010-forwarded-headers:
     template: |
@@ -2537,8 +2542,8 @@ templateSnippets:
 
   # ClientKey(directive, variable, cond, address) sets <variable> to what
   # per-client limits key on: the IPv4 address, or the IPv6 prefix
-  # (extraContext.clientKey.ipv6PrefixLength), of `address`: src, or fc_src for
-  # the TCP peer. IPv6 addresses that embed an IPv4 one (mapped, compatible,
+  # (extraContext.clientKey.ipv6PrefixLength), of `address`: src, or
+  # var(txn.client_peer). IPv6 addresses that embed an IPv4 one (mapped, compatible,
   # 6to4) keep all 128 bits: ipmask() would turn them into that IPv4 address,
   # or every IPv4 client of a dual-stack proxy into ::.
   # Recompute it where it's read: readers differ in condition and address.
@@ -2556,9 +2561,13 @@ templateSnippets:
           ifCond = " if " + cond
           andCond = " " + cond
         }
+        var ipMatch = ""
+        if hasPrefix(address, "var(") {
+          ipMatch = "-m ip "
+        }
       %%}
       {{ "\n" }}{{ directive }} set-var({{ variable }}) {{ address }},ipmask(32,{{ length }}){{ ifCond }}
-      {{ directive }} set-var({{ variable }}) {{ address }} if{{ andCond }} { {{ address }} ::/96 ::ffff:0.0.0.0/96 2002::/16 }
+      {{ directive }} set-var({{ variable }}) {{ address }} if{{ andCond }} { {{ address }} {{ ipMatch }}::/96 ::ffff:0.0.0.0/96 2002::/16 }
       {%- end macro -%}
 
   util-register-map:
