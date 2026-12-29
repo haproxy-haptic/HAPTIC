@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Helm chart
+
+#### Security
+
+- The bundled WAF plugin is v0.13.2. The `waf_matched_var` access-log field no longer contains request content that a client sent as a field name, such as a query string without `=`; it shows `<withheld>` instead, as in `ARGS:<withheld>`. See [classify hits from the access log](https://haproxy-haptic.org/docs/latest/operations/waf-tuning/#classify-hits-from-the-access-log).
+
+#### Fixed
+
+- With the Go WAF engine, `waf_matched_var` includes matches in XML bodies (`XML:/*`, `XML://@*`).
+
 ## [0.20.0] - 2026-12-29
 
 ### Helm chart
