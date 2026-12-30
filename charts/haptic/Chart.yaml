@@ -117,10 +117,12 @@ annotations:
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
     - kind: added
-      description: extraContext.clientOpenConnections caps how many connections one client address holds open on each HAProxy pod, with a detect mode that only logs
+      description: "WAF policies can set requestBody.enforcement to detect, so they observe request bodies while they keep blocking on the URL, headers and other metadata"
+    - kind: security
+      description: The waf_matched_var access-log field no longer contains request content that a client sent as a field name
     - kind: fixed
-      description: extraContext.clientConnections judges the client's address behind PROXY protocol instead of the load balancer's
-  artifacthub.io/containsSecurityUpdates: "false"
+      description: With the Go WAF engine, waf_matched_var includes matches in XML bodies
+  artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
   artifacthub.io/links: |
