@@ -147,7 +147,7 @@ func beginIteration(infra *persistentInfra) *configState {
 
 // applyReinitGrace rewrites unhealthy entries as healthy-with-annotation
 // while a voluntary reinitialization is within persistentInfra's grace
-// window (see reinitGraceWindow). The entry detail is preserved so
+// window (see startupGraceWindow). The entry detail is preserved so
 // operators can still see what is re-initializing; only the aggregate
 // HTTP status (and thus the liveness/readiness verdict) is softened.
 func applyReinitGrace(
@@ -175,15 +175,17 @@ func applyReinitGrace(
 	if !infra.InReinitGrace() {
 		return entries
 	}
+	softenUnhealthy(entries, reinitGracePrefix)
+	return entries
+}
+
+// softenUnhealthy marks unhealthy entries healthy and keeps their detail.
+func softenUnhealthy(entries map[string]introspection.ComponentHealth, prefix string) {
 	for name, e := range entries {
 		if !e.Healthy {
-			entries[name] = introspection.ComponentHealth{
-				Healthy: true,
-				Error:   reinitGracePrefix + e.Error,
-			}
+			entries[name] = introspection.ComponentHealth{Healthy: true, Error: prefix + e.Error}
 		}
 	}
-	return entries
 }
 
 func createEarlyHealthChecker(state *configState, infra *persistentInfra) func() map[string]introspection.ComponentHealth {

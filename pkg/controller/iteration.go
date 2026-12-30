@@ -467,11 +467,11 @@ func loadAcceptedIterationConfig(
 		return nil, nil, err
 	}
 	if !alreadyValidated {
-		err := validateInitialConfig(setup.IterCtx, cfg, bundle, k8sClient, typeBootstrapper, infra.loadGateBudget(), logger)
+		gateErr := validateInitialConfig(setup.IterCtx, cfg, bundle, k8sClient, typeBootstrapper,
+			infra.loadGateStallTimeout(), infra.loadGateProgress(state.iterationID, logger), logger)
 		// The event bus isn't running yet, so the load gate reports directly.
-		setup.MetricsComponent.Metrics().RecordLoadGate(err == nil)
-		if err != nil {
-			return nil, nil, fmt.Errorf("initial HAProxyTemplateConfig %q failed validation on load: %w", crdName, err)
+		if err := recordLoadGate(setup.MetricsComponent.Metrics(), crdName, gateErr); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -489,6 +489,24 @@ func loadAcceptedIterationConfig(
 	configureEffectiveConfig(setup.IterCtx, active, k8sClient, setup, infra, logger)
 	finalizeConfigLoad(state, setup, bundle.ConfigVersion)
 	return active, bundle, nil
+}
+
+// recordLoadGate counts the load gate's verdict and names it in the returned error.
+func recordLoadGate(m *metrics.Metrics, crdName string, err error) error {
+	var failures validator.SyncFailures
+	switch {
+	case err == nil:
+		m.RecordLoadGate(true)
+		return nil
+	case !errors.As(err, &failures):
+		return fmt.Errorf("validating initial HAProxyTemplateConfig %q: %w", crdName, err)
+	case failures.Inconclusive():
+		m.RecordLoadGateInconclusive()
+		return fmt.Errorf("initial HAProxyTemplateConfig %q could not be validated on load: %w", crdName, err)
+	default:
+		m.RecordLoadGate(false)
+		return fmt.Errorf("initial HAProxyTemplateConfig %q failed validation on load: %w", crdName, err)
+	}
 }
 
 func loadIterationBundle(

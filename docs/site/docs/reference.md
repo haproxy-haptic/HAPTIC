@@ -614,20 +614,20 @@ Configure controller placement, pod metadata, and runtime settings under `contro
 | `controller.readinessProbe.initialDelaySeconds` | int | `5` | Initial delay |
 | `controller.readinessProbe.periodSeconds` | int | `5` | Probe period |
 | `controller.readinessProbe.failureThreshold` | int | `3` | Failure threshold |
-| `controller.startupProbe.enabled` | bool | `true` | Allow startup validation to finish before liveness and readiness probes begin. Disable only if your replacement probes allow enough time for the full validation suite. |
-| `controller.startupProbe.httpGet.path` | string | `/healthz` | Startup probe path |
+| `controller.startupProbe.enabled` | bool | `true` | Hold back the liveness and readiness probes until the controller answers. Disable only if your liveness probe uses `/livez`, which passes while startup validation progresses. |
+| `controller.startupProbe.httpGet.path` | string | `/livez` | Startup probe path. With `/livez`, startup validation can take as long as it needs while its tests keep finishing. With `/healthz`, the whole startup must fit into this probe's window; the chart also uses `/healthz` when `controller.livenessProbe` doesn't use `/livez` |
 | `controller.startupProbe.httpGet.port` | string | `healthz` | Named container port the probe targets |
 | `controller.startupProbe.initialDelaySeconds` | int | `0` | Initial delay |
 | `controller.startupProbe.periodSeconds` | int | `10` | Probe period |
 | `controller.startupProbe.timeoutSeconds` | int | `1` | Probe timeout |
 | `controller.startupProbe.successThreshold` | int | `1` | Success threshold |
-| `controller.startupProbe.failureThreshold` | int | `30` | Failure threshold (with `periodSeconds: 10` this gives 5 minutes for startup). Startup validation may use 80% of the window; raise it if a large set of validation tests needs longer |
+| `controller.startupProbe.failureThreshold` | int | `30` | Failure threshold (with `periodSeconds: 10` this is a window of 5 minutes). Startup validation stops when no validation test finishes for 80% of the window; raise it if a single test needs longer |
 
 ## Resources & scheduling
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `controller.resources.requests.cpu` | string | `500m` | CPU request. Each start validates the configuration within 4 minutes, which needs about 50 CPU-seconds |
+| `controller.resources.requests.cpu` | string | `500m` | CPU request. Each start validates the configuration, which needs several CPU-minutes |
 | `controller.resources.requests.memory` | string | `1Gi` | Memory request (matches `limits.memory`) |
 | `controller.resources.limits.memory` | string | `1Gi` | Memory limit. The floor is the load gate, which runs the bundled `validationTests` on every config load and peaks above 512Mi — see [Controller resource sizing](./operations/performance.md#controller-resource-sizing) |
 

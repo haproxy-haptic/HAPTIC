@@ -4,7 +4,8 @@
 
 Accepted 2026-10-02. Resolves the readiness blast radius that
 [ADR-0016](0016-one-config-kind-many-instances-pre-rollout-validation.md) §5a
-deferred (issue #253).
+deferred (issue #253). [ADR-0042](0042-load-gate-measures-progress.md) amends the
+startup probe and lets `/livez` pass while a startup progresses.
 
 ## Context
 

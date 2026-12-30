@@ -48,10 +48,8 @@ const validationTestsBootstrapTimeout = 5 * time.Second
 // suite and any running `haproxy -c` stop at the boundary.
 //
 // This default binds only the LIVE change gate. The load-path gate
-// (controller.validateInitialConfig) passes its own, much
-// larger budget: at startup there is no scatter-gather deadline, the outer
-// bound is the startup probe, and a cold contended node legitimately needs
-// more than 25s for engine compile + the haproxy -c sweep.
+// (controller.validateInitialConfig) bounds the time without a finished test
+// instead (ADR-0042): at startup there is no scatter-gather deadline.
 const validationTestsRunTimeout = 25 * time.Second
 
 // suitePerTestBudget is the per-test increment SuiteRunBudget adds above the
@@ -173,7 +171,7 @@ func (v *ValidationTestsValidator) validate(ctx context.Context, cfg *coreconfig
 	v.Logger().Debug("Running validationTests",
 		"version", version, "test_count", len(cfg.ValidationTests), "run_budget", budget)
 
-	result, err := runValidationTests(ctx, cfg, v.bootstrap, budget, v.Logger(), generation, &progress)
+	result, err := runValidationTests(ctx, cfg, v.bootstrap, configtest.Budget{Total: budget}, v.Logger(), generation, &progress)
 	if err == nil && result.Incomplete && ctx.Err() == nil {
 		*saved = progress
 	}
@@ -212,20 +210,20 @@ func (v *ValidationTestsValidator) validate(ctx context.Context, cfg *coreconfig
 // It shares schema bootstrap, engine compilation, and test execution with the
 // live validator. Only the live validator retains progress across retries.
 //
-// A config with no validationTests is a zero-cost pass. A runTimeout <= 0 uses
-// the default suite budget (validationTestsRunTimeout). Any setup error is
+// A config with no validationTests is a zero-cost pass. A budget without limits
+// uses the default suite budget (validationTestsRunTimeout). Any setup error is
 // returned so the caller can fail validation with a clear reason rather than
 // silently skipping the gate.
-func RunValidationTestsSync(ctx context.Context, cfg *coreconfig.Config, bootstrap TypeBootstrapper, runTimeout time.Duration, logger *slog.Logger) (configtest.Result, error) {
-	return runValidationTests(ctx, cfg, bootstrap, runTimeout, logger, 0, &configtest.SuiteProgress{})
+func RunValidationTestsSync(ctx context.Context, cfg *coreconfig.Config, bootstrap TypeBootstrapper, budget configtest.Budget, logger *slog.Logger) (configtest.Result, error) {
+	return runValidationTests(ctx, cfg, bootstrap, budget, logger, 0, &configtest.SuiteProgress{})
 }
 
-func runValidationTests(ctx context.Context, cfg *coreconfig.Config, bootstrap TypeBootstrapper, runTimeout time.Duration, logger *slog.Logger, generation uint64, progress *configtest.SuiteProgress) (configtest.Result, error) {
+func runValidationTests(ctx context.Context, cfg *coreconfig.Config, bootstrap TypeBootstrapper, budget configtest.Budget, logger *slog.Logger, generation uint64, progress *configtest.SuiteProgress) (configtest.Result, error) {
 	if len(cfg.ValidationTests) == 0 {
 		return configtest.Result{Passed: true}, nil
 	}
-	if runTimeout <= 0 {
-		runTimeout = validationTestsRunTimeout
+	if budget.Total <= 0 && budget.Stall <= 0 {
+		budget.Total = validationTestsRunTimeout
 	}
 
 	bootstrapCtx, cancel := context.WithTimeout(ctx, validationTestsBootstrapTimeout)
@@ -240,7 +238,7 @@ func runValidationTests(ctx context.Context, cfg *coreconfig.Config, bootstrap T
 		return configtest.Result{}, fmt.Errorf("building validation engine: %w", err)
 	}
 
-	return progress.Run(ctx, cfg, engine, bootstrapResult, generation, runTimeout, logger)
+	return progress.Run(ctx, cfg, engine, bootstrapResult, generation, budget, logger)
 }
 
 func validationTestsVerdict(result configtest.Result, err error, incompleteMessage string) Verdict {

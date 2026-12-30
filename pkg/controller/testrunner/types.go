@@ -43,9 +43,10 @@ type Runner struct {
 	// gate, defeating the pool; sized to the worker count in RunTests.
 	checkGate       *dataplane.CheckGate
 	retainRendered  bool
-	debugFilters    bool                   // Enable detailed filter operation logging
-	traceTemplates  bool                   // Enable template execution tracing
-	profileIncludes bool                   // Enable include timing profiling
+	debugFilters    bool // Enable detailed filter operation logging
+	traceTemplates  bool // Enable template execution tracing
+	profileIncludes bool // Enable include timing profiling
+	onProgress      func(finished, total int)
 	capabilities    dataplane.Capabilities // what the HAProxy version supports
 	haproxyVersion  *dataplane.Version     // Local HAProxy version for test skipping
 
@@ -99,6 +100,10 @@ type Options struct {
 	// When enabled, shows which included templates take the most time.
 	ProfileIncludes bool
 
+	// OnProgress, when set, is called before the first test and after each
+	// finished one, never concurrently.
+	OnProgress func(finished, total int)
+
 	// Capabilities defines which features are available for the local HAProxy version.
 	// Used to determine path resolution (e.g., CRT-list paths fallback when not supported).
 	Capabilities dataplane.Capabilities
@@ -140,6 +145,9 @@ type TestResults struct {
 
 	// SkippedTests is the number of tests skipped (e.g., due to HAProxy version requirements).
 	SkippedTests int
+
+	// InterruptedTests names the tests that were running when the context ended.
+	InterruptedTests []string
 
 	// TestResults contains detailed results for each test.
 	TestResults []TestResult
@@ -207,6 +215,9 @@ type TestResult struct {
 
 	// IncludeStats contains timing statistics for included templates (for --profile-includes).
 	IncludeStats []templating.IncludeStats `json:"includeStats,omitempty" yaml:"includeStats,omitempty"`
+
+	// incomplete is true when the context ended before a verdict on the whole test.
+	incomplete bool
 }
 
 // AssertionResult contains the result of running a single assertion.

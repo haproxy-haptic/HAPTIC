@@ -189,7 +189,7 @@ spec:
               value: {{ $ports.metrics | quote }}
             {{- with $controller.startupProbe }}
             {{- if .enabled }}
-            {{- /* The load-path validationTests run before the startup probe can pass; leave a fifth of the window for the rest of startup. */}}
+            {{- /* How long the load gate waits for the next finished validationTest (ADR-0042). */}}
             - name: LOAD_GATE_TIMEOUT
               value: {{ printf "%ds" (div (mul (add (int .initialDelaySeconds) (mul (int .failureThreshold) (int .periodSeconds))) 4) 5) | quote }}
             {{- end }}
@@ -221,10 +221,15 @@ spec:
             - name: AGENT_TLS_SERVER_NAME
               value: {{ include "haptic.agentTLS.serverName" . | quote }}
             {{- end }}
-          {{- $startupProbe := $controller.startupProbe }}
-          {{- if $startupProbe.enabled }}
+          {{- if $controller.startupProbe.enabled }}
+          {{- $startupProbe := omit $controller.startupProbe "enabled" }}
+          {{- $livenessPath := dig "httpGet" "path" "" ($controller.livenessProbe | default dict) }}
+          {{- if and (eq (dig "httpGet" "path" "" $startupProbe) "/livez") (ne $livenessPath "/livez") }}
+          {{- /* Only /livez waits for a progressing startup; another liveness probe must not start before it ends. */}}
+          {{- $startupProbe = mergeOverwrite (deepCopy $startupProbe) (dict "httpGet" (dict "path" "/healthz")) }}
+          {{- end }}
           startupProbe:
-            {{- toYaml (omit $startupProbe "enabled") | nindent 12 }}
+            {{- toYaml $startupProbe | nindent 12 }}
           {{- end }}
           {{- with $controller.livenessProbe }}
           livenessProbe:

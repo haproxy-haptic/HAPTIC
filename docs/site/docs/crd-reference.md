@@ -871,12 +871,19 @@ The `Validated` condition carries `observedGeneration`. Compare it with
 
 `LoadGateFailed` means a starting controller pod's load gate rejected the config.
 That pod keeps retrying and stays NotReady, so a rolling upgrade stalls on the
-old pods. The kubelet restarts it each time its startup probe runs out
-(5 minutes by default). If an old pod also rejects the config while leading,
+old pods. The kubelet restarts it when its retries keep failing for about
+5 minutes. If an old pod also rejects the config while leading,
 it writes its own `ConfigInvalid` verdict back, so the reason can alternate
 between the two.
 
 `ValidationInconclusive` (condition status `Unknown`) means the controller couldn't validate the generation yet, for example because the API server didn't return the watched resources' schemas in time. The previous configuration keeps running, and the controller validates the generation again with backoff, up to every 30 seconds, until it's accepted or rejected.
+
+A starting pod also reports `ValidationInconclusive` when its load gate stalls: no
+`validationTest` finished for 4 minutes and none failed. The message names the
+tests that were still running. A slow node alone doesn't cause this, because the
+load gate keeps running while tests finish. If a test hangs, fix it; if a single
+test needs longer, give the controller more CPU or raise
+`controller.startupProbe.failureThreshold`.
 
 Each controller replica exports its view of the condition as the `haptic_config_validated` metric, so you can alert on a configuration that stays `False` or `Unknown`. See [config validation state](operations/metrics-reference.md#config-validation-state).
 

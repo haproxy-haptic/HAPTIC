@@ -87,6 +87,11 @@ func New(
 	// Capture tracing state from template engine
 	traceTemplates := engine.IsTracingEnabled()
 
+	onProgress := options.OnProgress
+	if onProgress == nil {
+		onProgress = func(int, int) {}
+	}
+
 	return &Runner{
 		engineTemplate:     engine,
 		planTokenAuthority: rendercontext.NewPlanTokenAuthority(),
@@ -98,6 +103,7 @@ func New(
 		debugFilters:       options.DebugFilters,
 		traceTemplates:     traceTemplates,
 		profileIncludes:    options.ProfileIncludes,
+		onProgress:         onProgress,
 		capabilities:       options.Capabilities,
 		haproxyVersion:     options.HAProxyVersion,
 		typedResourceTypes: options.TypedResourceTypes,
@@ -191,6 +197,8 @@ func (r *Runner) RunNamedTests(ctx context.Context, names []string) (*TestResult
 	testChan := make(chan testEntry, len(runnableTests))
 	resultChan := make(chan TestResult, len(runnableTests))
 
+	r.onProgress(0, results.TotalTests)
+
 	// Start worker pool
 	var wg sync.WaitGroup
 	for i := 0; i < numWorkers; i++ {
@@ -210,26 +218,42 @@ func (r *Runner) RunNamedTests(ctx context.Context, names []string) (*TestResult
 		close(resultChan)
 	}()
 
-	// Collect results
-	for result := range resultChan {
+	r.collectResults(results, resultChan)
+
+	results.Duration = time.Since(startTime)
+	r.logRunEnd(results)
+
+	return results, nil
+}
+
+func (r *Runner) collectResults(results *TestResults, finished <-chan TestResult) {
+	for result := range finished {
+		if result.incomplete && result.Passed {
+			results.InterruptedTests = append(results.InterruptedTests, result.TestName)
+			continue
+		}
 		results.TestResults = append(results.TestResults, result)
 		if result.Passed {
 			results.PassedTests++
 		} else {
 			results.FailedTests++
 		}
+		r.onProgress(results.PassedTests+results.FailedTests, results.TotalTests)
 	}
+	slices.Sort(results.InterruptedTests)
+}
 
-	results.Duration = time.Since(startTime)
-
-	r.logger.Info("Test run completed",
+func (r *Runner) logRunEnd(results *TestResults) {
+	message := "Test run completed"
+	if results.PassedTests+results.FailedTests < results.TotalTests {
+		message = "Test run stopped before every test finished"
+	}
+	r.logger.Info(message,
 		"total", results.TotalTests,
 		"passed", results.PassedTests,
 		"failed", results.FailedTests,
 		"skipped", results.SkippedTests,
 		"duration", results.Duration)
-
-	return results, nil
 }
 
 // testWorker is a worker goroutine that processes tests from the test channel.
@@ -303,9 +327,8 @@ func (r *Runner) testWorker(ctx context.Context, workerID int, tests <-chan test
 				r.engineTemplate.AppendTraces(testEngine)
 			}
 
-			if !incomplete || !result.Passed {
-				results <- result
-			}
+			result.incomplete = incomplete
+			results <- result
 			if incomplete {
 				return
 			}

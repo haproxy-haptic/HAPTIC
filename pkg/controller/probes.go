@@ -30,6 +30,8 @@ const (
 	healthKeyAdmission   = "admission"
 	healthKeyStartup     = "startup"
 	healthKeyRenderGraph = "render-graph"
+
+	startupGracePrefix = "starting: "
 )
 
 // servingIteration is an iteration that completed startup.
@@ -89,22 +91,41 @@ func (p *persistentInfra) servingHealth() map[string]introspection.ComponentHeal
 	return p.IntrospectionServer.CheckHealth()
 }
 
+// predecessorLeads reports whether the iteration before the starting one leads.
+func (p *persistentInfra) predecessorLeads() bool {
+	p.servingMu.Lock()
+	serving := p.serving
+	p.servingMu.Unlock()
+	return serving != nil && serving.id != p.currentIteration() && serving.leading()
+}
+
+// livenessHealth keeps a startup that progresses alive, however long it takes
+// (ADR-0042). A leading predecessor gets no such grace: once a sibling
+// converged, that one should lead instead (ADR-0028).
 func (p *persistentInfra) livenessHealth() map[string]introspection.ComponentHealth {
 	entries := p.servingHealth()
-	if running, stalled := p.attemptStalled(); stalled {
-		entries[healthKeyStartup] = introspection.ComponentHealth{
-			Healthy: false,
-			Error:   fmt.Sprintf("controller iteration startup has not returned after %s", running.Round(time.Second)),
-		}
+	if !p.draining.Load() && p.startupInGrace() && !p.predecessorLeads() {
+		softenUnhealthy(entries, startupGracePrefix)
 	}
+	p.addStalledStartup(entries)
 	return entries
 }
 
-// readinessHealth adds the admission listener's state to the liveness
-// verdict: a pod without an installed validator generation denies every
+func (p *persistentInfra) addStalledStartup(entries map[string]introspection.ComponentHealth) {
+	if idle, stalled := p.attemptStalled(); stalled {
+		entries[healthKeyStartup] = introspection.ComponentHealth{
+			Healthy: false,
+			Error:   fmt.Sprintf("controller startup has not progressed for %s", idle.Round(time.Second)),
+		}
+	}
+}
+
+// readinessHealth adds the admission listener's state to the serving
+// iteration's verdict: a pod without an installed validator generation denies every
 // request, so it must not receive any while a sibling can validate.
 func (p *persistentInfra) readinessHealth() map[string]introspection.ComponentHealth {
-	entries := p.livenessHealth()
+	entries := p.servingHealth()
+	p.addStalledStartup(entries)
 	p.webhookMu.Lock()
 	server := p.WebhookServer
 	p.webhookMu.Unlock()

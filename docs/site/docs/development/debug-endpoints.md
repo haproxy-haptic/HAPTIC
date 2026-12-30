@@ -85,11 +85,11 @@ check the controller's health.
 
 | Endpoint | Probe | Reports |
 |---|---|---|
-| `/healthz` | startup | Whether the newest configuration loaded and every component runs |
-| `/livez` | liveness | The same for the configuration this replica serves |
-| `/readyz` | readiness | `/livez`, plus whether admission validators are installed and the first full render finished |
+| `/healthz` | none by default | Whether the newest configuration loaded and every component runs |
+| `/livez` | startup, liveness | The same for the configuration this replica serves; also passes while startup progresses |
+| `/readyz` | readiness | `/healthz` for the configuration this replica serves, plus whether admission validators are installed and the first full render finished |
 
-During reinitialization, `/healthz` allows up to 165 seconds for the new
+During reinitialization, `/healthz` allows up to 285 seconds for the new
 configuration to load. A failure that persists beyond this window returns HTTP
 503. Repeated failures don't extend the window. Check controller logs and
 `HAProxyTemplateConfig` status when a change leaves the controller unhealthy.
@@ -97,10 +97,19 @@ configuration to load. A failure that persists beyond this window returns HTTP
 While the new configuration fails, the replica that leads keeps serving the
 previous one. Its `/readyz` and `/livez` stay 200, so admission keeps validating
 against the configuration your HAProxy pods run. Other replicas return 503 and
-restart. The leader's exemption ends when any replica reports a healthy
-`/healthz`, or when a startup attempt runs longer than 165 seconds.
+restart, unless their startup validation is still finishing tests. The leader's
+exemption ends when any replica reports a healthy `/healthz`, or when a startup
+attempt makes no progress for 285 seconds.
+
+The 285 seconds are 80% of `controller.startupProbe`'s window plus 45 seconds.
 
 ## Health checks after a restart
+
+A starting replica runs the configuration's validation tests before it serves.
+`/readyz` returns 503 until they pass. `/livez` returns 200 while tests keep
+finishing, so a slow node can take as long as it needs, and returns 503 when no
+test finishes for 285 seconds. Running the tests again after a failure doesn't
+count as progress, so a replica that can't start is restarted.
 
 A replica validates admission requests against its first full render, which
 covers every watched resource and can take minutes on a large cluster with

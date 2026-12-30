@@ -10,6 +10,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Startup validation that ends without a failed test, because no test finished in time or the resource schemas weren't available, sets the `HAProxyTemplateConfig` status to `Unknown` (`ValidationInconclusive`) instead of `Invalid` (`LoadGateFailed`). The message names the tests that were still running and the setting that allows more time.
+- `LOAD_GATE_TIMEOUT` limits the time without a finished validation test instead of the whole startup validation.
+
+### Fixed
+
+- A starting controller no longer restarts forever when its node is too slow to run all validation tests within the startup probe's window. It keeps running while tests finish, logs its progress, and stops only when no test finishes for 4 minutes ([#944](https://github.com/haproxy-haptic/HAPTIC/issues/944)).
+
+### Helm chart
+
+#### Changed
+
+- `controller.startupProbe` requests `/livez`, which passes while startup validation progresses. `controller.startupProbe.failureThreshold` now sets how long the controller waits for the next finished validation test. If your values set `controller.livenessProbe.httpGet.path` to something other than `/livez`, the startup probe stays on `/healthz` and the whole startup must still fit into its window.
+
 ## [0.21.0] - 2026-12-30
 
 ### Helm chart

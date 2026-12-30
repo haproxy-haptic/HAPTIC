@@ -190,7 +190,9 @@ or `Insufficient memory`, compare node capacity with the
 | Cause | Check | Solution |
 |-------|-------|----------|
 | Missing configuration or library | `kubectl get haproxytemplateconfig,haproxytemplatelibrary -n "$HAPTIC_NAMESPACE"` | Check failed Helm or GitOps Jobs; restore the configuration through the release workflow. |
-| Configuration fails the startup load gate | `kubectl get haproxytemplateconfig -n "$HAPTIC_NAMESPACE"` shows `Invalid`, and the logs repeat `Controller iteration failed, retrying` with the failing check. The pod stays NotReady and restarts each time its startup probe runs out. | Fix the configuration through the release workflow. The pod's next attempt loads it. |
+| Configuration fails the startup load gate | `kubectl get haproxytemplateconfig -n "$HAPTIC_NAMESPACE"` shows `Invalid`, and the logs repeat `Controller iteration failed, retrying` with the failing check. The pod stays NotReady and restarts while its retries keep failing. | Fix the configuration through the release workflow. The pod's next attempt loads it. |
+| Startup validation is slow | The logs repeat `Load gate is still running validationTests` with a growing `finished` count. The pod is NotReady but doesn't restart. | Wait, or raise `controller.resources.requests.cpu` so the next start is faster. |
+| Startup validation stalls | The configuration shows `Unknown`, and the logs report `no validationTest finished for` with the tests still running. | Fix a test that hangs. If a single test needs longer, raise the controller's CPU request or `controller.startupProbe.failureThreshold`. |
 | Missing or invalid agent identity | Controller logs name a missing Secret, key, or certificate error | Follow [agent certificate recovery](operations/agent-certificates.md#default-renewal). For externally managed credentials, restore them from their issuer or credential source. |
 | Permission denied | Logs name a verb and resource | Compare your ServiceAccount grants with the [required permissions](operations/security.md#rbac). |
 

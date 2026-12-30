@@ -1340,8 +1340,8 @@ func waitForControllerIdentityPods(
 }
 
 // controllerStartupBudget is how long the chart lets a controller start: its
-// startup probe window, which covers the load gate, plus one probe period of
-// scheduling slack. A slower start is the product failing, not the test.
+// startup probe window plus one probe period of scheduling slack. A progressing
+// start may take longer (ADR-0042); on the e2e nodes that is a regression.
 func controllerStartupBudget(ctx context.Context, clientset kubernetes.Interface) (time.Duration, error) {
 	deployment, err := clientset.AppsV1().Deployments(ControllerNamespace).Get(ctx, ControllerDeploymentName, metav1.GetOptions{})
 	if err != nil {

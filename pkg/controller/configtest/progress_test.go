@@ -40,7 +40,7 @@ func TestSuiteProgressRunsEachFinishedTestOnceAcrossBudgets(t *testing.T) {
 		var suite SuiteProgress
 		run := func() Result {
 			t.Helper()
-			result, err := suite.Run(t.Context(), cfg, engine, &typebootstrap.Result{}, 1, time.Minute, discardLogger())
+			result, err := suite.Run(t.Context(), cfg, engine, &typebootstrap.Result{}, 1, Budget{Total: time.Minute}, discardLogger())
 			require.NoError(t, err)
 			return result
 		}

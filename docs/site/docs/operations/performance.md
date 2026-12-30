@@ -52,9 +52,12 @@ limits unset unless your cluster requires them, so startup and bursts of
 configuration changes can use spare node CPU.
 
 Don't lower the CPU request below the `500m` default. Each controller start
-validates the configuration before the pod becomes ready, which takes about 50
-CPU-seconds and must finish within 4 minutes. On a busy node, the request is
-the CPU the controller can count on.
+validates the configuration before the pod becomes ready, which takes several
+CPU-minutes, and more with many validation tests of your own. On a busy node, the
+request is the CPU the controller can count on. With less CPU the start takes
+longer. If it takes more than 10 minutes, the Deployment reports
+`ProgressDeadlineExceeded` until the pod is Ready, and `helm upgrade --wait` can
+time out.
 
 Keep the default `1Gi` controller memory budget even for a small route set:
 startup also compiles templates and validates the configuration. Setting memory

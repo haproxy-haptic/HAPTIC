@@ -99,7 +99,7 @@ preRolloutValidation:
   enabled: true
   backoffLimit: 1
   # Schema fetch + engine compile + ~700 haproxy -c checks; generous for cold
-  # CI nodes (the in-cluster load gate budget is 120s under a 300s probe).
+  # CI nodes.
   activeDeadlineSeconds: 600
   resources:  # @schema skipProperties; additionalProperties: true
     requests:
@@ -232,7 +232,7 @@ controller:
     runAsUser: 65532
   resources:  # @schema skipProperties; additionalProperties: true
     requests:
-      # Each start's load gate needs ~50 CPU-seconds within its 240s budget (#570).
+      # Each start's load gate needs several CPU-minutes (#570, #944).
       cpu: 500m
       memory: 1Gi
     limits:
@@ -260,12 +260,13 @@ controller:
     initialDelaySeconds: 5
     periodSeconds: 5
     failureThreshold: 3
-  # Enabled by default because validationTests can make first startup exceed
-  # the normal liveness budget on slow or contended nodes.
+  # /livez passes while startup progresses, so a slow node can take as long as it
+  # needs. Four fifths of this probe's window is how long the controller waits
+  # for the next finished validationTest.
   startupProbe:  # @schema skipProperties; additionalProperties: true
     enabled: true
     httpGet:
-      path: /healthz
+      path: /livez
       port: healthz
     initialDelaySeconds: 0
     periodSeconds: 10

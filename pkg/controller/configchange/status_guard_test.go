@@ -144,7 +144,7 @@ func TestReportConfigLoadFailure_LeavesANewerGenerationAlone(t *testing.T) {
 	_, logger := testutil.NewTestBusAndLogger()
 	ReportConfigLoadFailure(context.Background(), crd, events.ConfigSourceRef{
 		Namespace: testNamespace, Name: testName, Generation: testGeneration - 1,
-	}, []string{"boom"}, logger)
+	}, []string{"boom"}, false, logger)
 
 	cond := validatedCondition(t, crd)
 	require.NotNil(t, cond)

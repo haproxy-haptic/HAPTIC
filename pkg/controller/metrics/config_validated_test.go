@@ -286,6 +286,14 @@ func TestConfigValidated_LoadGate(t *testing.T) {
 	f.requireState(validatedTrue)
 }
 
+func TestConfigValidated_LoadGateInconclusive(t *testing.T) {
+	f := newValidatedFixture(t)
+
+	f.metrics.RecordLoadGateInconclusive()
+	f.requireState(validatedInconclusive)
+	f.requireOutcomes(0, 0, 1)
+}
+
 func TestConfigValidated_CarriedIntoTheNextIterationsRegistry(t *testing.T) {
 	previous := newValidatedFixture(t)
 	previous.handle(parsed("v1"), announced("v1"), parsed("v2"), invalidV2(), parsed("v3"), inconclusive("v3"))

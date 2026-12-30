@@ -24,6 +24,7 @@ import (
 
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/metrics"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/typebootstrap"
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/validator"
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
 	"github.com/haproxy-haptic/HAPTIC/pkg/introspection"
 	"github.com/prometheus/client_golang/prometheus"
@@ -243,18 +244,17 @@ func TestComponentSetup_AddCleanupNilSafe(t *testing.T) {
 	setup.RunCleanups() // must not panic
 }
 
-// A reinit re-runs the load gate under reinitGraceWindow, not the startup
-// probe: a grace shorter than the gate's budget lets liveness restart an
-// advancing controller.
-func TestReinitGraceWindowCoversLoadGate(t *testing.T) {
-	for _, budget := range []time.Duration{0, 240 * time.Second} {
-		infra := &persistentInfra{loadGateTimeout: budget}
-		if infra.reinitGraceWindow() <= infra.loadGateBudget() {
-			t.Fatalf("reinit grace %s must exceed the load gate budget %s", infra.reinitGraceWindow(), infra.loadGateBudget())
+// A grace shorter than the load gate's stall timeout lets liveness restart the
+// controller before the gate has reported what stalled.
+func TestStartupGraceWindowCoversLoadGate(t *testing.T) {
+	for _, stall := range []time.Duration{0, 240 * time.Second} {
+		infra := &persistentInfra{loadGateStall: stall}
+		if infra.startupGraceWindow() <= infra.loadGateStallTimeout() {
+			t.Fatalf("startup grace %s must exceed the load gate stall timeout %s", infra.startupGraceWindow(), infra.loadGateStallTimeout())
 		}
 	}
-	if got := (&persistentInfra{}).loadGateBudget(); got != defaultLoadGateTimeout {
-		t.Fatalf("unset budget = %s, want %s", got, defaultLoadGateTimeout)
+	if got := (&persistentInfra{}).loadGateStallTimeout(); got != defaultLoadGateStallTimeout {
+		t.Fatalf("unset stall timeout = %s, want %s", got, defaultLoadGateStallTimeout)
 	}
 }
 
@@ -326,4 +326,23 @@ func TestSetupComponentsContinuesTheConfigValidationSeries(t *testing.T) {
 	current := setup.MetricsComponent.Metrics()
 	assert.Equal(t, 1.0, promtestutil.ToFloat64(current.ConfigValidationTotal.WithLabelValues("invalid")))
 	assert.Equal(t, 1.0, promtestutil.ToFloat64(current.ConfigValidated.WithLabelValues("False", "LoadGateFailed")))
+}
+
+func TestRecordLoadGateTellsAStallFromARejection(t *testing.T) {
+	stalled := validator.SyncFailures{"validationtests": {Errors: []string{"no validationTest finished"}, Inconclusive: true}}
+	rejected := validator.SyncFailures{"validationtests": {Errors: []string{"test failed"}}}
+	tests := []struct {
+		name, result, message string
+		err                   error
+	}{
+		{name: "stalled", err: stalled, result: "inconclusive", message: "could not be validated on load"},
+		{name: "rejected", err: rejected, result: "invalid", message: "failed validation on load"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := metrics.NewMetrics(prometheus.NewRegistry())
+			require.ErrorContains(t, recordLoadGate(m, "haptic-config", tt.err), tt.message)
+			assert.Equal(t, 1.0, promtestutil.ToFloat64(m.ConfigValidationTotal.WithLabelValues(tt.result)))
+		})
+	}
 }

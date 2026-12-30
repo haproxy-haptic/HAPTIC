@@ -234,15 +234,22 @@ type persistentInfra struct {
 	// silently ignored.
 	webhookServerConfig *pkgwebhook.ServerConfig
 
-	loadGateTimeout time.Duration
+	// loadGateStall is LOAD_GATE_TIMEOUT; zero means defaultLoadGateStallTimeout.
+	loadGateStall time.Duration
 
 	graceMu              sync.Mutex
 	graceNow             func() time.Time
 	currentIterationID   iterationID
 	iterationInitialized bool
 	reinitStartedAt      time.Time
-	// attemptStartedAt is zero once the current startIteration call returned.
-	attemptStartedAt time.Time
+	// attemptProgressAt is when the current startIteration call last progressed;
+	// zero once it returned.
+	attemptProgressAt time.Time
+	// startupProgressAt is when the startup /livez waits for last progressed,
+	// across attempts; zero once an iteration settled.
+	startupProgressAt time.Time
+	// startupGateRan is set once an attempt of that startup ran the load gate.
+	startupGateRan bool
 
 	servingMu sync.Mutex
 	// serving is the newest iteration that completed startup and is not torn down.
@@ -293,23 +300,27 @@ func (e *persistentWebhookServerError) Unwrap() error {
 	return e.err
 }
 
-// reinitGraceMargin is how much longer than the load gate's budget /healthz
-// keeps reporting healthy after a voluntary iteration restart. A reinit re-runs
-// the load gate, so a smaller window lets a gate that legitimately uses its
-// budget trip liveness and restart an advancing controller.
-const reinitGraceMargin = 45 * time.Second
+// startupGraceMargin is how much longer than the load gate the probes wait for
+// a startup, so a stalled gate reports its cause before the kubelet restarts
+// the pod.
+const startupGraceMargin = 45 * time.Second
 
-// loadGateBudget returns the load-path validationTests budget; zero means
-// defaultLoadGateTimeout.
-func (p *persistentInfra) loadGateBudget() time.Duration {
-	if p.loadGateTimeout > 0 {
-		return p.loadGateTimeout
+// loadGateProgressLogInterval spaces the progress lines of a slow load gate.
+const loadGateProgressLogInterval = 30 * time.Second
+
+// loadGateStallTimeout is how long the load gate waits for the next finished
+// validationTest.
+func (p *persistentInfra) loadGateStallTimeout() time.Duration {
+	if p.loadGateStall > 0 {
+		return p.loadGateStall
 	}
-	return defaultLoadGateTimeout
+	return defaultLoadGateStallTimeout
 }
 
-func (p *persistentInfra) reinitGraceWindow() time.Duration {
-	return p.loadGateBudget() + reinitGraceMargin
+// startupGraceWindow bounds how long /healthz softens a reinitialization, and
+// how long /livez waits for a startup that stopped progressing.
+func (p *persistentInfra) startupGraceWindow() time.Duration {
+	return p.loadGateStallTimeout() + startupGraceMargin
 }
 
 // EnsureWebhookServer returns the process-lifetime admission listener, creating
@@ -516,8 +527,61 @@ func (p *persistentInfra) NoteIterationStart() iterationID {
 	}
 	p.currentIterationID++
 	p.iterationInitialized = false
-	p.attemptStartedAt = p.graceTime()
+	p.attemptProgressAt = p.graceTime()
+	if p.startupProgressAt.IsZero() {
+		p.startupProgressAt = p.attemptProgressAt
+		p.startupGateRan = false
+	}
 	return p.currentIterationID
+}
+
+// loadGateProgress returns the progress callback for one load gate run of
+// iteration id. Only the first run of a startup extends the time /livez waits:
+// repeating a failed gate is not progress.
+func (p *persistentInfra) loadGateProgress(id iterationID, logger *slog.Logger) func(finished, total int) {
+	var started, extendsStartup bool
+	var loggedAt time.Time
+	return func(finished, total int) {
+		if !started {
+			started, extendsStartup = true, p.noteStartupGateRun()
+			loggedAt = p.graceTime()
+		}
+		now := p.noteStartupProgress(id, extendsStartup)
+		if finished < total && now.Sub(loggedAt) >= loadGateProgressLogInterval {
+			loggedAt = now
+			logger.Info("Load gate is still running validationTests", "finished", finished, "total", total)
+		}
+	}
+}
+
+// noteStartupGateRun reports whether this is the startup's first load gate run.
+func (p *persistentInfra) noteStartupGateRun() bool {
+	p.graceMu.Lock()
+	defer p.graceMu.Unlock()
+	first := !p.startupGateRan
+	p.startupGateRan = true
+	return first
+}
+
+func (p *persistentInfra) noteStartupProgress(id iterationID, extendsStartup bool) time.Time {
+	p.graceMu.Lock()
+	defer p.graceMu.Unlock()
+	now := p.graceTime()
+	if id != p.currentIterationID {
+		return now
+	}
+	p.attemptProgressAt = now
+	if extendsStartup {
+		p.startupProgressAt = now
+	}
+	return now
+}
+
+// startupInGrace reports whether an unsettled startup progressed recently.
+func (p *persistentInfra) startupInGrace() bool {
+	p.graceMu.Lock()
+	defer p.graceMu.Unlock()
+	return !p.startupProgressAt.IsZero() && p.graceTime().Sub(p.startupProgressAt) < p.startupGraceWindow()
 }
 
 // NoteAttemptReturned records that the startIteration call for id returned.
@@ -525,20 +589,20 @@ func (p *persistentInfra) NoteAttemptReturned(id iterationID) {
 	p.graceMu.Lock()
 	defer p.graceMu.Unlock()
 	if id == p.currentIterationID {
-		p.attemptStartedAt = time.Time{}
+		p.attemptProgressAt = time.Time{}
 	}
 }
 
-// attemptStalled reports a startup attempt that has not returned within
-// reinitGraceWindow. Failing attempts retry from live state; a hung one never does.
+// attemptStalled reports a startup attempt without progress for
+// startupGraceWindow. Failing attempts retry from live state; a hung one never does.
 func (p *persistentInfra) attemptStalled() (time.Duration, bool) {
 	p.graceMu.Lock()
 	defer p.graceMu.Unlock()
-	if p.attemptStartedAt.IsZero() {
+	if p.attemptProgressAt.IsZero() {
 		return 0, false
 	}
-	running := p.graceTime().Sub(p.attemptStartedAt)
-	return running, running >= p.reinitGraceWindow()
+	idle := p.graceTime().Sub(p.attemptProgressAt)
+	return idle, idle >= p.startupGraceWindow()
 }
 
 func (p *persistentInfra) currentIteration() iterationID {
@@ -562,6 +626,7 @@ func (p *persistentInfra) NoteSettled(id iterationID) {
 	defer p.graceMu.Unlock()
 	if id != 0 && id == p.currentIterationID {
 		p.reinitStartedAt = time.Time{}
+		p.startupProgressAt = time.Time{}
 	}
 }
 
@@ -569,7 +634,7 @@ func (p *persistentInfra) NoteSettled(id iterationID) {
 func (p *persistentInfra) InReinitGrace() bool {
 	p.graceMu.Lock()
 	defer p.graceMu.Unlock()
-	return !p.reinitStartedAt.IsZero() && p.graceTime().Sub(p.reinitStartedAt) < p.reinitGraceWindow()
+	return !p.reinitStartedAt.IsZero() && p.graceTime().Sub(p.reinitStartedAt) < p.startupGraceWindow()
 }
 
 func (p *persistentInfra) graceTime() time.Time {
@@ -637,7 +702,7 @@ func Run(
 	if err != nil {
 		return err
 	}
-	loadGateTimeout, err := loadGateTimeoutFromEnv()
+	loadGateStall, err := loadGateTimeoutFromEnv()
 	if err != nil {
 		return err
 	}
@@ -651,7 +716,7 @@ func Run(
 		IntrospectionRegistry: introspection.NewRegistry(),
 		eventDropMetrics:      &persistentEventDropMetrics{},
 		processCancel:         procCancel,
-		loadGateTimeout:       loadGateTimeout,
+		loadGateStall:         loadGateStall,
 	}
 	if debugPort > 0 {
 		infra.IntrospectionServer = introspection.NewServer(fmt.Sprintf(":%d", debugPort), infra.IntrospectionRegistry)
