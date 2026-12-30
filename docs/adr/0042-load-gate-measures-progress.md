@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-30 (issue #944). Amends the startup and liveness probes of
+Accepted (2026-12-30), issue #944. Amends the startup and liveness probes of
 [ADR-0028](0028-probes-judge-the-serving-iteration.md).
 
 ## Context
