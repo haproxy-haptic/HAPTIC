@@ -70,8 +70,9 @@ maps:
 
   waf-body.map:
     template: |
+      {%- import "util-waf-body-observation" for WafBodiesObserved -%}
       # HAPTIC WAF body contract: <ns>/<name> →
-      # "none|buffered any|json max_body_bytes". The centrally authored policy
+      # "none|buffered{% if WafBodiesObserved() != "" %}|observed{% end %} any|json max_body_bytes". The centrally authored policy
       # decides whether this Ingress stays on the low-latency metadata path or
       # waits for a bounded complete request body.
       {{ on_own_lines(render_glob "map-waf-body-*") -}}

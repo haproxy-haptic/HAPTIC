@@ -494,6 +494,8 @@ In addition to the snippet-based extension points below, libraries may declare f
 | `frontend-extra-*` | Early frontend directives after bind (options, captures, ACLs) | (user) |
 | `frontend-matchers-advanced-*` | Advanced route matching (method, headers) | gateway |
 | `frontend-filters-*` | Request/response filters (after routing) | gateway, haproxytech |
+| `body-wait-deferral-*` | Rules setting `txn.body_wait_deferred` for requests whose body waits must follow a metadata check. The member that defers must render `DeferredBodyWaits()` (`util-body-waits`) after its check | spoa-hub |
+| `body-waits-*` | Rules that wait for the request body, wrapped by `BodyWaits` in a `frontend-filters-09x-*` snippet. A new early body wait must be one of these, or a client can delay the metadata verdict with it | base, gateway, haptic-annotations, nginx-ingress |
 | `forwarded-for-mode-*` | Rules setting `txn.xff_mode` (`replace`, `append`, `ifmissing`, `ignore`) for the requests a library claims; base renders them first in the filter chain and applies the mode to `X-Forwarded-For` | ingress-annotations-compat |
 | `log-fields-*` | Named JSON fields for the structured access log; emits log-format items only, no directives. Gate on the feature being configured; only log-time-available fetches are legal (no `path`/`req.hdr()`/`res.hdr()` — materialise into a `txn` var first); never branch on which frontend is rendering | base, ssl, gateway, haptic-annotations, haproxytech, haproxy-ingress, nginx-ingress, spoa-hub |
 | `backend-directives-*` | Backend configuration directives | haproxytech |

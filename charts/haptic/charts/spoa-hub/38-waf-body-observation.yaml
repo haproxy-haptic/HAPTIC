@@ -1,0 +1,113 @@
+# SPOA hub library — WAF policies that deny on metadata and only observe bodies
+# (requestBody.enforcement: detect). See docs/site/docs/operations/waf-policies.md.
+
+templateSnippets:
+  # WafBodiesObserved is "1" while a route's waf-body.map entry says `observed`.
+  util-waf-body-observation:
+    template: |-
+      {%- macro WafBodiesObserved() string -%}
+        {%- var _, _ = shared.ComputeIfAbsent("globalFeatures", func() any { return map[string]any{} }) -%}
+        {%- var gf = shared.Get("globalFeatures").(map[string]any) -%}
+        {%- if gf["wafBodiesObserved"] == nil -%}
+          {%- var observed = "" -%}
+          {%- var messages = toStringSlice(extraContext | dig("spoaHub", "haproxy", "messages") | fallback([]any{})) -%}
+          {%- if messages contains "check-request" && (render "util-spoa-hub-enabled") == "true" -%}
+            {#- The nginx-ingress scan replaces the application list, so it must run
+                before the scan that the body map triggers. -#}
+            {%- var _ = render_glob "util-*-waf-scan" -%}
+            {%- if regex_search(render_glob "map-waf-body-*", `(?m)^\s*\S+ observed `) -%}{%- observed = "1" -%}{%- end -%}
+          {%- end -%}
+          {%- gf["wafBodiesObserved"] = observed -%}
+        {%- end -%}
+        {{- tostring(gf["wafBodiesObserved"]) -}}
+      {%- end macro -%}
+      {#- wait-for-body answers `Expect: 100-continue` and removes the header, so an
+          enforcing check never sees it. CRS rule 920450 would deny it. -#}
+      {%- macro WithoutExpect(action string, condition string) string %}
+      http-request set-var(txn.waf_expect) bool(true) if {{ condition }} { req.hdr(Expect) -m str -i 100-continue }
+      http-request del-header Expect if { var(txn.waf_expect) -m bool }
+      http-request {{ action }} if {{ condition }}
+      http-request set-header Expect 100-continue if { var(txn.waf_expect) -m bool }
+      http-request unset-var(txn.waf_expect)
+      {%- end macro -%}
+
+  body-wait-deferral-100-waf:
+    template: |-
+      {%- import "util-waf-body-observation" for WafBodiesObserved -%}
+      {%- if WafBodiesObserved() != "" -%}
+      http-request set-var(txn.body_wait_deferred) bool(true) if { var(txn.policy_id),map({{ pathResolver.GetPath("waf-body.map", "map") }}),field(1,' ') -m str observed }
+      {%- end -%}
+
+  # The metadata message has no body argument, so neither the body's size nor its
+  # content can change or fail the enforced verdict. detect-only stays false on the
+  # body message: true would hide the refusals this verdict is meant to predict.
+  spoe-engine-waf-body-observation:
+    template: |-
+      {%- import "util-waf-body-observation" for WafBodiesObserved -%}
+      {%- import "util-spoa-processing-timeout" for SpoeProcessingTimeout -%}
+      {%- if WafBodiesObserved() != "" %}
+      {%- var connection = "args src-ip=src src-port=src_port dst-ip=dst dst-port=dst_port method=method path=path query=query version=req.ver headers=req.hdrs" %}
+      {%- for _, part := range []string{"metadata", "body"} %}
+
+      [spoa-hub-check-request-{{ part }}]
+
+      spoe-agent spoa-hub-check-request-{{ part }}-agent
+          groups check-request-{{ part }}-group
+          option var-prefix       {% if part == "metadata" %}hub{% else %}hubwb{% end %}
+          option set-on-error     check_request_error
+          option pipelining
+          option async
+          timeout hello      {{ extraContext | dig("spoaHub", "haproxy", "timeoutHello") | fallback("2s") }}
+          timeout idle       {{ extraContext | dig("spoaHub", "haproxy", "timeoutIdle") | fallback("5m") }}
+          timeout processing {{ SpoeProcessingTimeout("check-request") }}
+          use-backend spoa-hub
+
+      spoe-message check-request
+          {%- if part == "metadata" %}
+          {{ connection }} body-mode=str(none) body-complete=bool(false) detect-only=var(txn.waf_detect_only) app=var(txn.waf_app) req_id=unique-id hub.started_us=date(0,us)
+          {%- else %}
+          {{ connection }} body=req.body body-mode=str(buffered) body-complete=bool(true) detect-only=bool(false) app=var(txn.waf_body_app) req_id=unique-id hub.started_us=date(0,us)
+          {%- end %}
+
+      spoe-group check-request-{{ part }}-group
+          messages check-request
+      {%- end %}
+      {%- end %}
+
+  # Runs after the metadata verdict. Each rule records what enforcement would have
+  # answered, in enforcement's order, and none of them refuses the request.
+  util-waf-body-observation-rules:
+    template: |-
+      {%- import "util-body-waits" for DeferredBodyWaits -%}
+      {%- import "util-haproxy-duration" for HAProxyDurationMs -%}
+      {%- import "util-waf-body-observation" for WithoutExpect -%}
+      {%- var pending = "{ var(txn.waf_body_observed) -m bool } !{ var(txn.waf_body_verdict) -m found }" -%}
+      # spoa-hub/waf-body-observation (requestBody.enforcement: detect)
+      {{ DeferredBodyWaits() }}
+      http-request set-var(txn.waf_body_observed) bool(true) if { var(txn.waf_active) -m bool } { var(txn.waf_body_policy) -m str observed } { method POST PUT PATCH DELETE }
+      http-request set-var(txn.waf_body_verdict) str(waf_body_content_type) if {{ pending }} { var(txn.waf_content_policy) -m str json } { req.hdr(Content-Length) -m found } !{ req.hdr(Content-Type),field(1,';'),lower -m reg ^application/([a-z0-9.+-]+\+)?json[[:space:]]*$ }
+      http-request set-var(txn.waf_body_verdict) str(waf_body_duplicate_content_length) if {{ pending }} { req.hdr_cnt(Content-Length) gt 1 }
+      http-request set-var(txn.waf_body_verdict) str(waf_body_chunked) if {{ pending }} { req.hdr(Transfer-Encoding) -m found } !{ req.hdr(Content-Length) -m found }
+      http-request set-var(txn.waf_body_verdict) str(waf_body_too_large) if {{ pending }} { req.body_size,sub(txn.waf_max_body) -m int gt 0 }
+      {#- wait-for-body answers 408 at its timeout, so an observed body is waited for
+          in pauses that add up to waitTimeout. HAProxy before 3.2 has no pause. #}
+      {%- if semver_gte(extraContext | dig("haproxyVersion") | fallback(""), "3.2") %}
+      {%- var remaining = toint(HAProxyDurationMs(extraContext | dig_string("100ms", "waf", "policies", "requestBody", "waitTimeout")) | fallback("1")) %}
+      {%- var step = 1 %}
+      {%- for remaining > 0 %}
+      {%- if step > remaining %}{%- step = remaining %}{%- end %}
+      http-request pause {{ step }}ms if {{ pending }} !{ internal.htx.has_eom }
+      {%- remaining -= step %}
+      {%- step *= 2 %}
+      {%- end %}
+      {%- end %}
+      http-request set-var(txn.waf_body_verdict) str(waf_body_incomplete) if {{ pending }} !{ internal.htx.has_eom }
+      http-request set-var(txn.waf_body_app) var(txn.waf_app),concat(:body) if {{ pending }}
+      {{- WithoutExpect("send-spoe-group spoa-hub-check-request-body check-request-body-group", pending) }}
+      http-request set-var(txn.waf_body_verdict) str(waf_unavailable) if {{ pending }} !{ var(txn.hubwb.waf.__status) -m str ok }
+      http-request set-var(txn.waf_body_verdict) str(waf_unavailable) if {{ pending }} !{ var(txn.hubwb.waf.action) -m found }
+      http-request set-var(txn.waf_body_verdict) str(waf_status_400) if {{ pending }} { var(txn.hubwb.waf.status) -m int 400 }
+      http-request set-var(txn.waf_body_verdict) str(waf_status_413) if {{ pending }} { var(txn.hubwb.waf.status) -m int 413 }
+      http-request set-var(txn.waf_body_verdict) str(waf_unavailable) if {{ pending }} { var(txn.hubwb.waf.status) -m int 500:599 }
+      http-request set-var(txn.waf_body_verdict) str(waf) if {{ pending }} !{ var(txn.hubwb.waf.action) -m str allow }
+      http-request set-var(txn.waf_body_verdict) str(allow) if {{ pending }}

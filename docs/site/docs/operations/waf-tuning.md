@@ -75,6 +75,9 @@ Rule-hit metrics tell you *which* rules fire. To tie a rule hit to one request, 
 These fields are enabled with Coraza. See [access logging](access-logging.md)
 for collection and destination settings.
 
+A policy that [only observes bodies](waf-policies.md#observe-request-bodies) adds the
+[`waf_body_*` fields](#observe-bodies).
+
 `waf_matched_var` names up to five request fields, with the reported rule's
 fields first. It contains field names rather than their values.
 
@@ -250,6 +253,57 @@ After checking the policy against representative legitimate traffic, set
 `plugin_waf_denials_total` and investigate unexpected blocks through the
 access log's `waf_rule_id` and `denied_by` fields. Disable any temporary
 matched-value or audit logging after the investigation.
+
+## Move from observing to enforcing bodies {#observe-bodies}
+
+A policy can block on metadata while it only [observes request
+bodies](waf-policies.md#observe-request-bodies). The `waf_*` fields then describe the
+enforced metadata check, and these fields describe the check of the complete
+request:
+
+| Field | Answers |
+| ----- | ------- |
+| `waf_body_verdict` | What enforcement would have answered; see the next table. Empty when the request wasn't evaluated, for example because the metadata check refused it |
+| `waf_body_score` | The anomaly score of the **complete** request, metadata included. Subtract `waf_score` for the part the body added |
+| `waf_body_rule_id`, `waf_body_rules_hit`, `waf_body_rule_ids` | The same as their `waf_*` counterparts, for the complete request |
+| `waf_body_matched_var` | The request fields the rules matched on, for the complete request, under the same rules for names as [`waf_matched_var`](#classify-hits-from-the-access-log) |
+
+| `waf_body_verdict` | Enforcement would |
+| ------------------ | ----------------- |
+| `allow` | Let the request pass |
+| `waf` | Refuse it with `403` because of its score or a rule |
+| `waf_body_content_type` | Refuse it: `mode: json` requires a JSON media type |
+| `waf_body_duplicate_content_length`, `waf_body_chunked` | Refuse it: the body length is ambiguous or undeclared |
+| `waf_body_too_large` | Refuse it: the body exceeds `maxBytes` |
+| `waf_body_incomplete` | Refuse it unless the rest of the body arrives in time |
+| `waf_status_400`, `waf_status_413` | Refuse it: the WAF engine can't parse the body, or, with `engine: go`, the body is exactly `maxBytes` long |
+| `waf_unavailable` | Answer `503`: the WAF gave no verdict |
+
+Only `allow` says anything about the content of a body, and only for a body that
+was read completely. With any other verdict that starts with `waf_`, the content
+was never fully inspected, so a `waf_action` of `allow` on the same request
+proves nothing about that body.
+
+To move a policy to enforcement:
+
+1. Set `requestBody.enforcement: detect` and collect representative traffic.
+2. Find requests that enforcement would refuse. In JSON access logs:
+
+    ```console
+    kubectl logs -n haptic deployment/haptic-haproxy -c haproxy \
+      | grep -E '"waf_body_verdict": ?"waf'
+    ```
+
+3. For `waf`, exclude the false positives named by `waf_body_rule_ids` and
+   `waf_body_matched_var`. For `waf_body_too_large`, raise
+   `requestBody.maxBytes`. For `waf_body_chunked`, have the client send a
+   `Content-Length`, or select a policy with `mode: none`.
+4. When only unwanted requests remain, remove `requestBody.enforcement`. Bodies
+   then follow the policy's `enforcement: deny`.
+
+In the hub metrics, the check of the complete request has its own `app` label,
+`policy:<name>:body`. `plugin_waf_denials_total` counts the requests it would
+refuse, although they pass.
 
 ## Throttle repeat offenders {#repeat-offenders}
 

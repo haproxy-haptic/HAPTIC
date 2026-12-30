@@ -106,7 +106,7 @@ Start with the smallest change that resolves a false positive:
 | `description` | Explain which applications should select the policy. |
 | `extends` | Build on another policy and state only what differs; see [Extend a policy](#extend-a-policy). |
 | `enforcement` | Block matches with `deny`, or record them with `detect`. Leave it out to use `waf.dispatch.defaultEnforcement`. |
-| `requestBody` | Choose whether to inspect bodies and set their size limit; see below. |
+| `requestBody` | Choose whether to inspect bodies, set their size limit, and [observe them without blocking](#observe-request-bodies); see below. |
 | `allowedMethods`, `paranoiaLevel`, `anomalyThreshold` | Adjust allowed methods and CRS sensitivity. |
 | `crsSettings` | Extend allowed content types or set `maxFileSize`, `maxNumArgs`, and `totalArgLength`. |
 | `ruleExclusions` | Exclude a rule ID, optionally on a path, or exclude a variable from a rule ID or CRS tag. |
@@ -182,7 +182,7 @@ git-server:
 | Field | Result |
 |-------|--------|
 | `description`, `enforcement`, `paranoiaLevel`, `allowedMethods` | The derived value replaces the base value. |
-| `requestBody` | Replaced as a whole, because `maxBytes` is valid only with the `mode` it belongs to. |
+| `requestBody` | Replaced as a whole, because `maxBytes` and `enforcement` are valid only with the `mode` they belong to. |
 | `anomalyThreshold` | Merged by key; setting `inbound` keeps the base `outbound`. |
 | `crsSettings` | Merged by key; `allowedRequestContentTypes` entries are added to the base entries, other keys replace the base value. |
 | `ruleExclusions` | The derived entries are added after the base entries. |
@@ -217,6 +217,57 @@ A policy's `requestBody.maxBytes` defaults to
 larger policy without enlarging every policy that uses the default. Both HAProxy
 and Coraza enforce the effective limit. It must fit within the shared
 [HAProxy request buffer](../reference.md#request-body-inspection-and-json-schema-validation).
+
+### Observe request bodies
+
+Set `requestBody.enforcement: detect` to keep blocking on the URL, headers, and
+other metadata while you find out what enforced body inspection would refuse:
+
+```yaml
+form-api:
+  enforcement: deny
+  requestBody:
+    mode: any
+    enforcement: detect
+```
+
+`requestBody.enforcement` defaults to the policy's own `enforcement`:
+
+| `enforcement` | `requestBody.enforcement` | Metadata | Bodies |
+|---------------|---------------------------|----------|--------|
+| `deny` | unset or `deny` | Blocked | Blocked |
+| `deny` | `detect` | Blocked | Logged |
+| `detect` | unset or `detect` | Logged | Logged |
+| `detect` | `deny` | Rejected: set `enforcement: deny`, or remove `requestBody.enforcement` | |
+
+`requestBody.enforcement` requires `mode: any` or `mode: json`. A route that
+overrides the enforcement to `detect` logs metadata and bodies alike.
+
+HAPTIC checks the metadata first, without the body, so a client can't change or
+delay that verdict by sending a large, slow, or malformed body. Only then does
+it wait for the body and evaluate the complete request a second time, for `POST`,
+`PUT`, `PATCH`, and `DELETE` like enforced inspection. The second evaluation never
+refuses the request, and its score doesn't count towards the
+[client penalty](waf-tuning.md#repeat-offenders).
+
+| Situation | Result |
+|-----------|--------|
+| The metadata check has no verdict | `503` with `denied_by=waf_unavailable`, as for every `deny` policy. The body isn't evaluated |
+| The body check fails, times out, or is overloaded | The request passes with `waf_body_verdict=waf_unavailable`. `waf.failClosed` doesn't change this |
+
+Observing adds at most `waf.policies.requestBody.waitTimeout` (default `100ms`)
+to wait for the body, plus the hub's processing timeout (default `115ms`) for
+the second evaluation. [Request buffering](../libraries/base.md#request-buffering),
+where a route uses it, keeps its own timeout and its `408`; it runs after the
+metadata check on these routes.
+
+HAProxy before 3.2 can't wait for a body without refusing the request at the
+timeout. On those versions, a body that hasn't arrived completely is logged as
+`waf_body_incomplete` immediately unless request buffering already waited for it.
+
+Both checks use the WAF plugin's shared capacity. When a flood of bodies uses it
+up, metadata checks fail closed with `503` too; they're never skipped.
+[Read the `waf_body_*` fields](waf-tuning.md#observe-bodies) before you enforce.
 
 ### WAF and gRPC streaming
 
@@ -386,12 +437,16 @@ when a request can reach Coraza without a policy: under `waf.dispatch.mode:
 default-on`, or when a vendor annotation enables the WAF without selecting a
 policy.
 
+A policy that [only observes bodies](#observe-request-bodies) needs two rule
+sets: one for the metadata and one for the complete request.
+
 Budget the `spoa-hub` sidecar's memory limit with this estimate:
 
 | Item | Memory |
 |------|--------|
 | Hub, plugins, and shared CRS patterns | 64 MiB |
 | Each distinct rule set, held twice while a reload swaps generations | 5 MiB |
+| Each additional rule set that observes bodies, with `engine: rust` | 36 MiB more |
 
 The default `spoaHub.resources.limits.memory: 384Mi` fits 64 rule sets, the
 most the default `selfService.limits.maxTotalPolicies: 64` allows. If you raise

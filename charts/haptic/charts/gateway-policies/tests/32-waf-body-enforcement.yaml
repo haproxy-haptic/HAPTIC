@@ -1,0 +1,72 @@
+# requestBody.enforcement: detect selected through HAProxyRoutePolicy (haptic#932).
+validationTests:
+  test-gateway-policy-waf-body-observation:
+    _helm_skip_test: '{{ if or (not .Values.spoaHub.plugins.waf.enabled) (include "haptic.spoaHub.disabled" .) }}true{{ end }}'
+    description: HTTPRoute and GRPCRoute rules that select an observing policy get the metadata application, the body application, and the observed body contract
+    requires: [httproutes, grpcroutes, routepolicies]
+    fixtures:
+      gateways:
+      - apiVersion: gateway.networking.k8s.io/v1
+        kind: Gateway
+        metadata: {namespace: default, name: policy-gateway, generation: 1}
+        spec:
+          gatewayClassName: haptic
+          listeners: [{name: http, port: 80, protocol: HTTP}]
+      services:
+      - {apiVersion: v1, kind: Service, metadata: {namespace: default, name: echo}, spec: {ports: [{port: 80, targetPort: 8080}]}}
+      routepolicies:
+      - {apiVersion: haproxy-haptic.org/v1alpha1, kind: HAProxyRoutePolicy, metadata: {namespace: default, name: observing}, spec: {waf: {policy: observing}}}
+      - {apiVersion: haproxy-haptic.org/v1alpha1, kind: HAProxyRoutePolicy, metadata: {namespace: default, name: detecting}, spec: {waf: {policy: detecting}}}
+      httproutes:
+      - apiVersion: gateway.networking.k8s.io/v1
+        kind: HTTPRoute
+        metadata: {namespace: default, name: shop, generation: 1}
+        spec:
+          parentRefs: [{name: policy-gateway}]
+          hostnames: [shop.example.com]
+          rules:
+          - matches: [{path: {type: PathPrefix, value: /}}]
+            filters: [{type: ExtensionRef, extensionRef: {group: haproxy-haptic.org, kind: HAProxyRoutePolicy, name: observing}}]
+            backendRefs: [{name: echo, port: 80}]
+          - matches: [{path: {type: PathPrefix, value: /new}}]
+            filters: [{type: ExtensionRef, extensionRef: {group: haproxy-haptic.org, kind: HAProxyRoutePolicy, name: detecting}}]
+            backendRefs: [{name: echo, port: 80}]
+      grpcroutes:
+      - apiVersion: gateway.networking.k8s.io/v1
+        kind: GRPCRoute
+        metadata: {namespace: default, name: orders, generation: 1}
+        spec:
+          parentRefs: [{name: policy-gateway}]
+          hostnames: [orders.example.com]
+          rules:
+          - filters: [{type: ExtensionRef, extensionRef: {group: haproxy-haptic.org, kind: HAProxyRoutePolicy, name: observing}}]
+            backendRefs: [{name: echo, port: 80}]
+    extraContext:
+      spoaHub:
+        enabled: true
+        haproxy: {messages: [check-request]}
+        plugins:
+        - {name: waf, library: libwaf_plugin.so, messages: [check-request], timeoutMs: 15, params: "", dependsOn: [], directives: "SecRuleEngine On\n"}
+      waf:
+        dispatch: {mode: opt-in, defaultEnforcement: deny}
+        ingressPermissions: {allowPolicySelection: true}
+        policies:
+          defaultPolicy: ""
+          inline:
+            __replace__: true
+            observing: {requestBody: {mode: any, maxBytes: 4096, enforcement: detect}}
+            detecting: {enforcement: detect, requestBody: {mode: json, maxBytes: 4096, enforcement: detect}}
+          configMapRefs: {__replace__: true}
+          selfService: {enabled: false}
+    assertions:
+    - {type: haproxy_valid}
+    - {type: not_contains, target: "map:gw-policy-errors.map", pattern: invalid}
+    - {type: contains, target: "map:waf-body.map", pattern: '(?m)^gateway/h_default_shop_0 observed any 4096$'}
+    - {type: contains, target: "map:waf-app.map", pattern: '(?m)^gateway/h_default_shop_0 policy:observing$'}
+    - {type: contains, target: "map:haproxy-ingress-waf.map", pattern: '(?m)^gateway/h_default_shop_0 deny$'}
+    - {type: contains, target: "map:waf-body.map", pattern: '(?m)^gateway/h_default_shop_1 buffered json 4096$'}
+    - {type: contains, target: "map:waf-app.map", pattern: '(?m)^gateway/h_default_shop_1 policy:detecting:body$'}
+    - {type: contains, target: "map:waf-body.map", pattern: '(?m)^gateway/g_default_orders_0 observed any 4096$'}
+    - {type: contains, target: "file:spoa-hub-config.toml", pattern: '(?s)applications\."policy:observing"\][^\[]*SecRequestBodyAccess Off'}
+    - {type: contains, target: "file:spoa-hub-config.toml", pattern: '(?s)applications\."policy:observing:body"\][^\[]*SecRequestBodyAccess On'}
+    - {type: contains, target: haproxy.cfg, pattern: 'send-spoe-group spoa-hub-check-request-body check-request-body-group if'}

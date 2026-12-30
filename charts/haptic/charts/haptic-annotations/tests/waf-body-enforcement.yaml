@@ -1,0 +1,302 @@
+# requestBody.enforcement: detect on a deny policy (haptic#932).
+_fx:
+  skip: &skip '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
+  http: &http
+    paths:
+      - { path: /, pathType: Prefix, backend: { service: { name: app, port: { number: 80 } } } }
+  observing: &observing
+    kind: Ingress
+    apiVersion: networking.k8s.io/v1
+    metadata: { namespace: default, name: observing, annotations: { haproxy-haptic.org/waf-policy: observing } }
+    spec: { ingressClassName: haptic, rules: [{ host: observing.example.com, http: *http }] }
+  enforcing: &enforcing
+    kind: Ingress
+    apiVersion: networking.k8s.io/v1
+    metadata: { namespace: default, name: enforcing, annotations: { haproxy-haptic.org/waf-policy: enforcing } }
+    spec: { ingressClassName: haptic, rules: [{ host: enforcing.example.com, http: *http }] }
+  waf: &waf
+    dispatch: { mode: opt-in, defaultEnforcement: deny }
+    ingressPermissions: { allowPolicySelection: true, allowEnforcementOverride: true }
+    policies:
+      defaultPolicy: ""
+      requestBody: { waitTimeout: 100ms, defaultMaxBytes: 4096 }
+      inline:
+        __replace__: true
+        observing: { enforcement: deny, requestBody: { mode: json, enforcement: detect } }
+        enforcing: { enforcement: deny, requestBody: { mode: any } }
+      configMapRefs: { __replace__: true }
+      selfService: { enabled: false }
+
+validationTests:
+  test-haptic-waf-body-observation-separates-verdicts:
+    _helm_skip_test: *skip
+    description: a deny policy that only observes bodies decides on metadata before any body wait and never acts on the body verdict
+    extraContext: { waf: *waf }
+    fixtures: { ingresses: [*observing, *enforcing] }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^default/observing deny$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/observing observed json 4096$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/enforcing buffered any 4096$" }
+      - { type: contains, target: "map:waf-app.map", pattern: "(?m)^default/observing policy:observing$" }
+      - { type: contains, target: "file:spoa-hub-config.toml", pattern: '(?s)applications\."policy:observing"\][^\[]*SecRequestBodyAccess Off' }
+      - { type: contains, target: "file:spoa-hub-config.toml", pattern: '(?s)applications\."policy:observing:body"\][^\[]*SecRequestBodyAccess On' }
+      - { type: not_contains, target: "file:spoa-hub-config.toml", pattern: 'applications\."policy:enforcing:body"' }
+      - { type: contains, target: "file:spoe.conf", pattern: '(?s)\[spoa-hub-check-request-metadata\].*?option var-prefix +hub\n[^\[]*args [^\n]*body-mode=str\(none\)[^\n]* app=var\(txn\.waf_app\)' }
+      - { type: not_contains, target: "file:spoe.conf", pattern: '(?s)\[spoa-hub-check-request-metadata\][^\[]*body=req\.body' }
+      - { type: contains, target: "file:spoe.conf", pattern: '(?s)\[spoa-hub-check-request-body\].*?option var-prefix +hubwb\n[^\[]*args [^\n]*body=req\.body body-mode=str\(buffered\) body-complete=bool\(true\) detect-only=bool\(false\) app=var\(txn\.waf_body_app\)' }
+      # Metadata verdict, then the deferred body wait, then the body exchange.
+      - { type: contains, target: haproxy.cfg, pattern: '(?s)send-spoe-group spoa-hub-check-request-metadata check-request-metadata-group if .*deny deny_status 403 if \{ var\(txn\.waf_active\) -m bool \}.*wait-for-body time 10s if [^\n]* \{ var\(txn\.body_wait_deferred\) -m bool \}\n.*send-spoe-group spoa-hub-check-request-body check-request-body-group' }
+      - { type: contains, target: haproxy.cfg, pattern: '(?s)set-var\(txn\.body_wait_deferred\) bool\(true\) if [^\n]*\n.*wait-for-body time 10s if [^\n]* !\{ var\(txn\.body_wait_deferred\) -m bool \}\n.*send-spoe-group spoa-hub-check-request-metadata' }
+      - { type: not_contains, target: haproxy.cfg, pattern: '(?m)^ *http-request (deny|return|reject|silent-drop)[^\n]*(hubwb|waf_body_verdict)' }
+      - { type: contains, target: haproxy.cfg, pattern: '%\(waf_body_verdict\)\[var\(txn\.waf_body_verdict\)\]' }
+      - { type: contains, target: haproxy.cfg, pattern: '%\(waf_body_score\)\[var\(txn\.hubwb\.waf\.anomaly_score\)\]' }
+      - { type: contains, target: haproxy.cfg, pattern: '%\(waf_body_matched_var\)\[var\(txn\.hubwb\.waf\.matched_var\)\]' }
+      # #931: names of body fields come from the client.
+      - { type: not_contains, target: haproxy.cfg, pattern: 'hubwb\.waf\.data' }
+
+  test-haptic-waf-body-observation-reports-refusals:
+    _helm_skip_test: *skip
+    description: a body enforcement would refuse is logged with that reason, in enforcement's order, and is not waited for with a 408
+    extraContext: { waf: *waf }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: haproxy.cfg, pattern: '(?s)waf_body_verdict\) str\(waf_body_content_type\).*waf_body_verdict\) str\(waf_body_duplicate_content_length\).*waf_body_verdict\) str\(waf_body_chunked\).*waf_body_verdict\) str\(waf_body_too_large\).*waf_body_verdict\) str\(waf_body_incomplete\).*waf_body_verdict\) str\(waf_unavailable\).*waf_body_verdict\) str\(waf_status_400\).*waf_body_verdict\) str\(waf_status_413\).*waf_body_verdict\) str\(waf\).*waf_body_verdict\) str\(allow\)' }
+      - { type: contains, target: haproxy.cfg, pattern: 'set-var\(txn\.waf_body_observed\) bool\(true\) if \{ var\(txn\.waf_active\) -m bool \} \{ var\(txn\.waf_body_policy\) -m str observed \} \{ method POST PUT PATCH DELETE \}' }
+      - { type: not_contains, target: haproxy.cfg, pattern: 'wait-for-body[^\n]*waf_body_observed' }
+
+  test-haptic-waf-body-observation-hides-expect:
+    _helm_skip_test: *skip
+    description: wait-for-body removes Expect before an enforcing check, so neither check of an observing route may see it, while the deferred wait still answers 100 Continue
+    extraContext: { waf: *waf }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: haproxy.cfg, pattern: '(?s)del-header Expect if [^\n]*\n[^\n]*send-spoe-group spoa-hub-check-request-metadata [^\n]*\n[^\n]*set-header Expect 100-continue if [^\n]*\n.*deny deny_status 403.*wait-for-body [^\n]* \{ var\(txn\.body_wait_deferred\) -m bool \}\n.*del-header Expect if [^\n]*\n[^\n]*send-spoe-group spoa-hub-check-request-body [^\n]*\n[^\n]*set-header Expect 100-continue if ' }
+
+  test-haptic-waf-body-observation-wait-is-bounded:
+    _helm_skip_test: '{{ if or (semverCompare "<3.2" .Values.haproxyVersion) (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
+    description: the pauses for an incomplete observed body add up to waitTimeout
+    extraContext: { waf: *waf }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: haproxy.cfg, pattern: '(?s)pause 1ms if [^\n]*!\{ internal\.htx\.has_eom \}\n[^\n]*pause 2ms if [^\n]*\n[^\n]*pause 4ms if [^\n]*\n[^\n]*pause 8ms if [^\n]*\n[^\n]*pause 16ms if [^\n]*\n[^\n]*pause 32ms if [^\n]*\n[^\n]*pause 37ms if [^\n]*\n[^\n]*waf_body_incomplete' }
+
+  test-haptic-waf-body-observation-absent-by-default:
+    _helm_skip_test: *skip
+    description: a policy without requestBody.enforcement renders no observation rules, engines, or fields
+    extraContext: { waf: *waf }
+    fixtures: { ingresses: [*enforcing] }
+    assertions:
+      - type: haproxy_valid
+      - { type: not_contains, target: haproxy.cfg, pattern: 'waf_body_(observed|verdict|app|score)|body_wait_deferred|hubwb|check-request-(metadata|body)' }
+      - { type: not_contains, target: "file:spoe.conf", pattern: 'hubwb|check-request-(metadata|body)' }
+
+  test-haptic-waf-body-observation-route-overrides:
+    _helm_skip_test: *skip
+    description: waf-mode detect observes the whole request in one check; waf-mode deny keeps an explicit body detect and lets an unset one follow
+    extraContext:
+      waf:
+        <<: *waf
+        policies:
+          defaultPolicy: ""
+          requestBody: { defaultMaxBytes: 4096 }
+          inline:
+            __replace__: true
+            observing: { enforcement: deny, requestBody: { mode: any, enforcement: detect } }
+            detecting: { enforcement: detect, requestBody: { mode: any } }
+            detecting-both: { enforcement: detect, requestBody: { mode: any, enforcement: detect } }
+          configMapRefs: { __replace__: true }
+          selfService: { enabled: false }
+    fixtures:
+      ingresses:
+        - <<: *observing
+          metadata: { namespace: default, name: to-detect, annotations: { haproxy-haptic.org/waf-policy: observing, haproxy-haptic.org/waf-mode: detect } }
+        - <<: *observing
+          metadata: { namespace: default, name: unset-to-deny, annotations: { haproxy-haptic.org/waf-policy: detecting, haproxy-haptic.org/waf-mode: deny } }
+        - <<: *observing
+          metadata: { namespace: default, name: both-to-deny, annotations: { haproxy-haptic.org/waf-policy: detecting-both, haproxy-haptic.org/waf-mode: deny } }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^default/to-detect detect$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/to-detect buffered any 4096$" }
+      - { type: contains, target: "map:waf-app.map", pattern: "(?m)^default/to-detect policy:observing:body$" }
+      - { type: not_contains, target: "file:spoa-hub-config.toml", pattern: 'applications\."policy:observing"\]' }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/unset-to-deny buffered any 4096$" }
+      - { type: contains, target: "map:waf-app.map", pattern: "(?m)^default/unset-to-deny policy:detecting$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/both-to-deny observed any 4096$" }
+      - { type: contains, target: "map:waf-app.map", pattern: "(?m)^default/both-to-deny policy:detecting-both$" }
+
+  test-haptic-waf-body-enforcement-requires-body-mode:
+    _helm_skip_test: *skip
+    description: requestBody.enforcement on a policy that inspects no body is rejected
+    extraContext:
+      waf:
+        <<: *waf
+        policies: { inline: { __replace__: true, observing: { requestBody: { mode: none, enforcement: detect } } }, configMapRefs: { __replace__: true } }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - { type: contains, target: rendering_error, pattern: "sets requestBody.enforcement while requestBody.mode is none. Set mode to any or json, or remove requestBody.enforcement" }
+
+  test-haptic-waf-body-enforcement-invalid-value:
+    _helm_skip_test: *skip
+    description: requestBody.enforcement accepts deny and detect only
+    extraContext:
+      waf:
+        <<: *waf
+        policies: { inline: { __replace__: true, observing: { requestBody: { mode: any, enforcement: log } } }, configMapRefs: { __replace__: true } }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - { type: contains, target: rendering_error, pattern: "invalid requestBody.enforcement 'log'. Valid values: deny, detect" }
+
+  test-haptic-waf-body-deny-under-detect-rejected:
+    _helm_skip_test: *skip
+    description: a policy can't block on bodies while it only observes metadata, also when detect is the default enforcement
+    extraContext:
+      waf:
+        <<: *waf
+        dispatch: { mode: opt-in, defaultEnforcement: detect }
+        policies: { inline: { __replace__: true, observing: { requestBody: { mode: any, enforcement: deny } } }, configMapRefs: { __replace__: true } }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - { type: contains, target: rendering_error, pattern: "blocks on request bodies \\(requestBody.enforcement: deny\\) but only observes everything else \\(enforcement: detect\\). Set enforcement: deny, or remove requestBody.enforcement" }
+
+  test-haptic-waf-body-enforcement-extends:
+    _helm_skip_test: *skip
+    description: a derived policy inherits the base's body enforcement, replaces requestBody as a whole, and is validated after the merge
+    extraContext:
+      waf:
+        <<: *waf
+        policies:
+          defaultPolicy: ""
+          requestBody: { defaultMaxBytes: 4096 }
+          inline:
+            __replace__: true
+            base: { enforcement: deny, requestBody: { mode: any, enforcement: detect } }
+            inherits: { extends: base, paranoiaLevel: 2 }
+            replaces: { extends: base, requestBody: { mode: any } }
+          configMapRefs: { __replace__: true }
+          selfService: { enabled: false }
+    fixtures:
+      ingresses:
+        - <<: *observing
+          metadata: { namespace: default, name: inherits, annotations: { haproxy-haptic.org/waf-policy: inherits } }
+        - <<: *observing
+          metadata: { namespace: default, name: replaces, annotations: { haproxy-haptic.org/waf-policy: replaces } }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/inherits observed any 4096$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/replaces buffered any 4096$" }
+
+  test-haptic-waf-body-enforcement-extends-conflict-rejected:
+    _helm_skip_test: *skip
+    description: a derived policy that turns the base to detect while the base enforces bodies is rejected
+    extraContext:
+      waf:
+        <<: *waf
+        policies:
+          inline:
+            __replace__: true
+            base: { enforcement: deny, requestBody: { mode: any, enforcement: deny } }
+            observing: { extends: base, enforcement: detect }
+          configMapRefs: { __replace__: true }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - { type: contains, target: rendering_error, pattern: "'observing'.*blocks on request bodies" }
+
+  test-haptic-waf-body-observation-selfservice:
+    _helm_skip_test: *skip
+    description: a self-service policy may observe bodies under a fixed deny, as it may already leave them uninspected with mode none
+    extraContext:
+      waf:
+        dispatch: { mode: default-on, defaultEnforcement: deny }
+        ingressPermissions: { allowPolicySelection: true, allowEnforcementOverride: false }
+        policies:
+          defaultPolicy: ""
+          requestBody: { defaultMaxBytes: 4096 }
+          inline: { __replace__: true }
+          configMapRefs: { __replace__: true }
+          selfService: { enabled: true, configMapName: waf-policies, key: policies.yaml }
+    fixtures:
+      waf_selfservice_catalogs:
+        - apiVersion: v1
+          kind: ConfigMap
+          metadata: { namespace: default, name: waf-policies }
+          data:
+            policies.yaml: |
+              observing: {requestBody: {mode: any, enforcement: detect}}
+              unread: {requestBody: {mode: none}}
+      ingresses:
+        - *observing
+        - <<: *observing
+          metadata: { namespace: default, name: unread, annotations: { haproxy-haptic.org/waf-policy: unread } }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: "map:haproxy-ingress-waf.map", pattern: "(?m)^default/observing deny$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/observing observed any 4096$" }
+      - { type: contains, target: "map:waf-app.map", pattern: "(?m)^default/observing policy:default/observing$" }
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/unread none any 4096$" }
+
+  test-haptic-waf-body-observation-on-grpc-backend-allowed:
+    _helm_skip_test: *skip
+    description: observing never waits for a stream with a 408, so the gRPC body-policy rejection doesn't apply
+    extraContext:
+      admissionSubject: { store: ingresses, namespace: default, name: grpc }
+      renderMode: admission
+      waf: *waf
+    fixtures:
+      ingresses:
+        - <<: *observing
+          metadata: { namespace: default, name: grpc, annotations: { haproxy-haptic.org/waf-policy: observing, haproxy-haptic.org/backend-protocol: grpc } }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: "map:waf-body.map", pattern: "(?m)^default/grpc observed json 4096$" }
+
+  test-haptic-waf-body-observation-counts-toward-memory:
+    _helm_skip_test: *skip
+    description: an observing policy compiles two rule sets, and both count toward the hub memory guard
+    extraContext:
+      waf: *waf
+      spoaHub:
+        enabled: true
+        hub: { logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 73 }
+        plugins:
+          - { name: waf, library: libwaf_plugin.so, messages: [check-request], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On\n" }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - { type: contains, target: rendering_error, pattern: "compiles 2 distinct WAF rule sets, which need about 74 MiB" }
+
+  test-haptic-waf-body-observation-counts-rust-memory:
+    _helm_skip_test: *skip
+    description: the rule set that observation adds counts at its measured cost with the Rust engine, which needs more per rule set than the Go one
+    extraContext:
+      waf: *waf
+      spoaHub:
+        enabled: true
+        hub: { logLevel: info, maxConnections: 1000, blockingThreadKeepAliveSecs: 30, memoryLimitMiB: 109 }
+        plugins:
+          - { name: waf, library: libwaf_rust_plugin.so, messages: [check-request], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On\n" }
+    fixtures: { ingresses: [*observing] }
+    assertions:
+      - { type: contains, target: rendering_error, pattern: "compiles 2 distinct WAF rule sets, which need about 110 MiB" }
+
+  test-haptic-waf-body-observation-defers-mirror-waits:
+    _helm_skip_test: '{{ if or (include "haptic.spoaHub.disabled" .) (not (include "haptic.spoaHub.pluginEnabled" (dict "plugin" .Values.spoaHub.plugins.waf "root" . "name" "waf"))) }}true{{ end }}'
+    description: the mirror's body wait follows the metadata verdict on an observing route and still precedes the mirror
+    extraContext:
+      waf: *waf
+      spoaHub:
+        enabled: true
+        haproxy: { messages: [check-request, mirror] }
+        plugins:
+          - { name: waf, library: libwaf_plugin.so, messages: [check-request], timeoutMs: 15, dependsOn: [], params: "", directives: "SecRuleEngine On\n" }
+          - { name: mirror, library: libmirror_plugin.so, messages: [mirror], timeoutMs: 15, dependsOn: [], params: "" }
+    fixtures:
+      ingresses:
+        - <<: *observing
+          metadata: { namespace: default, name: observing, annotations: { haproxy-haptic.org/waf-policy: observing, haproxy-haptic.org/mirror-target: "http://shadow.example.com" } }
+    assertions:
+      - type: haproxy_valid
+      - { type: contains, target: haproxy.cfg, pattern: '(?s)# haptic/mirror-buffer[^\n]*\n *http-request wait-for-body [^\n]* !\{ var\(txn\.body_wait_deferred\) -m bool \}\n.*spoa-hub-check-request-metadata check.*# haptic/mirror-buffer[^\n]*\n *http-request wait-for-body [^\n]*off \} \{ var\(txn\.body_wait_deferred\) -m bool \}\n.*send-spoe-group spoa-hub-check-request-body.*send-spoe-group spoa-hub-mirror' }

@@ -223,7 +223,9 @@ templateSnippets:
           {%- var record = map[string]any{} -%}
           {{- GatewayPolicyDecision(route, kind, rule, index, record) -}}
           {%- if record["attached"] == true && record["error"] == "" && dig(record, "waf") != nil -%}
-            {{- shared.Publish("applications", dig_string(record, "", "waf", "appName"), dig(record, "waf", "application")) -}}
+            {%- for _, application := range toSlice(dig(record, "waf", "applications")) -%}
+              {{- shared.Publish("applications", dig_string(application, "", "appName"), application) -}}
+            {%- end -%}
           {%- end -%}
         {%- end -%}
       {%- end macro -%}

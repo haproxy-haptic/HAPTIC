@@ -698,6 +698,13 @@ data:
       requestBody:
         mode: any
       enforcement: deny
+    body-observation:
+      enforcement: deny
+      requestBody:
+        mode: any
+        enforcement: detect
+      secLang: |
+        SecRule REQUEST_BODY "@contains haptic-waf-body-score" "id:7700292,phase:2,pass,severity:'CRITICAL'"
 `, ControllerNamespace, SharedFixturesNamespace)
 	return kubectlApplyStdin(ctx, []byte(manifest))
 }

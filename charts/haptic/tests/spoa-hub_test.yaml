@@ -1042,6 +1042,42 @@ tests:
       - failedTemplate:
           errorMessage: "waf.policies.inline.bad.requestBody.maxBytes must be between 1 and waf.policies.requestBody.maxBytes (8192)."
 
+  - it: should accept an inline policy that denies on metadata and observes bodies
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.waf.policies.inline.observing.enforcement: deny
+      controller.config.templatingSettings.extraContext.waf.policies.inline.observing.requestBody.mode: any
+      controller.config.templatingSettings.extraContext.waf.policies.inline.observing.requestBody.enforcement: detect
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: should reject an unknown inline policy body enforcement
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.waf.policies.inline.bad.requestBody.mode: any
+      controller.config.templatingSettings.extraContext.waf.policies.inline.bad.requestBody.enforcement: log
+    asserts:
+      - failedTemplate:
+          errorMessage: "waf.policies.inline.bad.requestBody.enforcement must be one of: deny, detect."
+
+  - it: should reject body enforcement on an inline policy that inspects no body
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.waf.policies.inline.bad.requestBody.enforcement: detect
+    asserts:
+      - failedTemplate:
+          errorMessage: "waf.policies.inline.bad.requestBody.enforcement requires requestBody.mode to be any or json; mode none does not inspect request bodies."
+
+  - it: should reject an inline policy that blocks only on bodies
+    template: haproxytemplateconfig.yaml
+    set:
+      controller.config.templatingSettings.extraContext.waf.policies.inline.bad.enforcement: detect
+      controller.config.templatingSettings.extraContext.waf.policies.inline.bad.requestBody.mode: any
+      controller.config.templatingSettings.extraContext.waf.policies.inline.bad.requestBody.enforcement: deny
+    asserts:
+      - failedTemplate:
+          errorMessage: "waf.policies.inline.bad blocks on request bodies (requestBody.enforcement: deny) but only observes everything else (enforcement: detect). Set enforcement: deny, or remove requestBody.enforcement."
+
   - it: should inject API-gateway managed defaults even with custom params
     template: spoa-hub-configmap.yaml
     set:

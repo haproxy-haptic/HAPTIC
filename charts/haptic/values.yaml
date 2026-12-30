@@ -1562,6 +1562,8 @@ controller:
             #     requestBody:
             #       mode: none            # none (default), any, or json
             #       maxBytes: 4096         # optional; <= policies.requestBody.maxBytes
+            #       enforcement: detect    # optional; deny on everything else but only
+            #                              # observe bodies. Default: the policy's enforcement
             #     # Structured CRS tuning — lowered to setup-position
             #     # SecActions BEFORE the CRS rules include (a position raw
             #     # secLang cannot reach), and allowed in self-service

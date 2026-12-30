@@ -55,11 +55,14 @@ func TestGatewayRoutePolicyWAF(t *testing.T) {
 			body := gatewayRoutePolicy(ns, "body", map[string]any{"waf": map[string]any{"policy": "form-body-inspection"}})
 			require.NoError(t, client.Resources().Create(ctx, local))
 			require.NoError(t, client.Resources().Create(ctx, body))
+			observed := gatewayRoutePolicy(ns, "observed", map[string]any{"waf": map[string]any{"policy": "body-observation"}})
+			require.NoError(t, client.Resources().Create(ctx, observed))
 			backend := NewEchoServerBackend(ctx, t, client, ns)
 			NewGateway(ctx, t, ns, "policy")
 			route := gatewayPolicyRoute("HTTPRoute", ns, host, []any{
 				gatewayPolicyHTTPRule(backend, "/", "local"),
 				gatewayPolicyHTTPRule(backend, "/body", "body"),
+				gatewayPolicyHTTPRule(backend, "/observed", "observed"),
 				gatewayPolicyHTTPRule(backend, "/public", ""),
 			})
 			require.NoError(t, client.Resources().Create(ctx, route))
@@ -71,6 +74,12 @@ func TestGatewayRoutePolicyWAF(t *testing.T) {
 			requests.GET(host, "/public").WithHeader("User-Agent", "haptic-waf-block-probe").ExpectOK(t)
 			requests.GET(host, "/body").WithMethod(http.MethodPost).
 				WithHeader("Content-Type", "application/x-www-form-urlencoded").WithBody("field=haptic-waf-body-probe").ExpectStatus(t, http.StatusForbidden)
+			requests.GET(host, "/observed").WithHeader("User-Agent", "haptic-waf-block-probe").ExpectStatus(t, http.StatusForbidden)
+			expectAccessLogRecord(ctx, t, requests.GET(host, "/observed").WithMethod(http.MethodPost).
+				WithHeader("Content-Type", "application/x-www-form-urlencoded").WithBody("field=haptic-waf-body-probe"),
+				func(rec map[string]any) bool {
+					return rec["path"] == "/observed" && rec["waf_action"] == "allow" && rec["waf_body_verdict"] == "waf"
+				})
 			checkGatewayWAFCatalogRotation(ctx, t, client, local, catalog, requests, host)
 			checkGatewayTrustedWAFCatalogRecovery(ctx, t, client, requests, host)
 			return ctx

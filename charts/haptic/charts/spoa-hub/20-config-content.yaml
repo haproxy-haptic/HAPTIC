@@ -40,11 +40,13 @@ templateSnippets:
           {%- end -%}
         {%- end -%}
       {%- end macro -%}
-      {%- macro WafMemoryGuard(ruleSets int, memoryLimitMiB int) -%}
+      {%- macro WafMemoryGuard(ruleSets int, observedRuleSets int, rustEngine bool, memoryLimitMiB int) -%}
         {#- Fitted to OOM kills under GOGC=300 with a 90% GOMEMLIMIT, where a
             reload holds two generations of every rule set: haptic#698. -#}
         {%%
           var requiredMiB = 64 + 5*ruleSets
+          // The Rust engine held up to 41 MiB per rule set across reloads.
+          if rustEngine { requiredMiB += 36*observedRuleSets }
           if memoryLimitMiB > 0 && requiredMiB > memoryLimitMiB {
             // Not sprintf: exact-cycle replay rejects it, so every warm render would go cold.
             fail("The waf plugin compiles " + tostring(ruleSets) + " distinct WAF rule sets, which need about " + tostring(requiredMiB) + " MiB, above the spoa-hub sidecar's " + tostring(memoryLimitMiB) + " MiB memory limit. The sidecar would be OOM-killed in every HAProxy pod. Raise spoaHub.resources.limits.memory to at least " + tostring(requiredMiB) + "Mi or merge WAF policies that differ only in exclusions.")
@@ -244,6 +246,7 @@ templateSnippets:
         {%- var wafBase = "" %}
         {%- var wafDirectives = "" %}
         {%- var wafRuleSets = map[string]bool{} %}
+        {%- var observedRuleSets = map[string]bool{} %}
         {%- if pName == "waf" %}
           {#- Coraza-specific: emit the BASE directives only — no per-Ingress
               modsec-snippets. Each Ingress with a snippet gets its OWN
@@ -281,6 +284,8 @@ templateSnippets:
               routes can share one compiled WAF generation. Every app receives
               the operator's base directives followed by its profile/custom
               fragment. -#}
+          {%- var appNames = map[string]bool{} %}
+          {%- for _, app := range modsecApps %}{%- appNames[dig_string(app, "", "appName")] = true %}{%- end %}
           {%- for _, app := range modsecApps %}
             {%- var a = app.(map[string]any) %}
             {%- var appName = a | dig_string("", "appName") %}
@@ -310,7 +315,9 @@ templateSnippets:
                 {%- appBase = CrsDirectives(parts[0] + trimSpace(setupDirectives) + "\nInclude @owasp_crs" + join(parts[1:], "Include @owasp_crs")) | trimSpace() %}
               {%- end %}
             {%- end %}
-            {%- wafRuleSets[WafRuleSetKey(appBase + "\n" + a["snippet"].(string), requestBodyMaxBytes)] = true %}
+            {%- var ruleSetKey = WafRuleSetKey(appBase + "\n" + a["snippet"].(string), requestBodyMaxBytes) %}
+            {%- wafRuleSets[ruleSetKey] = true %}
+            {%- if hasSuffix(appName, ":body") && appNames[appName[:len(appName)-5]] %}{%- observedRuleSets[ruleSetKey] = true %}{%- end %}
 
       [plugins.params.applications."{{ appName }}"]
             {%- if requestBodyMaxBytes != "" %}
@@ -326,7 +333,7 @@ templateSnippets:
           {%- end %}
         {%- end %}
         {%- if pName == "waf" %}
-          {{- WafMemoryGuard(len(wafRuleSets), toint(hub | dig("memoryLimitMiB") | fallback(0))) }}
+          {{- WafMemoryGuard(len(wafRuleSets), len(observedRuleSets), strings_contains(tostring(p["library"]), "waf_rust"), toint(hub | dig("memoryLimitMiB") | fallback(0))) }}
         {%- end %}
         {%- if pName == "sso_auth" %}
           {#- Each entry: id, version (changes with its secrets, so the hub
@@ -465,6 +472,7 @@ templateSnippets:
       {%- end %}
       {{- render "spoe-engine-client-connections" }}
       {{- render "spoe-engine-client-error-penalty" }}
+      {{- render "spoe-engine-waf-body-observation" }}
 
   # Canonical spoe-message check-auth body. Rendered by name from
   # spoe-conf-content's per-message dispatch when "check-auth" is in

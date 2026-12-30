@@ -25,6 +25,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/e2e-framework/klient"
 	"sigs.k8s.io/e2e-framework/pkg/envconf"
 	"sigs.k8s.io/e2e-framework/pkg/features"
 
@@ -328,6 +329,144 @@ func TestHapticWAFClientPenalty(t *testing.T) {
 		})
 
 	testEnv.Test(t, feature.Feature())
+}
+
+// TestHapticWAFBodyObservation proves that requestBody.enforcement: detect keeps
+// the metadata verdict whatever the body looks like, forwards every request that
+// only its body would get refused, and logs what enforcement would have answered.
+func TestHapticWAFBodyObservation(t *testing.T) {
+	t.Parallel()
+
+	const host = "ingress-haptic-waf-observe.localdev.me"
+	form := func(path, body string) *httpclient.Request {
+		return httpclient.New(t).GET(host, path).WithMethod(http.MethodPost).
+			WithHeader("Content-Type", "application/x-www-form-urlencoded").WithBody(body)
+	}
+	oversized := "field=" + strings.Repeat("a", 9000)
+
+	feature := features.New("Ingress: a WAF policy denies on metadata and observes bodies").
+		Setup(func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+			t.Helper()
+			client, err := cfg.NewClient()
+			require.NoError(t, err)
+			ns := NamespaceForTest(ctx, t, client)
+			DumpLogsOnFailure(t, ns)
+			newBodyObservationIngress(ctx, t, client, ns, host)
+			return ctx
+		}).
+		Assess("a metadata match is denied whatever the body looks like", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+			t.Helper()
+			const attack = "/?other=haptic-waf-query-probe"
+			httpclient.New(t).GET(host, attack).ExpectStatus(t, http.StatusForbidden)
+			form(attack, "field=benign").ExpectStatus(t, http.StatusForbidden)
+			form(attack, oversized).ExpectStatus(t, http.StatusForbidden)
+			form(attack, "").WithChunkedBody("field=benign").ExpectStatus(t, http.StatusForbidden)
+			return ctx
+		}).
+		Assess("a request only its body would get refused passes and is logged", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+			t.Helper()
+			for path, tc := range map[string]struct {
+				request *httpclient.Request
+				verdict string
+			}{
+				"/observe-benign":    {form("/observe-benign", "field=benign"), "allow"},
+				"/observe-attack":    {form("/observe-attack", "field=haptic-waf-body-probe"), "waf"},
+				"/observe-oversized": {form("/observe-oversized", oversized), "waf_body_too_large"},
+				"/observe-chunked":   {form("/observe-chunked", "").WithChunkedBody("field=benign"), "waf_body_chunked"},
+			} {
+				expectAccessLogRecord(ctx, t, tc.request, func(rec map[string]any) bool {
+					return rec["path"] == path && rec["waf_action"] == "allow" && rec["waf_body_verdict"] == tc.verdict
+				})
+			}
+			return ctx
+		})
+
+	testEnv.Test(t, feature.Feature())
+}
+
+// TestHapticWAFBodyObservationPenalty proves that a score found only in an
+// observed body never counts towards the client penalty, while a metadata score
+// on the same policy still does.
+func TestHapticWAFBodyObservationPenalty(t *testing.T) {
+	RequireRateLimitProfile(t)
+	// Serial for the same reason as TestHapticWAFClientPenalty.
+
+	const (
+		host = "ingress-haptic-waf-observe-penalty.localdev.me"
+		// Each would score 5 against the profile's scoreLimit of 10.
+		scoredRequests = 8
+	)
+
+	feature := features.New("Ingress: observed body scores are not charged to the client").
+		Assess("only metadata scores mark the client", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
+			t.Helper()
+			client, err := cfg.NewClient()
+			require.NoError(t, err)
+			ns := NamespaceForTest(ctx, t, client)
+			DumpLogsOnFailure(t, ns)
+			newBodyObservationIngress(ctx, t, client, ns, host)
+
+			since := time.Now()
+			bodyPath := "/body-scored-" + ns
+			for range scoredRequests {
+				expectAccessLogRecord(ctx, t,
+					httpclient.New(t).GET(host, bodyPath).WithMethod(http.MethodPost).
+						WithHeader("Content-Type", "application/x-www-form-urlencoded").
+						WithBody("field=haptic-waf-body-score"),
+					func(rec map[string]any) bool {
+						return rec["path"] == bodyPath && rec["waf_body_score"] == float64(5)
+					})
+			}
+			logs, err := readHAProxyAccessLog(ctx, t, since)
+			require.NoError(t, err)
+			require.False(t, accessLogHasRecord(logs, func(rec map[string]any) bool {
+				return rec["path"] == bodyPath && (rec["waf_client_penalty"] == "detect" || rec["waf_score"] == float64(5))
+			}), "a body-only score was charged to the client")
+
+			metadataPath := "/metadata-scored-" + ns
+			expectAccessLogRecord(ctx, t,
+				httpclient.New(t).GET(host, metadataPath).WithHeader("X-Waf-Score-Probe", "1"),
+				func(rec map[string]any) bool {
+					return rec["path"] == metadataPath && rec["waf_client_penalty"] == "detect"
+				})
+			return ctx
+		})
+
+	testEnv.Test(t, feature.Feature())
+}
+
+func newBodyObservationIngress(ctx context.Context, t *testing.T, client klient.Client, ns, host string) {
+	t.Helper()
+	backend := NewEchoServerBackend(ctx, t, client, ns)
+	NewIngress(ctx, t, client, ns, &IngressSpec{
+		Name:           "observe",
+		Host:           host,
+		BackendService: backend.Service,
+		BackendPort:    backend.Port,
+		Annotations:    map[string]string{"haproxy-haptic.org/waf-policy": "body-observation"},
+	})
+	waitForHaproxyIngressWafMap(ctx, t, []string{ns + "/observe deny"})
+}
+
+// expectAccessLogRecord repeats request, which must be answered with 200 each
+// time, until an access-log record satisfies want.
+func expectAccessLogRecord(ctx context.Context, t *testing.T, request *httpclient.Request, want func(map[string]any) bool) {
+	t.Helper()
+	since := time.Now()
+	var lastLogs string
+	err := testutil.WaitForCondition(ctx, testutil.FastWaitConfig(), func(ctx context.Context) (bool, error) {
+		request.ExpectOK(t)
+		logs, err := readHAProxyAccessLog(ctx, t, since)
+		if err != nil {
+			return false, err
+		}
+		lastLogs = logs
+		return accessLogHasRecord(logs, want), nil
+	})
+	if err != nil {
+		lines := strings.Split(strings.TrimSpace(lastLogs), "\n")
+		t.Fatalf("no matching access-log record: %v\nlast records:\n%s", err, strings.Join(lines[max(0, len(lines)-5):], "\n"))
+	}
 }
 
 // accessLogHasRecord reports whether any JSON access-log record in logs

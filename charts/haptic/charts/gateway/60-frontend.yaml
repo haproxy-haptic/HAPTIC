@@ -579,6 +579,12 @@ templateSnippets:
   # fleet-wide setting because mirroring needs the body even where buffering is off.
   frontend-filters-091-gateway-mirror-buffer:
     requires: [gateways, grpcroutes, httproutes, referencegrants]
+    template: |-
+      {%- import "util-body-waits" for BodyWaits -%}
+      {{- BodyWaits(render "body-waits-091-gateway-mirror") -}}
+
+  body-waits-091-gateway-mirror:
+    requires: [gateways, grpcroutes, httproutes, referencegrants]
     template: |
       {{- render "util-gateway-route-maps" -}}
       {%- var gwmVal, _ = shared.ComputeIfAbsent("gatewayRouteMaps", func() any { return nil }) %}
