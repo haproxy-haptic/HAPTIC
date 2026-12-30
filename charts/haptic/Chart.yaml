@@ -5,8 +5,8 @@ type: application
 # The oldest Kubernetes release still maintained upstream. Never below 1.33: the
 # HAProxy pod's helpers are native sidecars, which outlive HAProxy while it drains.
 kubeVersion: ">=1.35.0-0"
-version: 0.20.0
-appVersion: "0.20.0"
+version: 0.21.0
+appVersion: "0.21.0"
 # Template libraries are packaged as conditional subcharts so a release only
 # carries the source of the libraries it enables — disabled subcharts are
 # pruned from the Helm release Secret, keeping it under the 1 MiB limit. The
@@ -90,7 +90,7 @@ annotations:
   # Document all component images (Artifact Hub standard)
   artifacthub.io/images: |
     - name: controller
-      image: ghcr.io/haproxy-haptic/haptic:0.20.0-haproxy3.4
+      image: ghcr.io/haproxy-haptic/haptic:0.21.0-haproxy3.4
       platforms:
         - linux/amd64
         - linux/arm64
@@ -101,12 +101,12 @@ annotations:
         - linux/amd64
         - linux/arm64
     - name: spoa-hub
-      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.20.0
+      image: ghcr.io/haproxy-haptic/haptic/spoa-hub:0.21.0
       platforms:
         - linux/amd64
         - linux/arm64
     - name: varnish
-      image: ghcr.io/haproxy-haptic/haptic/varnish:0.20.0
+      image: ghcr.io/haproxy-haptic/haptic/varnish:0.21.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -117,15 +117,17 @@ annotations:
   # Release highlights; full notes are in the root CHANGELOG.md.
   artifacthub.io/changes: |
     - kind: added
-      description: extraContext.clientOpenConnections caps how many connections one client address holds open on each HAProxy pod, with a detect mode that only logs
+      description: "WAF policies can set requestBody.enforcement to detect, so they observe request bodies while they keep blocking on the URL, headers and other metadata"
+    - kind: security
+      description: The waf_matched_var access-log field no longer contains request content that a client sent as a field name
     - kind: fixed
-      description: extraContext.clientConnections judges the client's address behind PROXY protocol instead of the load balancer's
-  artifacthub.io/containsSecurityUpdates: "false"
+      description: With the Go WAF engine, waf_matched_var includes matches in XML bodies
+  artifacthub.io/containsSecurityUpdates: "true"
 
   # Links
   artifacthub.io/links: |
     - name: Documentation
-      url: https://haproxy-haptic.org/docs/0.20.0/
+      url: https://haproxy-haptic.org/docs/0.21.0/
     - name: Issue Tracker
       url: https://github.com/haproxy-haptic/HAPTIC/issues
 
