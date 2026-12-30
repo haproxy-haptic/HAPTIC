@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/haproxy-haptic/HAPTIC/pkg/controller/configtest"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/events"
 	"github.com/haproxy-haptic/HAPTIC/pkg/controller/typebootstrap"
 	coreconfig "github.com/haproxy-haptic/HAPTIC/pkg/core/config"
@@ -156,7 +157,7 @@ func testLogger() *slog.Logger {
 }
 
 func TestRunValidationTestsSync_Passes(t *testing.T) {
-	result, err := RunValidationTestsSync(context.Background(), configWithValidationTest("frontend http"), stubTypeBootstrapper, 0, testLogger())
+	result, err := RunValidationTestsSync(context.Background(), configWithValidationTest("frontend http"), stubTypeBootstrapper, configtest.Budget{}, testLogger())
 	if err != nil {
 		t.Fatalf("unexpected setup error: %v", err)
 	}
@@ -166,7 +167,7 @@ func TestRunValidationTestsSync_Passes(t *testing.T) {
 }
 
 func TestRunValidationTestsSync_Fails(t *testing.T) {
-	result, err := RunValidationTestsSync(context.Background(), configWithValidationTest("this-string-is-never-rendered"), stubTypeBootstrapper, 0, testLogger())
+	result, err := RunValidationTestsSync(context.Background(), configWithValidationTest("this-string-is-never-rendered"), stubTypeBootstrapper, configtest.Budget{}, testLogger())
 	if err != nil {
 		t.Fatalf("unexpected setup error: %v", err)
 	}
@@ -182,7 +183,7 @@ func TestRunValidationTestsSync_NoTestsZeroCostPass(t *testing.T) {
 	cfg := configWithValidationTest("frontend http")
 	cfg.ValidationTests = nil
 	// A nil bootstrap proves the no-tests path short-circuits before any setup.
-	result, err := RunValidationTestsSync(context.Background(), cfg, nil, 0, testLogger())
+	result, err := RunValidationTestsSync(context.Background(), cfg, nil, configtest.Budget{}, testLogger())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -195,7 +196,7 @@ func TestRunValidationTestsSync_BootstrapErrorSurfaces(t *testing.T) {
 	boom := func(context.Context, *coreconfig.Config) (*typebootstrap.Result, error) {
 		return nil, errors.New("schema server unreachable")
 	}
-	_, err := RunValidationTestsSync(context.Background(), configWithValidationTest("frontend http"), boom, 0, testLogger())
+	_, err := RunValidationTestsSync(context.Background(), configWithValidationTest("frontend http"), boom, configtest.Budget{}, testLogger())
 	if err == nil {
 		t.Fatal("expected a setup error when the bootstrap fails")
 	}

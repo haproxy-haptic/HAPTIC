@@ -130,13 +130,13 @@ tests:
             containerPort: 9090
             protocol: TCP
 
-  - it: should size the load-gate budget from the startup probe window
+  - it: should derive the load-gate stall timeout from the startup probe window
     asserts:
       - equal:
           path: spec.template.spec.containers[0].env[?(@.name == "LOAD_GATE_TIMEOUT")].value
           value: "240s"
 
-  - it: should grow the load-gate budget with a longer startup probe window
+  - it: should grow the load-gate stall timeout with a longer startup probe window
     set:
       controller.startupProbe.initialDelaySeconds: 20
       controller.startupProbe.failureThreshold: 60
@@ -145,7 +145,7 @@ tests:
           path: spec.template.spec.containers[0].env[?(@.name == "LOAD_GATE_TIMEOUT")].value
           value: "496s"
 
-  - it: should leave the load-gate budget at the controller default without a startup probe
+  - it: should leave the load-gate stall timeout at the controller default without a startup probe
     set:
       controller.startupProbe.enabled: false
     asserts:
@@ -382,8 +382,8 @@ tests:
             image: fluent/fluent-bit:latest
 
   # Startup probe
-  # Enabled by default and load-bearing (see values.yaml): without it the
-  # liveness probe kills the controller during validationTests startup.
+  # /livez passes while startup progresses, so the probe's window doesn't bound
+  # the validationTests (ADR-0042).
   - it: should include startup probe by default
     asserts:
       - exists:
@@ -404,7 +404,7 @@ tests:
           path: spec.template.spec.containers[0].startupProbe
       - equal:
           path: spec.template.spec.containers[0].startupProbe.httpGet.path
-          value: /healthz
+          value: /livez
 
   # Replicas find each other by the Deployment selector, which upgrades keep.
   - it: passes the controller Deployment selector to the controller
@@ -424,6 +424,35 @@ tests:
           path: spec.template.spec.containers[0].startupProbe.httpGet.port
           value: healthz
 
+  # Another liveness endpoint fails during startup, so the startup probe has to
+  # hold it back until startup is over.
+  - it: should keep the startup probe on /healthz when liveness doesn't use /livez
+    set:
+      controller.livenessProbe.httpGet.path: /healthz
+      controller.startupProbe.failureThreshold: 60
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe
+          value:
+            httpGet:
+              path: /healthz
+              port: healthz
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            timeoutSeconds: 1
+            successThreshold: 1
+            failureThreshold: 60
+
+  - it: should keep the startup probe on /healthz without a liveness probe
+    set:
+      controller.livenessProbe: null
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].livenessProbe
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /healthz
+
   - it: should set startup probe parameters
     set:
       controller.startupProbe:
@@ -442,8 +471,7 @@ tests:
           path: spec.template.spec.containers[0].startupProbe.failureThreshold
           value: 20
 
-  # Readiness routes admission to replicas that can validate it; /healthz
-  # stays the startup gate (ADR-0028).
+  # Readiness routes admission to replicas that can validate it (ADR-0028).
   - it: should probe readiness on /readyz and liveness on /livez
     asserts:
       - equal:
@@ -458,7 +486,7 @@ tests:
             port: healthz
       - equal:
           path: spec.template.spec.containers[0].startupProbe.httpGet.path
-          value: /healthz
+          value: /livez
 
   # Lifecycle hooks
   - it: should include lifecycle hooks when specified

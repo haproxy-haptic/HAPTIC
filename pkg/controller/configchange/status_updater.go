@@ -643,13 +643,15 @@ func statusEqualIgnoringTimestamps(a, b *v1alpha1.HAProxyTemplateConfigStatus) b
 	return apiequality.Semantic.DeepEqual(normalize(a), normalize(b))
 }
 
-// ReportConfigLoadFailure reports rejection before StatusUpdater starts.
+// ReportConfigLoadFailure reports a load gate that didn't pass before
+// StatusUpdater starts; inconclusive means it couldn't judge the config.
 // Reporting errors never mask the load failure; the pod stays NotReady and retries.
 func ReportConfigLoadFailure(
 	ctx context.Context,
 	crdClient versioned.Interface,
 	ref events.ConfigSourceRef,
 	failures []string,
+	inconclusive bool,
 	logger *slog.Logger,
 ) {
 	current, err := crdClient.HaproxyTemplateICV1alpha1().
@@ -671,10 +673,17 @@ func ReportConfigLoadFailure(
 	now := metav1.NewTime(time.Now())
 	current.Status.ObservedGeneration = ref.Generation
 	current.Status.LastValidated = &now
-	current.Status.ValidationStatus = statusInvalid
 	current.Status.ValidationErrors = failures
-	current.Status.ValidationMessage = fmt.Sprintf("Rejected at startup load gate: %d validationTest failure(s)", len(failures))
-	setValidatedCondition(&current.Status, metav1.ConditionFalse, reasonLoadGateFailed,
+	conditionStatus, reason := metav1.ConditionFalse, reasonLoadGateFailed
+	if inconclusive {
+		conditionStatus, reason = metav1.ConditionUnknown, reasonValidationInconclusive
+		current.Status.ValidationStatus = statusUnknown
+		current.Status.ValidationMessage = "The startup load gate could not finish validating the configuration; the controller retries"
+	} else {
+		current.Status.ValidationStatus = statusInvalid
+		current.Status.ValidationMessage = fmt.Sprintf("Rejected at startup load gate: %d validationTest failure(s)", len(failures))
+	}
+	setValidatedCondition(&current.Status, conditionStatus, reason,
 		validationEventMessage(&current.Status), ref.Generation)
 
 	if _, err := crdClient.HaproxyTemplateICV1alpha1().
@@ -685,8 +694,8 @@ func ReportConfigLoadFailure(
 		return
 	}
 
-	logger.Info("Reported the startup load-gate rejection on HAProxyTemplateConfig status; this pod stays NotReady and retries until the config passes",
-		"namespace", ref.Namespace, "name", ref.Name, "failure_count", len(failures))
+	logger.Info("Reported the startup load-gate result on HAProxyTemplateConfig status; this pod stays NotReady and retries until the config passes",
+		"namespace", ref.Namespace, "name", ref.Name, "reason", reason, "failure_count", len(failures))
 }
 
 // A newer persisted generation on any source makes the whole verdict stale.

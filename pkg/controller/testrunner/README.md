@@ -75,7 +75,7 @@ func (r *Runner) RunTests(ctx context.Context, testName string) (*TestResults, e
 func FormatResults(results *TestResults, options OutputOptions) (string, error)
 ```
 
-`testName == ""` runs every test; otherwise the runner filters by exact name and returns a `TestResults` containing just that one (errors if the name doesn't exist). Context cancellation aborts in-flight tests and returns whatever completed.
+`testName == ""` runs every test; otherwise the runner filters by exact name and returns a `TestResults` containing just that one (errors if the name doesn't exist). Context cancellation aborts in-flight tests and returns whatever completed; `InterruptedTests` names the aborted ones.
 
 ## Options
 
@@ -86,6 +86,7 @@ type Options struct {
     Workers         int                    // 0 → CPU and memory budget; 1 → sequential
     DebugFilters    bool                   // wired to --debug-filters
     ProfileIncludes bool                   // wired to --profile-includes
+    OnProgress      func(finished, total int) // called before the first test and after each finished one
     Capabilities    dataplane.Capabilities // value, not pointer; gates tests that need specific DP API features
     HAProxyVersion  *dataplane.Version
 }

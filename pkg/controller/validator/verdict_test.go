@@ -70,7 +70,7 @@ func TestSchemaAcquisitionFailureVerdict(t *testing.T) {
 			assert.Contains(t, templates.Errors[0], "schema acquisition failed")
 			assert.Contains(t, templates.Errors[0], tt.err.Error())
 
-			result, err := RunValidationTestsSync(t.Context(), cfg, bootstrap, 0, slog.Default())
+			result, err := RunValidationTestsSync(t.Context(), cfg, bootstrap, configtest.Budget{}, slog.Default())
 			tests := validationTestsVerdict(result, err, "suite deadline")
 			assert.False(t, tests.Valid)
 			assert.Equal(t, tt.inconclusive, tests.Inconclusive)

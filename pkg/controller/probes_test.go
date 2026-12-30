@@ -86,7 +86,7 @@ func newFailingReinit(t *testing.T) *probeFixture {
 		return applyReinitGrace(f.infra, successor, entries)
 	})
 	f.infra.NoteAttemptReturned(successor)
-	f.now = f.now.Add(f.infra.reinitGraceWindow() + time.Second)
+	f.now = f.now.Add(f.infra.startupGraceWindow() + time.Second)
 	f.setSiblings(true)
 	return f
 }
@@ -219,7 +219,7 @@ func TestProbes_ConvergedIterationUsesHealthz(t *testing.T) {
 // leaves the webhook Service even while /healthz is softened by the grace.
 func TestProbes_ReadinessRequiresInstalledValidators(t *testing.T) {
 	f := newFailingReinit(t)
-	f.now = f.now.Add(-f.infra.reinitGraceWindow())
+	f.now = f.now.Add(-f.infra.startupGraceWindow())
 	f.setSiblings(true)
 	f.infra.clearServing(f.predecessor)
 	server := f.installWebhookServer(t)
@@ -255,14 +255,113 @@ func TestProbes_HungStartupFailsLiveness(t *testing.T) {
 	hung := f.infra.NoteIterationStart()
 	require.True(t, healthy(f.infra.livenessHealth()))
 
-	f.now = f.now.Add(f.infra.reinitGraceWindow())
+	f.now = f.now.Add(f.infra.startupGraceWindow())
 	f.setSiblings(true)
 	liveness := f.infra.livenessHealth()
 	assert.False(t, healthy(liveness))
-	assert.Contains(t, liveness[healthKeyStartup].Error, "has not returned")
+	assert.Contains(t, liveness[healthKeyStartup].Error, "has not progressed")
 
 	f.infra.NoteAttemptReturned(hung)
 	assert.True(t, healthy(f.infra.livenessHealth()))
+}
+
+// newFirstStartup builds a fresh process whose first iteration is starting.
+func newFirstStartup(t *testing.T) (f *probeFixture, startAttempt func() (iterationID, func(finished, total int))) {
+	t.Helper()
+	f = &probeFixture{now: time.Unix(1_000_000, 0)}
+	f.infra = &persistentInfra{
+		graceNow:              func() time.Time { return f.now },
+		IntrospectionRegistry: introspection.NewRegistry(),
+		IntrospectionServer:   introspection.NewServer("localhost:0", introspection.NewRegistry()),
+	}
+	return f, func() (iterationID, func(finished, total int)) {
+		state := beginIteration(f.infra)
+		f.infra.IntrospectionServer.SetHealthChecker(createEarlyHealthChecker(state, f.infra))
+		return state.iterationID, f.infra.loadGateProgress(state.iterationID, testutil.NewTestLogger())
+	}
+}
+
+// The suite takes longer than any fixed window on a slow node (#944): the
+// process stays alive while tests finish, and never reads as ready.
+func TestProbes_SlowFirstStartupStaysAliveWhileTestsFinish(t *testing.T) {
+	f, startAttempt := newFirstStartup(t)
+	id, progress := startAttempt()
+
+	for finished := range 10 {
+		progress(finished, 10)
+		f.now = f.now.Add(f.infra.loadGateStallTimeout() - time.Second)
+		require.True(t, healthy(f.infra.livenessHealth()), "after %d finished tests", finished)
+		require.False(t, healthy(f.infra.readinessHealth()))
+		require.False(t, healthy(f.infra.IntrospectionServer.CheckHealth()), "/healthz reports convergence only")
+	}
+
+	progress(10, 10)
+	f.infra.NoteInitialized(id)
+	f.infra.IntrospectionServer.SetHealthChecker(func() map[string]introspection.ComponentHealth {
+		return applyReinitGrace(f.infra, id, healthyIteration())
+	})
+	f.infra.NoteAttemptReturned(id)
+	require.True(t, healthy(f.infra.readinessHealth()))
+
+	f.infra.IntrospectionServer.SetHealthChecker(func() map[string]introspection.ComponentHealth {
+		return map[string]introspection.ComponentHealth{"deployer": {Error: "failed"}}
+	})
+	assert.False(t, healthy(f.infra.livenessHealth()), "a finished startup leaves no grace behind")
+}
+
+func TestProbes_StalledFirstStartupFailsLiveness(t *testing.T) {
+	f, startAttempt := newFirstStartup(t)
+	_, progress := startAttempt()
+	progress(0, 10)
+	f.now = f.now.Add(time.Hour)
+	progress(1, 10)
+
+	f.now = f.now.Add(f.infra.startupGraceWindow() - time.Second)
+	require.True(t, healthy(f.infra.livenessHealth()))
+	f.now = f.now.Add(time.Second)
+	liveness := f.infra.livenessHealth()
+	assert.False(t, healthy(liveness))
+	assert.Contains(t, liveness[healthKeyStartup].Error, "has not progressed")
+}
+
+// Retrying a gate that failed is not progress, so a config that can't start
+// still restarts the pod.
+func TestProbes_RepeatedLoadGateDoesNotExtendTheStartup(t *testing.T) {
+	f, startAttempt := newFirstStartup(t)
+	id, _ := startAttempt()
+	f.infra.NoteAttemptReturned(id) // failed before the gate ran a test
+
+	id, progress := startAttempt()
+	progress(5, 10)
+	f.infra.NoteAttemptReturned(id)
+
+	f.now = f.now.Add(f.infra.startupGraceWindow() - time.Second)
+	_, retry := startAttempt()
+	retry(5, 10)
+	require.True(t, healthy(f.infra.livenessHealth()))
+	f.now = f.now.Add(time.Second)
+	retry(6, 10)
+	assert.False(t, healthy(f.infra.livenessHealth()))
+}
+
+// A slow reinitialization outlasts the grace: the follower stops validating
+// against its previous configuration but isn't restarted while tests finish.
+func TestProbes_SlowReinitKeepsTheFollowerAliveButNotReady(t *testing.T) {
+	f := newFailingReinit(t)
+	f.leading = false
+	f.infra.NoteSettled(f.infra.currentIteration())
+	successor := f.infra.NoteIterationStart()
+	progress := f.infra.loadGateProgress(successor, testutil.NewTestLogger())
+	progress(0, 10)
+
+	f.now = f.now.Add(f.infra.startupGraceWindow())
+	progress(1, 10)
+	assert.True(t, healthy(f.infra.livenessHealth()))
+	assert.False(t, healthy(f.infra.readinessHealth()))
+
+	f.leading = true
+	f.setSiblings(false)
+	assert.False(t, healthy(f.infra.livenessHealth()), "a converged sibling should lead instead")
 }
 
 // A replica whose first full render hasn't published a graph denies every

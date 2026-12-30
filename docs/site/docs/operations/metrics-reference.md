@@ -259,7 +259,7 @@ HAPTIC validates twice. It validates your `HAProxyTemplateConfig` when it loads 
 | `False` | `ConfigInvalid` | A validator rejected the newest configuration. The previous one keeps running. |
 | `False` | `HAProxyValidationFailed` | HAProxy refused a configuration rendered from it. Only the leader reports this state. |
 | `False` | `LoadGateFailed` | The startup load gate rejected the configuration, so the controller can't start with it. |
-| `Unknown` | `ValidationInconclusive` | Validation couldn't reach a verdict, for example because fetching resource schemas timed out. The previous configuration keeps running while HAPTIC retries. |
+| `Unknown` | `ValidationInconclusive` | Validation couldn't reach a verdict, for example because fetching resource schemas timed out or the startup load gate stalled. The previous configuration keeps running while HAPTIC retries. |
 
 Every replica validates the configuration itself and reports its own verdict. The leader's series matches the condition it writes on the `HAProxyTemplateConfig`. A follower whose verdict differs from the leader's keeps running its previous configuration, so alert on every replica. The series survive a controller reinitialization.
 

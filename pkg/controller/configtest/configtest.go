@@ -58,6 +58,39 @@ type Result struct {
 	Incomplete bool
 	// Remaining counts unfinished runnable tests in an incomplete attempt.
 	Remaining int
+	// Interrupted names the tests an incomplete attempt cut off.
+	Interrupted []string
+}
+
+// Budget bounds one suite run. A zero duration is no limit.
+type Budget struct {
+	// Total ends the run after this long, however much is left.
+	Total time.Duration
+	// Stall ends the run once no test has finished for this long.
+	Stall time.Duration
+	// OnProgress is called like testrunner.Options.OnProgress; may be nil.
+	OnProgress func(finished, total int)
+}
+
+// start applies the budget to ctx. The returned function records progress.
+func (b *Budget) start(ctx context.Context) (runCtx context.Context, onProgress func(finished, total int), cancel context.CancelFunc) {
+	if b.Total > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, b.Total)
+	} else {
+		runCtx, cancel = context.WithCancel(ctx)
+	}
+	progressed := func() {}
+	if b.Stall > 0 {
+		stalled := time.AfterFunc(b.Stall, cancel)
+		progressed = func() { stalled.Reset(b.Stall) }
+		context.AfterFunc(runCtx, func() { stalled.Stop() })
+	}
+	return runCtx, func(finished, total int) {
+		progressed()
+		if b.OnProgress != nil {
+			b.OnProgress(finished, total)
+		}
+	}, cancel
 }
 
 // RunValidationTests executes cfg's embedded validationTests against the given
@@ -76,7 +109,7 @@ func RunValidationTests(
 	logger *slog.Logger,
 ) (Result, error) {
 	var progress SuiteProgress
-	return progress.Run(ctx, cfg, engine, &typebootstrap.Result{Types: typedResourceTypes}, 0, timeout, logger)
+	return progress.Run(ctx, cfg, engine, &typebootstrap.Result{Types: typedResourceTypes}, 0, Budget{Total: timeout}, logger)
 }
 
 // SuiteProgress belongs to one live validator's serial event loop. It retains
@@ -96,7 +129,7 @@ func (p *SuiteProgress) matches(generation uint64, cfg *config.Config, schema *t
 		maps.Equal(p.schema.Kinds, schema.Kinds) && len(p.schema.Errors) == 0 && len(schema.Errors) == 0
 }
 
-func (p *SuiteProgress) Run(ctx context.Context, cfg *config.Config, engine templating.Engine, schema *typebootstrap.Result, generation uint64, timeout time.Duration, logger *slog.Logger) (Result, error) {
+func (p *SuiteProgress) Run(ctx context.Context, cfg *config.Config, engine templating.Engine, schema *typebootstrap.Result, generation uint64, budget Budget, logger *slog.Logger) (Result, error) {
 	previous := *p
 	*p = SuiteProgress{}
 
@@ -110,15 +143,17 @@ func (p *SuiteProgress) Run(ctx context.Context, cfg *config.Config, engine temp
 	}
 	defer cleanup()
 
+	runCtx, onProgress, cancel := budget.start(ctx)
+	defer cancel()
+
 	runner := testrunner.New(cfg, engine, paths, &testrunner.Options{
+		OnProgress:         onProgress,
 		Logger:             logger,
 		Capabilities:       capabilities,
 		HAProxyVersion:     haproxyVersion,
 		TypedResourceTypes: schema.Types,
 	})
 
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	var selection []string
 	var executor string
 	if generation != 0 {
@@ -148,7 +183,7 @@ func (p *SuiteProgress) Run(ctx context.Context, cfg *config.Config, engine temp
 		if executor != "" && ctx.Err() == nil && len(pending) > 0 {
 			*p = SuiteProgress{generation: generation, config: cfg, schema: schema, executor: executor, haproxy: *haproxyVersion, pending: pending}
 		}
-		return Result{Incomplete: true, Remaining: len(pending)}, nil
+		return Result{Incomplete: true, Remaining: len(pending), Interrupted: results.InterruptedTests}, nil
 	}
 	return Result{Passed: true}, nil
 }

@@ -288,7 +288,7 @@ func TestReportConfigLoadFailure(t *testing.T) {
 	failures := []string{"test-ssl-x failed: boom", "test-ssl-y failed: kaboom"}
 	ReportConfigLoadFailure(context.Background(), crdClient, events.ConfigSourceRef{
 		Namespace: htc.Namespace, Name: htc.Name, Generation: htc.Generation,
-	}, failures, logger)
+	}, failures, false, logger)
 
 	status := getStatus(t, crdClient)
 	assert.Equal(t, "Invalid", status.ValidationStatus)
@@ -304,6 +304,27 @@ func TestReportConfigLoadFailure(t *testing.T) {
 	assert.Contains(t, cond.Message, "boom") // first failure surfaces in the condition
 }
 
+// Running out of time says nothing about the config, so it must not read as a
+// rejection (#944).
+func TestReportConfigLoadFailure_Inconclusive(t *testing.T) {
+	htc := newHTC()
+	crdClient := crdclientfake.NewSimpleClientset(htc)
+	_, logger := testutil.NewTestBusAndLogger()
+
+	ReportConfigLoadFailure(context.Background(), crdClient, events.ConfigSourceRef{
+		Namespace: htc.Namespace, Name: htc.Name, Generation: htc.Generation,
+	}, []string{"no validationTest finished for 4m0s"}, true, logger)
+
+	status := getStatus(t, crdClient)
+	assert.Equal(t, "Unknown", status.ValidationStatus)
+	assert.Contains(t, status.ValidationMessage, "could not finish")
+	cond := meta.FindStatusCondition(status.Conditions, conditionValidated)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionUnknown, cond.Status)
+	assert.Equal(t, reasonValidationInconclusive, cond.Reason)
+	assert.Contains(t, cond.Message, "no validationTest finished")
+}
+
 func TestReportConfigLoadFailure_GetError(t *testing.T) {
 	// CRD not seeded — Get() returns NotFound; must not panic, just log + return.
 	crdClient := crdclientfake.NewSimpleClientset()
@@ -311,7 +332,7 @@ func TestReportConfigLoadFailure_GetError(t *testing.T) {
 	htc := newHTC()
 	ReportConfigLoadFailure(context.Background(), crdClient, events.ConfigSourceRef{
 		Namespace: htc.Namespace, Name: htc.Name, Generation: htc.Generation,
-	}, []string{"boom"}, logger)
+	}, []string{"boom"}, false, logger)
 }
 
 func TestStatusUpdater_HandleConfigInvalid(t *testing.T) {

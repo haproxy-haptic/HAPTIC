@@ -856,6 +856,13 @@ func (m *Metrics) RecordLoadGate(passed bool) {
 	m.setConfigValidated(configRejectedAtLoadGate)
 }
 
+// RecordLoadGateInconclusive records a startup load gate that ended without a
+// verdict on the configuration.
+func (m *Metrics) RecordLoadGateInconclusive() {
+	m.recordConfigValidation(configValidationInconclusive)
+	m.setConfigValidated(configInconclusive)
+}
+
 // CarryConfigValidation continues previous's config-validation series in m. A
 // reinitialization swaps in a fresh registry, and the valid verdict that
 // triggered it would otherwise never be scraped. previous may be nil.

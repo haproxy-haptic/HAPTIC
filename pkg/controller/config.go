@@ -198,12 +198,10 @@ func fetchAndValidateInitialConfig(
 	return bundle, nil
 }
 
-// defaultLoadGateTimeout is the LOAD-path validationTests budget when
-// LOAD_GATE_TIMEOUT is unset. Unlike the live change gate
-// (validator.validationTestsRunTimeout) it runs the whole suite, so its cost
-// grows with the test count; the chart derives LOAD_GATE_TIMEOUT from the
-// startup probe window that actually bounds it on a fresh pod.
-const defaultLoadGateTimeout = 120 * time.Second
+// defaultLoadGateStallTimeout applies when LOAD_GATE_TIMEOUT is unset. The load
+// gate stops once no validationTest has finished for this long; the whole suite
+// has no limit, because its duration depends on the node (ADR-0042).
+const defaultLoadGateStallTimeout = 120 * time.Second
 
 // validateInitialConfig runs the complete config-validator contract before an
 // iteration adopts a freshly loaded or re-resolved effective config.
@@ -213,30 +211,34 @@ func validateInitialConfig(
 	bundle *InitialConfigBundle,
 	k8sClient *client.Client,
 	bootstrap validator.TypeBootstrapper,
-	timeout time.Duration,
+	stallTimeout time.Duration,
+	onProgress func(finished, total int),
 	logger *slog.Logger,
 ) error {
-	failures := validator.ValidateConfigSync(ctx, cfg, bootstrap, timeout, logger)
+	failures := validator.ValidateConfigSync(ctx, cfg, bootstrap, stallTimeout, onProgress, logger)
 	if len(failures) == 0 {
 		return nil
 	}
-	reportLoadGateFailure(ctx, k8sClient, bundle, failures.Flat(), logger)
-	return errors.New(failures.Error())
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	reportLoadGateFailure(ctx, k8sClient, bundle, failures, logger)
+	return failures
 }
 
-// reportLoadGateFailure best-effort records the startup load-gate rejection on
+// reportLoadGateFailure best-effort records why the startup load gate didn't pass on
 // the HAProxyTemplateConfig status (via configchange.ReportConfigLoadFailure). It
 // builds a throwaway CRD client because the event-driven status path isn't wired
 // at load-gate time, and never returns an error — a status write must not mask or
 // delay the load failure.
-func reportLoadGateFailure(ctx context.Context, k8sClient *client.Client, bundle *InitialConfigBundle, failures []string, logger *slog.Logger) {
+func reportLoadGateFailure(ctx context.Context, k8sClient *client.Client, bundle *InitialConfigBundle, failures validator.SyncFailures, logger *slog.Logger) {
 	crdClient, err := versioned.NewForConfig(k8sClient.RestConfig())
 	if err != nil {
 		logger.Warn("Cannot build CRD client to report load-gate failure on status", "error", err)
 		return
 	}
 	for _, ref := range bundle.Sources {
-		configchange.ReportConfigLoadFailure(ctx, crdClient, ref, failures, logger)
+		configchange.ReportConfigLoadFailure(ctx, crdClient, ref, failures.Flat(), failures.Inconclusive(), logger)
 	}
 }
 
